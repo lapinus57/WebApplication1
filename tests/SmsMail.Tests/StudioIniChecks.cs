@@ -15,7 +15,8 @@ static class StudioIniChecks
         Check(StudioIni.NewConsultation(400000, 411156) == (false, 411156), "Older dossier reopened: no new consultation");
         Check(StudioIni.NewConsultation(411156, 0) == (false, 411156), "First number seen on this post: remembered, not taken as new");
         Check(StudioIni.DossierOpen("[RM] - StudioVision") == false && StudioIni.DossierOpen("StudioVision") == false, "Title without dossier");
-        Check(StudioIni.DossierOpen("[RM] - StudioVision - DUPONT Jean") == true && StudioIni.DossierOpen("DUPONT Jean - [RM] - StudioVision") == true, "Title with a dossier");
+        Check(StudioIni.DossierOpen("[XY] - StudioVision - [Fiche PATIENTS - 01/12/2026 - 09:00]") == true
+            && StudioIni.DossierOpen("[RM] - StudioVision - [Agenda]") == false, "Only « Fiche PATIENTS » counts, whatever the initials");
         Check(StudioIni.DossierOpen("EyeChat") == null, "Other window: not StudioV");
         Check(StudioIni.DossierOpen("[RM] - StudioVision - [Fiche PATIENTS   -   27/11/2026   -   18:11]") == true
             && StudioIni.FicheDate("[RM] - StudioVision - [Fiche PATIENTS   -   27/11/2026   -   18:11]") == new DateTime(2026, 11, 27, 18, 11, 0)

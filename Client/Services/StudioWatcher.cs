@@ -93,6 +93,13 @@ namespace Client.Services
             _dossierWasOpen = isOpen;
         }
 
+        /// <summary>Une fiche patient est-elle ouverte (titre de StudioV contenant « Fiche PATIENTS ») ?</summary>
+        public bool PatientFicheOpen()
+        {
+            try { return VisibleWindowTitles().Any(t => StudioIni.DossierOpen(t) == true); }
+            catch (Exception) { return false; }
+        }
+
         /// <summary>Date de la fiche ouverte dans StudioV d'après le titre de sa fenêtre, ou null (pas de fiche, pas de date).</summary>
         public DateTime? CurrentFicheDate()
         {

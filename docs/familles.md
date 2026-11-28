@@ -71,7 +71,8 @@ Quand StudioV ouvre un dossier, il écrit le numéro du patient et de la consult
   - 27/11/2026 - 18:11] » ; à défaut, numéro de consultation plus grand que tous ceux vus sur ce poste) : une petite fenêtre
   jaune s'ouvre au-dessus de StudioV, sans lui prendre le clavier, pour saisir les cotations du jour ;
 - **fiche d'une autre date** : la fenêtre ne s'ouvre que si la famille a déjà un post-it aujourd'hui ;
-- **fiche fermée** (titre redevenu « [RM] - StudioVision ») ou StudioV fermé : la fenêtre se cache.
+- **pas de fiche patient** (titre sans « Fiche PATIENTS », par exemple « [RM] - StudioVision » ; les initiales entre
+  crochets sont ignorées) ou StudioV fermé : la fenêtre se cache et ne s'ouvre pas.
 
 Un seul post-it **par famille et par jour**, gardé par le serveur (`data\day-postits.db`) : saisi une fois, il apparaît
 dans le dossier de chaque membre de la famille, sur tous les postes, et se met à jour sur les autres postes pendant la

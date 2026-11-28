@@ -288,6 +288,12 @@ namespace Client
                         ficheDate = _studioWatcher?.CurrentFicheDate();
                         if (ficheDate == null) await Task.Delay(300);
                     }
+                    // Post-it seulement sur une fiche patient (« Fiche PATIENTS » dans le titre de StudioV, initiales ignorées).
+                    if (_studioWatcher?.PatientFicheOpen() != true)
+                    {
+                        if (_dayPostIt != null) await _dayPostIt.HideForClosedDossierAsync();
+                        return;
+                    }
                     var consultationToday = ficheDate.HasValue ? ficheDate.Value.Date == DateTime.Today : isNew;
                     _dayPostIt ??= new DayPostItWindow();
                     await _dayPostIt.ShowForAsync(patient, onlyIfExists: !consultationToday);
