@@ -459,27 +459,39 @@ try
     Check(empty.Text == "" && empty.Members.Select(m => m.PatientId).OrderBy(x => x).SequenceEqual(new[] { 601, 602 }), "Post-it du jour : vide, prêt pour toute la famille");
     var changed = new TaskCompletionSource<List<int>>(TaskCreationOptions.RunContinuationsAsynchronously);
     oldPc.On<List<int>>("DayPostItChanged", ids => changed.TrySetResult(ids));
-    await secretariat.InvokeAsync("DayPostItSave", 601, "Ana CS\n*****\nEli OR 1ok", "#FFF8B0", new List<int>());
+    await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostItSaveResult>("DayPostItSave", 601, "Ana CS\n*****\nEli OR 1ok", "#FFF8B0", new List<int>(), 0L);
     var notified = await changed.Task.WaitAsync(timeout);
     Check(notified.OrderBy(x => x).SequenceEqual(new[] { 601, 602 }), "Les autres postes sont prévenus pour toute la famille");
     var fromChild = await oldPc.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 602);
     Check(fromChild.Text.Contains("Eli OR 1ok") && fromChild.UpdatedBy == "Secretariat" && fromChild.Members.Count == 2, "Dossier d'un autre membre : le même post-it");
-    await oldPc.InvokeAsync("DayPostItSave", 602, "Ana CS\n*****\nEli OR 2ok", "#FFF8B0", new List<int>());
+    var stale = fromChild.Revision;
+    Check((await oldPc.InvokeAsync<EyeChat.SmsMail.DayPostItSaveResult>("DayPostItSave", 602, "Ana CS\n*****\nEli OR 2ok", "#FFF8B0", new List<int>(), fromChild.Revision)).Saved,
+        "Enregistrement sur la dernière version : accepté");
+    // Deux postes en même temps : le second part d'une version dépassée → rien n'est écrasé, le texte de l'autre est renvoyé.
+    var conflict = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostItSaveResult>("DayPostItSave", 601, "Ana CS\n*****\nEli OR 1ok\nPaul CS", "#FFF8B0", new List<int>(), stale);
+    Check(!conflict.Saved && conflict.CurrentText.EndsWith("Eli OR 2ok") && conflict.UpdatedBy == "Accueil", "Saisie simultanée : refus, texte de l'autre poste renvoyé");
+    var merged = EyeChat.SmsMail.DayPostItMerge.Merge("Ana CS\n*****\nEli OR 1ok\nPaul CS", conflict.CurrentText);
+    Check(merged == "Ana CS\n*****\nEli OR 1ok\nPaul CS\nEli OR 2ok", "Fusion : les lignes des deux postes sont gardées");
+    Check((await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostItSaveResult>("DayPostItSave", 601, merged, "#FFF8B0", new List<int>(), conflict.Revision)).Saved,
+        "Texte fusionné enregistré");
+    Check((await oldPc.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 602)).Text.Contains("Paul CS"), "L'autre poste voit la fusion");
     Check((await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601)).Text.EndsWith("Eli OR 2ok"), "Un seul post-it par famille : modifié depuis n'importe quel membre");
+    Check(EyeChat.SmsMail.DayPostItMerge.Merge("a\nb", "a\nb") == "a\nb", "Rien de nouveau : texte inchangé");
     Check((await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 777)).Members.Single().PatientId == 777, "Patient sans famille : post-it à lui seul");
     await secretariat.InvokeAsync("DayPostItDetach", 602);
     var separated = await oldPc.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 602);
     var kept = await oldPc.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601);
     Check(separated.Text == "" && kept.Text.EndsWith("Eli OR 2ok") && kept.Members.Single().PatientId == 601,
         "Membre retiré du post-it : il retrouve un post-it vide, les autres gardent le leur");
-    await oldPc.InvokeAsync("DayPostItSave", 602, "Eli seul", "#FFF8B0", new List<int>());
+    await oldPc.InvokeAsync<EyeChat.SmsMail.DayPostItSaveResult>("DayPostItSave", 602, "Eli seul", "#FFF8B0", new List<int>(), 0L);
     Check((await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 602)).Members.Single().PatientId == 602
         && (await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601)).Text.EndsWith("Eli OR 2ok"),
         "Son nouveau post-it ne touche pas celui de la famille (qui l'a déjà)");
     await secretariat.InvokeAsync("DayPostItDetach", 602);
-    await secretariat.InvokeAsync("DayPostItSave", 601, "  ", "#FFF8B0", new List<int>());
+    await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostItSaveResult>("DayPostItSave", 601, "  ", "#FFF8B0", new List<int>(),
+        (await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601)).Revision);
     Check((await oldPc.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601)).Text == "", "Texte effacé : post-it supprimé");
-    await secretariat.InvokeAsync("DayPostItSave", 602, "Sans Ana", "#FFF8B0", new List<int> { 601 });
+    await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostItSaveResult>("DayPostItSave", 602, "Sans Ana", "#FFF8B0", new List<int> { 601 }, 0L);
     Check((await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 602)).Members.Single().PatientId == 602
         && (await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601)).Text == "", "Membre retiré avant la première saisie : pas dans le post-it");
 

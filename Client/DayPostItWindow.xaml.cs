@@ -166,20 +166,46 @@ namespace Client
             if (!_dirty || _note == null) return;
             _savePause?.Cancel();
             var note = _note;
-            var text = NoteText.Text;
+            var sent = NoteText.Text;
+            var text = sent;
             try
             {
-                await Server().InvokeAsync("DayPostItSave", note.PatientId, text, note.Color, _excluded.ToList());
-                _dirty = false;
+                var merged = false;
+                var otherAuthor = "";
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    var result = await Server().InvokeAsync<DayPostItSaveResult>("DayPostItSave", note.PatientId, text, note.Color, _excluded.ToList(), note.Revision);
+                    note.Revision = result.Revision;
+                    if (result.Saved) break;
+                    // Un autre poste a enregistré pendant la saisie : on garde ce texte et on ajoute ses nouvelles lignes.
+                    merged = true;
+                    otherAuthor = result.UpdatedBy;
+                    text = DayPostItMerge.Merge(text, result.CurrentText);
+                }
+                // Frappe pendant l'enregistrement : elle reste à enregistrer (le prochain enregistrement la prendra).
+                var typedMeanwhile = ReferenceEquals(_note, note) && NoteText.Text != sent;
+                if (ReferenceEquals(_note, note) && merged)
+                {
+                    var shown = typedMeanwhile ? DayPostItMerge.Merge(NoteText.Text, text) : text;
+                    if (NoteText.Text != shown)
+                    {
+                        _loading = true;
+                        NoteText.Text = shown;
+                        NoteText.SelectionStart = shown.Length;
+                        _loading = false;
+                    }
+                }
+                _dirty = typedMeanwhile;
+                StatusText.Text = merged ? $"Fusionné avec la saisie de {otherAuthor} (ajoutée à la fin) et enregistré à {DateTime.Now:HH:mm}."
+                    : string.IsNullOrWhiteSpace(text) ? "Post-it effacé." : $"Enregistré à {DateTime.Now:HH:mm}, visible pour toute la famille sur tous les postes.";
                 if (!note.UpdatedAt.HasValue && !string.IsNullOrWhiteSpace(text))
                 {
                     // Première saisie : le post-it existe maintenant sur le serveur, avec ses membres définitifs.
                     note.UpdatedAt = DateTime.Now;
                     _excluded.Clear();
                     var saved = await Server().InvokeAsync<DayPostIt>("DayPostItGet", note.PatientId);
-                    if (ReferenceEquals(_note, note) && !_dirty) { note.Members = saved.Members; ShowMembers(note); }
+                    if (ReferenceEquals(_note, note) && !_dirty) { note.Members = saved.Members; note.Revision = saved.Revision; ShowMembers(note); }
                 }
-                StatusText.Text = string.IsNullOrWhiteSpace(text) ? "Post-it effacé." : $"Enregistré à {DateTime.Now:HH:mm}, visible pour toute la famille sur tous les postes.";
             }
             catch (Exception ex)
             {

@@ -28,6 +28,14 @@ public sealed class DayPostItStore
                 PRIMARY KEY (day, patient_id));
             """;
         cmd.ExecuteNonQuery();
+        using var columns = c.CreateCommand();
+        columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('day_postit') WHERE name = 'revision'";
+        if (Convert.ToInt32(columns.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+        {
+            using var add = c.CreateCommand();
+            add.CommandText = "ALTER TABLE day_postit ADD COLUMN revision INTEGER NOT NULL DEFAULT 1";
+            add.ExecuteNonQuery();
+        }
     }
 
     private SqliteConnection Open() { var c = new SqliteConnection(_connectionString); c.Open(); return c; }
@@ -39,7 +47,7 @@ public sealed class DayPostItStore
         using var c = Open();
         using var cmd = c.CreateCommand();
         cmd.CommandText = """
-            SELECT p.id, p.text, p.color, p.updated_by, p.updated_utc FROM day_postit_member m JOIN day_postit p ON p.id = m.postit
+            SELECT p.id, p.text, p.color, p.updated_by, p.updated_utc, p.revision FROM day_postit_member m JOIN day_postit p ON p.id = m.postit
             WHERE m.day = $d AND m.patient_id = $p
             """;
         cmd.Parameters.AddWithValue("$d", D(day));
@@ -51,6 +59,7 @@ public sealed class DayPostItStore
         {
             PatientId = patientId, Day = day.Date, Text = r.GetString(1), Color = r.GetString(2), UpdatedBy = r.GetString(3),
             UpdatedAt = DateTime.TryParse(r.GetString(4), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var u) ? u.ToLocalTime() : null,
+            Revision = r.GetInt64(5),
         };
         r.Close();
         using var m = c.CreateCommand();
@@ -102,7 +111,8 @@ public sealed class DayPostItStore
     /// <paramref name="family"/> (les membres déjà dans un autre post-it ce jour-là n'y sont pas ajoutés). Texte vide : supprimé.
     /// Renvoie les patients concernés (pour prévenir les autres postes).
     /// </summary>
-    public async Task<List<int>> SaveAsync(int patientId, DateTime day, string text, string color, string author, IReadOnlyList<DayPostItMember> family)
+    public async Task<(DayPostItSaveResult Result, List<int> Patients)> SaveAsync(int patientId, DateTime day, string text, string color, string author,
+        IReadOnlyList<DayPostItMember> family, long baseRevision)
     {
         await Gate.WaitAsync();
         try
@@ -110,13 +120,19 @@ public sealed class DayPostItStore
             using var c = Open();
             using var t = c.BeginTransaction();
             long? id = null;
+            long revision = 0;
+            string currentText = "", currentBy = "";
             using (var find = c.CreateCommand())
             {
                 find.Transaction = t;
-                find.CommandText = "SELECT postit FROM day_postit_member WHERE day = $d AND patient_id = $p";
+                find.CommandText = "SELECT p.id, p.revision, p.text, p.updated_by FROM day_postit_member m JOIN day_postit p ON p.id = m.postit WHERE m.day = $d AND m.patient_id = $p";
                 find.Parameters.AddWithValue("$d", D(day)); find.Parameters.AddWithValue("$p", patientId);
-                if (find.ExecuteScalar() is long found) id = found;
+                using var r = find.ExecuteReader();
+                if (r.Read()) { id = r.GetInt64(0); revision = r.GetInt64(1); currentText = r.GetString(2); currentBy = r.GetString(3); }
             }
+            // Un autre poste a enregistré une version que ce poste n'a pas vue : on ne l'écrase pas.
+            if (revision != baseRevision)
+                return (new DayPostItSaveResult { Saved = false, Revision = revision, CurrentText = currentText, UpdatedBy = currentBy }, new List<int>());
             var members = new List<int>();
             if (id is { } existing)
             {
@@ -131,7 +147,7 @@ public sealed class DayPostItStore
                     cmd.CommandText = "DELETE FROM day_postit_member WHERE postit = $id; DELETE FROM day_postit WHERE id = $id;";
                 else
                 {
-                    cmd.CommandText = "UPDATE day_postit SET text = $text, color = $color, updated_by = $by, updated_utc = $u WHERE id = $id";
+                    cmd.CommandText = "UPDATE day_postit SET text = $text, color = $color, updated_by = $by, updated_utc = $u, revision = revision + 1 WHERE id = $id";
                     cmd.Parameters.AddWithValue("$text", text); cmd.Parameters.AddWithValue("$color", color);
                     cmd.Parameters.AddWithValue("$by", author); cmd.Parameters.AddWithValue("$u", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
                 }
@@ -143,7 +159,7 @@ public sealed class DayPostItStore
                 using (var ins = c.CreateCommand())
                 {
                     ins.Transaction = t;
-                    ins.CommandText = "INSERT INTO day_postit(day, text, color, updated_by, updated_utc) VALUES($d, $text, $color, $by, $u); SELECT last_insert_rowid();";
+                    ins.CommandText = "INSERT INTO day_postit(day, text, color, updated_by, updated_utc, revision) VALUES($d, $text, $color, $by, $u, 1); SELECT last_insert_rowid();";
                     ins.Parameters.AddWithValue("$d", D(day)); ins.Parameters.AddWithValue("$text", text); ins.Parameters.AddWithValue("$color", color);
                     ins.Parameters.AddWithValue("$by", author); ins.Parameters.AddWithValue("$u", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
                     id = (long)ins.ExecuteScalar()!;
@@ -168,7 +184,8 @@ public sealed class DayPostItStore
                 purge.ExecuteNonQuery();
             }
             t.Commit();
-            return members;
+            var newRevision = string.IsNullOrWhiteSpace(text) ? 0 : revision + 1;
+            return (new DayPostItSaveResult { Saved = true, Revision = newRevision }, members);
         }
         finally { Gate.Release(); }
     }

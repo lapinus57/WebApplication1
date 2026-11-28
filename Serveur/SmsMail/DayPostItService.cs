@@ -58,12 +58,13 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
     }
 
     /// <param name="excluded">Membres retirés à la main avant la première saisie : ils ne partagent pas ce post-it.</param>
-    public async Task<List<int>> SaveAsync(int patientId, DateTime day, string text, string color, string author, IReadOnlyCollection<int>? excluded = null)
+    public async Task<(DayPostItSaveResult Result, List<int> Patients)> SaveAsync(int patientId, DateTime day, string text, string color, string author,
+        IReadOnlyCollection<int>? excluded = null, long baseRevision = 0)
     {
         if ((text ?? "").Length > 4000) throw new InvalidOperationException("Post-it trop long (4000 caractères au plus).");
         var today = await TodayAsync(day.Date);
         var family = Family(patientId, today).Where(m => m.PatientId == patientId || excluded == null || !excluded.Contains(m.PatientId)).ToList();
-        return await store.SaveAsync(patientId, day.Date, (text ?? "").TrimEnd(), string.IsNullOrWhiteSpace(color) ? "#FFF8B0" : color, author, family);
+        return await store.SaveAsync(patientId, day.Date, (text ?? "").TrimEnd(), string.IsNullOrWhiteSpace(color) ? "#FFF8B0" : color, author, family, baseRevision);
     }
 
     public Task<List<int>> DetachAsync(int patientId, DateTime day) => store.DetachAsync(patientId, day.Date);

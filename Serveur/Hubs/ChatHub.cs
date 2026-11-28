@@ -303,11 +303,14 @@ namespace ChatServeur
         }
 
         /// <summary>Enregistre le post-it du jour (texte vide : supprimé) et prévient les autres postes.</summary>
-        public async Task DayPostItSave(int patientId, string text, string color, List<int>? excluded)
+        /// <param name="baseRevision">Version sur laquelle ce poste a écrit : si un autre poste a enregistré depuis, rien n'est écrasé
+        /// et son texte est renvoyé pour être fusionné.</param>
+        public async Task<EyeChat.SmsMail.DayPostItSaveResult> DayPostItSave(int patientId, string text, string color, List<int>? excluded, long baseRevision)
         {
             if (!TryGetCaller(out var caller)) throw new HubException("Poste non identifié : reconnectez-vous.");
-            var patients = await SmsMailGuardAsync(() => DayPostIts().SaveAsync(patientId, DateTime.Today, text ?? "", color ?? "", caller.Username, excluded));
-            await Clients.Others.SendAsync("DayPostItChanged", patients);
+            var (result, patients) = await SmsMailGuardAsync(() => DayPostIts().SaveAsync(patientId, DateTime.Today, text ?? "", color ?? "", caller.Username, excluded, baseRevision));
+            if (result.Saved) await Clients.Others.SendAsync("DayPostItChanged", patients);
+            return result;
         }
 
         /// <summary>Retire un patient du post-it du jour qu'il partage (il aura le sien) et prévient les postes.</summary>
