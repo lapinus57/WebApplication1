@@ -14,6 +14,12 @@ static class StudioIniChecks
         Check(StudioIni.NewConsultation(411157, 411156) == (true, 411157), "Higher consultation number: a consultation was created");
         Check(StudioIni.NewConsultation(400000, 411156) == (false, 411156), "Older dossier reopened: no new consultation");
         Check(StudioIni.NewConsultation(411156, 0) == (false, 411156), "First number seen on this post: remembered, not taken as new");
+        Check(StudioIni.DossierOpen("[RM] - StudioVision") == false && StudioIni.DossierOpen("StudioVision") == false, "Title without dossier");
+        Check(StudioIni.DossierOpen("[RM] - StudioVision - DUPONT Jean") == true && StudioIni.DossierOpen("DUPONT Jean - [RM] - StudioVision") == true, "Title with a dossier");
+        Check(StudioIni.DossierOpen("EyeChat") == null, "Other window: not StudioV");
+        Check(StudioIni.DossierOpen("[RM] - StudioVision - [Fiche PATIENTS   -   27/11/2026   -   18:11]") == true
+            && StudioIni.FicheDate("[RM] - StudioVision - [Fiche PATIENTS   -   27/11/2026   -   18:11]") == new DateTime(2026, 11, 27, 18, 11, 0)
+            && StudioIni.FicheDate("[RM] - StudioVision") == null, "Date and time of the opened fiche read from the StudioV title");
         var path = Path.Combine(Path.GetTempPath(), "studiov-" + Guid.NewGuid().ToString("N") + ".ini");
         File.WriteAllBytes(path, System.Text.Encoding.Latin1.GetBytes(ini));
         using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))

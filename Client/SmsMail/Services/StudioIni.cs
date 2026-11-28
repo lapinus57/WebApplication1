@@ -44,6 +44,30 @@ namespace Client.SmsMail.Services
             return null;
         }
 
+        /// <summary>
+        /// Titre de la fenêtre StudioV : « [RM] - StudioVision » quand aucun dossier n'est ouvert, avec quelque chose en plus
+        /// (le patient) quand un dossier est ouvert. Null : ce n'est pas une fenêtre StudioV.
+        /// </summary>
+        public static bool? DossierOpen(string? windowTitle)
+        {
+            var title = (windowTitle ?? string.Empty).Trim();
+            var at = title.IndexOf("StudioVision", StringComparison.OrdinalIgnoreCase);
+            if (at < 0) return null;
+            var after = title[(at + "StudioVision".Length)..].Trim(' ', '-', '–');
+            var before = System.Text.RegularExpressions.Regex.Replace(title[..at], @"^\s*\[[^\]]*\]\s*-?\s*", "").Trim(' ', '-', '–');
+            return after.Length > 0 || before.Length > 0;
+        }
+
+        /// <summary>Date et heure de la fiche ouverte, lues dans le titre « [RM] - StudioVision - [Fiche PATIENTS - 27/11/2026 - 18:11] ».</summary>
+        public static DateTime? FicheDate(string? windowTitle)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(windowTitle ?? string.Empty, @"(\d{1,2}/\d{1,2}/\d{4})(?:\s*-\s*(\d{1,2}:\d{2}))?");
+            if (!m.Success || (windowTitle ?? "").IndexOf("StudioVision", StringComparison.OrdinalIgnoreCase) < 0) return null;
+            var text = m.Groups[1].Value + (m.Groups[2].Success ? " " + m.Groups[2].Value : "");
+            return DateTime.TryParseExact(text, new[] { "d/M/yyyy H:mm", "d/M/yyyy" }, System.Globalization.CultureInfo.GetCultureInfo("fr-FR"),
+                System.Globalization.DateTimeStyles.None, out var date) ? date : null;
+        }
+
         /// <summary>Lit le fichier sans gêner StudioV (partage lecture/écriture), en ANSI comme StudioV l'écrit.</summary>
         public static string Read(string path)
         {

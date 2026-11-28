@@ -280,10 +280,23 @@ namespace Client
                     long.TryParse(AppSettings.Get("StudioMaxConsult", "0"), out var maxSeen);
                     var (isNew, max) = Client.SmsMail.Services.StudioIni.NewConsultation(consultation, maxSeen);
                     if (max != maxSeen) AppSettings.Set("StudioMaxConsult", max.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    // Le titre de StudioV donne la date de la fiche ouverte (« [Fiche PATIENTS - 27/11/2026 - 18:11] ») :
+                    // consultation d'aujourd'hui → post-it. Le titre peut changer juste après le fichier : on le relit un peu.
+                    DateTime? ficheDate = null;
+                    for (int attempt = 0; attempt < 4 && ficheDate == null; attempt++)
+                    {
+                        ficheDate = _studioWatcher?.CurrentFicheDate();
+                        if (ficheDate == null) await Task.Delay(300);
+                    }
+                    var consultationToday = ficheDate.HasValue ? ficheDate.Value.Date == DateTime.Today : isNew;
                     _dayPostIt ??= new DayPostItWindow();
-                    await _dayPostIt.ShowForAsync(patient, onlyIfExists: !isNew);
+                    await _dayPostIt.ShowForAsync(patient, onlyIfExists: !consultationToday);
                 });
                 ChatService.DayPostItChanged += ids => { if (_dayPostIt != null) _ = _dayPostIt.RefreshIfShownAsync(ids); };
+                _studioWatcher.DossierClosed += () => m_window?.DispatcherQueue.TryEnqueue(async () =>
+                {
+                    if (_dayPostIt != null) await _dayPostIt.HideForClosedDossierAsync();
+                });
                 if (!_studioWatcher.Start()) { _studioWatcher.Dispose(); _studioWatcher = null; return; }
                 if (_studioWatcher.StartConsultation is int current)
                 {

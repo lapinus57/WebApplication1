@@ -67,9 +67,11 @@ Les familles de la base EyeEmail, si elle est utilisée, gardent la priorité.
 Quand StudioV ouvre un dossier, il écrit le numéro du patient et de la consultation dans `C:\Studiov2000\STUDIOV.INI`
 (section `[Echange]`). EyeChat lit ce fichier (sans jamais l'écrire) :
 
-- **nouvelle consultation** (numéro plus grand que tous ceux vus sur ce poste) : une petite fenêtre jaune s'ouvre
-  au-dessus de StudioV, sans lui prendre le clavier, pour saisir les cotations du jour ;
-- **simple ouverture d'un dossier** : la fenêtre ne s'ouvre que si la famille a déjà un post-it aujourd'hui.
+- **fiche d'une consultation d'aujourd'hui** (date lue dans le titre de StudioV : « [RM] - StudioVision - [Fiche PATIENTS
+  - 27/11/2026 - 18:11] » ; à défaut, numéro de consultation plus grand que tous ceux vus sur ce poste) : une petite fenêtre
+  jaune s'ouvre au-dessus de StudioV, sans lui prendre le clavier, pour saisir les cotations du jour ;
+- **fiche d'une autre date** : la fenêtre ne s'ouvre que si la famille a déjà un post-it aujourd'hui ;
+- **fiche fermée** (titre redevenu « [RM] - StudioVision ») ou StudioV fermé : la fenêtre se cache.
 
 Un seul post-it **par famille et par jour**, gardé par le serveur (`data\day-postits.db`) : saisi une fois, il apparaît
 dans le dossier de chaque membre de la famille, sur tous les postes, et se met à jour sur les autres postes pendant la

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Client.SmsMail.Services;
@@ -20,6 +21,12 @@ namespace Client.Services
         /// <summary>Dossier ouvert (patient, consultation) : levé quand l'un des deux change.</summary>
         public event Action<int, int?>? PatientOpened;
 
+        /// <summary>Plus aucun dossier ouvert (titre « [RM] - StudioVision ») ou StudioV fermé.</summary>
+        public event Action? DossierClosed;
+
+        private Timer? _titleTimer;
+        private bool _dossierWasOpen;
+
         public StudioWatcher(string path) { _path = path; }
 
         public bool Start()
@@ -35,6 +42,8 @@ namespace Client.Services
             _watcher.Changed += (_, _) => Debounce();
             _watcher.Created += (_, _) => Debounce();
             _watcher.Renamed += (_, _) => Debounce();
+            // STUDIOV.INI ne dit pas quand un dossier est fermé : le titre de la fenêtre StudioV, lui, le dit.
+            _titleTimer = new Timer(_ => CheckTitle(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1));
             return true;
         }
 
@@ -65,8 +74,59 @@ namespace Client.Services
             catch (UnauthorizedAccessException) { return (null, null); }
         }
 
+        private void CheckTitle()
+        {
+            bool? open = null;
+            try
+            {
+                foreach (var title in VisibleWindowTitles())
+                    if (StudioIni.DossierOpen(title) is bool state) { open = (open ?? false) || state; }
+            }
+            catch (Exception) { return; }
+            var isOpen = open == true;
+            if (_dossierWasOpen && !isOpen)
+            {
+                // Le même dossier rouvert ensuite doit pouvoir rouvrir le post-it.
+                _last = (null, _last.Consultation);
+                DossierClosed?.Invoke();
+            }
+            _dossierWasOpen = isOpen;
+        }
+
+        /// <summary>Date de la fiche ouverte dans StudioV d'après le titre de sa fenêtre, ou null (pas de fiche, pas de date).</summary>
+        public DateTime? CurrentFicheDate()
+        {
+            try { return VisibleWindowTitles().Select(StudioIni.FicheDate).FirstOrDefault(d => d.HasValue); }
+            catch (Exception) { return null; }
+        }
+
+        private static System.Collections.Generic.List<string> VisibleWindowTitles()
+        {
+            var titles = new System.Collections.Generic.List<string>();
+            EnumWindows((handle, _) =>
+            {
+                if (!IsWindowVisible(handle)) return true;
+                var length = GetWindowTextLength(handle);
+                if (length <= 0 || length > 1000) return true;
+                var text = new System.Text.StringBuilder(length + 1);
+                GetWindowText(handle, text, text.Capacity);
+                titles.Add(text.ToString());
+                return true;
+            }, IntPtr.Zero);
+            return titles;
+        }
+
+        private delegate bool EnumWindowsProc(IntPtr handle, IntPtr parameter);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameter);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr handle);
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern int GetWindowText(IntPtr handle, System.Text.StringBuilder text, int maxCount);
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern int GetWindowTextLength(IntPtr handle);
+
         public void Dispose()
         {
+            _titleTimer?.Dispose();
             _pause?.Cancel();
             _watcher?.Dispose();
         }

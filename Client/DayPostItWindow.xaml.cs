@@ -77,6 +77,13 @@ namespace Client
             }
         }
 
+        /// <summary>Dossier fermé dans StudioV : enregistre et cache la fenêtre.</summary>
+        public async Task HideForClosedDossierAsync()
+        {
+            await SaveNowAsync();
+            if (_appWindow.IsVisible) _appWindow.Hide();
+        }
+
         /// <summary>Un autre poste a modifié un post-it : relecture si c'est celui affiché et qu'il n'est pas en cours de saisie.</summary>
         public async Task RefreshIfShownAsync(IReadOnlyCollection<int> patients)
         {
