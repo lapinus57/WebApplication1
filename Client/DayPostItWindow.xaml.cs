@@ -100,10 +100,10 @@ namespace Client
             _dirty = false;
             _loading = false;
             var fr = CultureInfo.GetCultureInfo("fr-FR");
+            // Seulement ceux qui ont rendez-vous aujourd'hui : les autres membres de la famille ne sont pas affichés.
             var today = note.Members.Where(m => m.AppointmentTime.HasValue).Select(m => $"{m.Name} {m.AppointmentTime:HH:mm}").ToList();
-            var others = note.Members.Where(m => !m.AppointmentTime.HasValue).Select(m => m.Name).ToList();
-            FamilyText.Text = (note.Members.Count > 1 ? "Famille" : "Patient") + " — aujourd'hui : " + (today.Count > 0 ? string.Join(", ", today) : "aucun RDV")
-                + (others.Count > 0 ? " · autres : " + string.Join(", ", others) : "");
+            FamilyText.Text = today.Count == 0 ? "Aucun rendez-vous aujourd'hui dans la famille."
+                : (today.Count > 1 ? "Rendez-vous aujourd'hui : " : "Rendez-vous aujourd'hui : ") + string.Join(", ", today);
             Title = "Post-it du " + note.Day.ToString("dddd d MMMM", fr);
             ShowMembers(note);
             StatusText.Text = note.UpdatedAt.HasValue ? $"Écrit par {note.UpdatedBy} à {note.UpdatedAt:HH:mm}." : "Pas encore de post-it aujourd'hui pour cette famille.";
@@ -113,7 +113,8 @@ namespace Client
         private void ShowMembers(DayPostIt note)
         {
             MembersPanel.Children.Clear();
-            var visible = note.Members.Where(m => !_excluded.Contains(m.PatientId)).ToList();
+            // Croix seulement pour ceux qui viennent aujourd'hui (et le dossier ouvert).
+            var visible = note.Members.Where(m => !_excluded.Contains(m.PatientId) && (m.AppointmentTime.HasValue || m.PatientId == note.PatientId)).ToList();
             if (visible.Count < 2) return;
             foreach (var member in visible)
             {
