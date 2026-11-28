@@ -68,4 +68,77 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
     }
 
     public Task<List<int>> DetachAsync(int patientId, DateTime day) => store.DetachAsync(patientId, day.Date);
+
+    /// <summary>Enregistre la ligne du patient ouvert (cotation, délai, ordonnances) ; le nom vient de l'agenda ou de la famille.</summary>
+    public async Task<List<int>> SaveLineAsync(DateTime day, DayPostItLine line, string author, IReadOnlyCollection<int>? excluded = null)
+    {
+        if (line.PatientId <= 0) throw new InvalidOperationException("Patient inconnu.");
+        if ((line.Cotation ?? "").Length > 60 || (line.Delay ?? "").Length > 30 || (line.Ordo ?? "").Length > 60)
+            throw new InvalidOperationException("Ligne trop longue.");
+        var today = await TodayAsync(day.Date);
+        var family = Family(line.PatientId, today).Where(m => m.PatientId == line.PatientId || excluded == null || !excluded.Contains(m.PatientId)).ToList();
+        var clean = new DayPostItLine
+        {
+            PatientId = line.PatientId,
+            Name = NameOf(line.PatientId, today, family),
+            Cotation = (line.Cotation ?? "").Trim(),
+            Delay = (line.Delay ?? "").Trim(),
+            Fixed = line.Fixed,
+            Ordo = (line.Ordo ?? "").Trim(), // saisie libre
+        };
+        return await store.SaveLineAsync(day.Date, clean, author, family);
+    }
+
+    /// <summary>Nom et prénom préremplis sur la ligne : ceux de l'agenda du jour, sinon ceux de la famille.</summary>
+    private static string NameOf(int patientId, IReadOnlyList<RdvInfo> today, IReadOnlyList<DayPostItMember> family)
+    {
+        if (today.FirstOrDefault(r => r.Id == patientId) is { } r && $"{r.Prenom} {r.Nom}".Trim() is { Length: > 0 } n) return n;
+        return family.FirstOrDefault(m => m.PatientId == patientId)?.Name ?? patientId.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Patients venus ou attendus aujourd'hui qui ne sont dans aucun post-it (pour « + personne » : IME, accompagnant…).</summary>
+    public async Task<List<DayPostItMember>> TodayPatientsAsync(DateTime day)
+    {
+        var today = await TodayAsync(day.Date);
+        var taken = store.PatientsWithPostIt(day.Date);
+        return today.Where(r => r.Id > 0 && !r.IsCancelled && !taken.Contains(r.Id))
+            .GroupBy(r => r.Id).Select(g => g.OrderBy(r => r.HeureRDV).First())
+            .OrderBy(r => r.HeureRDV)
+            .Select(r => new DayPostItMember { PatientId = r.Id, Name = $"{r.Prenom} {r.Nom}".Trim(), AppointmentTime = r.HeureRDV })
+            .ToList();
+    }
+
+    public async Task<List<int>> AddPersonAsync(int patientId, int personId, DateTime day, string author)
+    {
+        if (personId <= 0 || personId == patientId) throw new InvalidOperationException("Personne inconnue.");
+        var today = await TodayAsync(day.Date);
+        var rdv = today.FirstOrDefault(r => r.Id == personId);
+        var name = rdv != null ? $"{rdv.Prenom} {rdv.Nom}".Trim() : personId.ToString(CultureInfo.InvariantCulture);
+        return await store.AddPersonAsync(day.Date, patientId, new DayPostItMember { PatientId = personId, Name = name }, author, Family(patientId, today));
+    }
+
+    /// <summary>
+    /// « RDV fixés ? » : une seule lecture de l'agenda à venir pour toute la famille. Chaque ligne dont le délai peut être fixé
+    /// (pas « 2 ») et dont le patient a un rendez-vous à venir passe en « ok ».
+    /// </summary>
+    public async Task<(List<DayPostItFixedCheck> Checks, List<int> Patients)> CheckFixedAsync(int patientId, DateTime day)
+    {
+        var note = store.Find(patientId, day.Date);
+        if (note == null) return (new(), new());
+        var candidates = note.Lines.Where(l => DayPostItLine.CanBeFixed(l.Delay)).ToList();
+        var checks = new List<DayPostItFixedCheck>();
+        if (candidates.Count == 0) return (checks, new());
+        var future = await agenda.RangeAsync(day.Date.AddDays(1), day.Date.AddDays(400));
+        foreach (var line in candidates)
+        {
+            var next = future.Where(r => r.Id == line.PatientId && !r.IsCancelled && r.HeureRDV.Date > day.Date).OrderBy(r => r.HeureRDV).FirstOrDefault();
+            checks.Add(new DayPostItFixedCheck
+            {
+                PatientId = line.PatientId, Name = line.Name, Delay = line.Delay, NextAppointment = next?.HeureRDV, Fixed = next != null,
+            });
+        }
+        var found = checks.Where(c => c.Fixed).Select(c => c.PatientId).ToList();
+        if (found.Count > 0) await store.SetFixedAsync(day.Date, found);
+        return (checks, note.Members.Select(m => m.PatientId).ToList());
+    }
 }

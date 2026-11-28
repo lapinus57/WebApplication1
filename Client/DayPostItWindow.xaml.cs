@@ -28,6 +28,8 @@ namespace Client
         private CancellationTokenSource? _savePause;
         /// <summary>Membres retirés avant la première saisie (le post-it n'existe pas encore sur le serveur).</summary>
         private readonly HashSet<int> _excluded = new();
+        private bool _lineDirty;
+        private CancellationTokenSource? _linePause;
 
         public DayPostItWindow()
         {
@@ -40,11 +42,34 @@ namespace Client
                 presenter.IsMaximizable = false;
                 presenter.IsMinimizable = false;
             }
-            _appWindow.Resize(new Windows.Graphics.SizeInt32(420, 300));
+            _appWindow.Resize(new Windows.Graphics.SizeInt32(470, 430));
             var area = DisplayArea.GetFromWindowId(id, DisplayAreaFallback.Primary).WorkArea;
-            _appWindow.Move(new Windows.Graphics.PointInt32(area.X + area.Width - 440, area.Y + 20));
+            _appWindow.Move(new Windows.Graphics.PointInt32(area.X + area.Width - 490, area.Y + 20));
+            // Raccourcis : ils remplissent les champs, qui restent en saisie libre.
+            foreach (var delay in DayPostItLine.CommonDelays)
+                DelayShortcuts.Children.Add(Shortcut(delay, () => { DelayBox.Text = delay; }));
+            foreach (var ordo in DayPostItLine.Ordonnances)
+                OrdoShortcuts.Children.Add(Shortcut(ordo, () =>
+                {
+                    var parts = OrdoBox.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+                    if (parts.Remove(ordo)) { } else parts.Add(ordo);
+                    OrdoBox.Text = string.Join(" ", parts);
+                }));
             // Fermer cache seulement la fenêtre : elle se rouvrira au prochain dossier.
-            _appWindow.Closing += async (_, args) => { args.Cancel = true; await SaveNowAsync(); _appWindow.Hide(); };
+            _appWindow.Closing += async (_, args) => { args.Cancel = true; await SaveAllAsync(); _appWindow.Hide(); };
+        }
+
+        private static Button Shortcut(string text, Action click)
+        {
+            var button = new Button { Content = text, FontSize = 12, Padding = new Thickness(6, 1, 6, 1), MinWidth = 0 };
+            button.Click += (_, _) => click();
+            return button;
+        }
+
+        private async Task SaveAllAsync()
+        {
+            await SaveLineNowAsync();
+            await SaveNowAsync();
         }
 
         public int? PatientId => _note?.PatientId;
@@ -58,7 +83,7 @@ namespace Client
         /// </summary>
         public async Task ShowForAsync(int patientId, bool onlyIfExists = false)
         {
-            await SaveNowAsync();
+            await SaveAllAsync();
             try
             {
                 var note = await Server().InvokeAsync<DayPostIt>("DayPostItGet", patientId);
@@ -80,14 +105,14 @@ namespace Client
         /// <summary>Dossier fermé dans StudioV : enregistre et cache la fenêtre.</summary>
         public async Task HideForClosedDossierAsync()
         {
-            await SaveNowAsync();
+            await SaveAllAsync();
             if (_appWindow.IsVisible) _appWindow.Hide();
         }
 
         /// <summary>Un autre poste a modifié un post-it : relecture si c'est celui affiché et qu'il n'est pas en cours de saisie.</summary>
         public async Task RefreshIfShownAsync(IReadOnlyCollection<int> patients)
         {
-            if (_note == null || _dirty || !patients.Contains(_note.PatientId) || !_appWindow.IsVisible) return;
+            if (_note == null || _dirty || _lineDirty || !patients.Contains(_note.PatientId) || !_appWindow.IsVisible) return;
             try { Show(await Server().InvokeAsync<DayPostIt>("DayPostItGet", _note.PatientId)); }
             catch (Exception) { }
         }
@@ -98,7 +123,17 @@ namespace Client
             _note = note;
             NoteText.Text = note.Text;
             _dirty = false;
+            var mine = note.Lines.FirstOrDefault(l => l.PatientId == note.PatientId);
+            var me = note.Members.FirstOrDefault(m => m.PatientId == note.PatientId);
+            PatientName.Text = mine?.Name ?? me?.Name ?? "";
+            CotationBox.Text = mine?.Cotation ?? "";
+            DelayBox.Text = mine?.Delay ?? "";
+            OrdoBox.Text = mine?.Ordo ?? "";
+            FixedBox.IsChecked = mine?.Fixed == true;
+            FixedBox.IsEnabled = DayPostItLine.CanBeFixed(DelayBox.Text);
+            _lineDirty = false;
             _loading = false;
+            ShowFamilyLines();
             var fr = CultureInfo.GetCultureInfo("fr-FR");
             // Seulement ceux qui ont rendez-vous aujourd'hui : les autres membres de la famille ne sont pas affichés.
             var today = note.Members.Where(m => m.AppointmentTime.HasValue).Select(m => $"{m.Name} {m.AppointmentTime:HH:mm}").ToList();
@@ -109,13 +144,150 @@ namespace Client
             StatusText.Text = note.UpdatedAt.HasValue ? $"Écrit par {note.UpdatedBy} à {note.UpdatedAt:HH:mm}." : "Pas encore de post-it aujourd'hui pour cette famille.";
         }
 
+        /// <summary>
+        /// Champ 2 : les lignes des autres membres (déjà saisies dans leur dossier), comme le post-it StudioV. Ceux qui viennent
+        /// aujourd'hui sans ligne sont signalés « à saisir ».
+        /// </summary>
+        private void ShowFamilyLines()
+        {
+            if (_note == null) return;
+            var others = _note.Lines.Where(l => l.PatientId != _note.PatientId).ToList();
+            var text = DayPostItLine.FamilyText(others);
+            var waiting = _note.Members.Where(m => m.PatientId != _note.PatientId && m.AppointmentTime.HasValue && others.All(l => l.PatientId != m.PatientId))
+                .Select(m => m.Name).ToList();
+            if (waiting.Count > 0) text += (text.Length > 0 ? "\n" : "") + "À saisir : " + string.Join(", ", waiting);
+            FamilyLines.Text = text;
+            FamilyLines.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private DayPostItLine CurrentLine() => new()
+        {
+            PatientId = _note!.PatientId,
+            Cotation = CotationBox.Text,
+            Delay = DelayBox.Text,
+            Fixed = FixedBox.IsChecked == true && DayPostItLine.CanBeFixed(DelayBox.Text),
+            Ordo = OrdoBox.Text,
+        };
+
+        private void Line_TextChanged(object sender, TextChangedEventArgs e) => OnLineChanged();
+        private void Line_Toggled(object sender, RoutedEventArgs e) => OnLineChanged();
+
+        private async void OnLineChanged()
+        {
+            if (_loading || _note == null) return;
+            // « 2 » : on ne fixe pas le RDV, pas de « ok ».
+            var canFix = DayPostItLine.CanBeFixed(DelayBox.Text);
+            FixedBox.IsEnabled = canFix;
+            if (!canFix && FixedBox.IsChecked == true) { _loading = true; FixedBox.IsChecked = false; _loading = false; }
+            _lineDirty = true;
+            StatusText.Text = "Modification… " + CurrentLine().Display().Trim();
+            _linePause?.Cancel();
+            var pause = _linePause = new CancellationTokenSource();
+            try { await Task.Delay(1000, pause.Token); } catch (TaskCanceledException) { return; }
+            await SaveLineNowAsync();
+        }
+
+        /// <summary>Enregistre la ligne du patient ouvert : chaque poste n'écrit que la sienne, pas de conflit entre deux dossiers.</summary>
+        private async Task SaveLineNowAsync()
+        {
+            if (!_lineDirty || _note == null) return;
+            _linePause?.Cancel();
+            var note = _note;
+            var line = CurrentLine();
+            _lineDirty = false;
+            try
+            {
+                await Server().InvokeAsync("DayPostItSaveLine", line, _excluded.ToList());
+                if (!ReferenceEquals(_note, note)) return;
+                StatusText.Text = line.IsEmpty ? "Ligne effacée." : $"Enregistré à {DateTime.Now:HH:mm} : {line.Display().Trim()}";
+                if (!note.UpdatedAt.HasValue && !line.IsEmpty)
+                {
+                    // Première saisie : le post-it de la famille existe maintenant sur le serveur.
+                    var saved = await Server().InvokeAsync<DayPostIt>("DayPostItGet", note.PatientId);
+                    if (ReferenceEquals(_note, note))
+                    {
+                        note.UpdatedAt = saved.UpdatedAt ?? DateTime.Now;
+                        note.Members = saved.Members; note.Revision = saved.Revision; note.Lines = saved.Lines;
+                        _excluded.Clear();
+                        ShowMembers(note);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (ReferenceEquals(_note, note)) _lineDirty = true;
+                StatusText.Text = "Ligne non enregistrée (serveur) : " + ex.Message;
+            }
+        }
+
+        private async void CheckFixed_Click(object sender, RoutedEventArgs e)
+        {
+            if (_note == null) return;
+            CheckFixedButton.IsEnabled = false;
+            StatusText.Text = "Recherche des prochains rendez-vous dans l'agenda…";
+            try
+            {
+                await SaveAllAsync();
+                var checks = await Server().InvokeAsync<List<DayPostItFixedCheck>>("DayPostItCheckFixed", _note.PatientId);
+                if (checks.Count == 0) { StatusText.Text = "Aucune ligne avec un délai à fixer (« 2 » n'est jamais fixé)."; return; }
+                var fr = CultureInfo.GetCultureInfo("fr-FR");
+                Show(await Server().InvokeAsync<DayPostIt>("DayPostItGet", _note.PatientId));
+                StatusText.Text = string.Join(" · ", checks.Select(c => c.Fixed
+                        ? $"{c.Name} : ok, {c.NextAppointment?.ToString("ddd d MMM HH:mm", fr)}"
+                        : $"{c.Name} : pas de RDV trouvé"))
+                    + (checks.Any(c => c.Fixed) ? ". « Fiche RDV » pour l'imprimer ou l'envoyer." : ".");
+            }
+            catch (Exception ex) { StatusText.Text = "Vérification impossible : " + ex.Message; }
+            finally { CheckFixedButton.IsEnabled = true; }
+        }
+
+        private async void FamilyCard_Click(object sender, RoutedEventArgs e)
+        {
+            if (_note == null || App.MainWindow is not MainWindow main) return;
+            try { await main.ShowFamilyCardAsync(_note.PatientId); }
+            catch (Exception ex) { StatusText.Text = "Fiche impossible : " + ex.Message; }
+        }
+
+        /// <summary>« + personne » : un patient du jour hors famille (IME, maison de retraite, consultation sans règlement…).</summary>
+        private async void AddPerson_Click(object sender, RoutedEventArgs e)
+        {
+            if (_note == null || sender is not Button button) return;
+            try
+            {
+                var people = await Server().InvokeAsync<List<DayPostItMember>>("DayPostItTodayPatients");
+                people = people.Where(p => _note.Members.All(m => m.PatientId != p.PatientId)).ToList();
+                var flyout = new MenuFlyout();
+                if (people.Count == 0) flyout.Items.Add(new MenuFlyoutItem { Text = "Aucun autre patient du jour sans post-it", IsEnabled = false });
+                foreach (var person in people)
+                {
+                    var item = new MenuFlyoutItem { Text = $"{person.AppointmentTime:HH:mm}  {person.Name}", Tag = person.PatientId };
+                    item.Click += async (_, _) =>
+                    {
+                        try
+                        {
+                            await SaveAllAsync();
+                            await Server().InvokeAsync("DayPostItAddPerson", _note.PatientId, person.PatientId);
+                            Show(await Server().InvokeAsync<DayPostIt>("DayPostItGet", _note.PatientId));
+                        }
+                        catch (Exception ex) { StatusText.Text = "Ajout impossible : " + ex.Message; }
+                    };
+                    flyout.Items.Add(item);
+                }
+                flyout.ShowAt(button);
+            }
+            catch (Exception ex) { StatusText.Text = "Liste du jour indisponible : " + ex.Message; }
+        }
+
         /// <summary>Un bouton par membre : « Corinne 9:15 ✕ ». La croix retire la personne de ce post-it (elle aura le sien).</summary>
         private void ShowMembers(DayPostIt note)
         {
             MembersPanel.Children.Clear();
             // Croix seulement pour ceux qui viennent aujourd'hui (et le dossier ouvert).
             var visible = note.Members.Where(m => !_excluded.Contains(m.PatientId) && (m.AppointmentTime.HasValue || m.PatientId == note.PatientId)).ToList();
-            if (visible.Count < 2) return;
+            var add = new Button { Content = "+ personne", FontSize = 12, Padding = new Thickness(8, 2, 8, 2) };
+            ToolTipService.SetToolTip(add, "Ajouter un patient du jour à ce post-it (IME, maison de retraite… : personnes sans lien de famille)");
+            add.Click += AddPerson_Click;
+            if (visible.Count < 2) { MembersPanel.Children.Add(add); return; }
             foreach (var member in visible)
             {
                 var button = new Button
@@ -127,6 +299,7 @@ namespace Client
                 button.Click += Remove_Click;
                 MembersPanel.Children.Add(button);
             }
+            MembersPanel.Children.Add(add);
         }
 
         private async void Remove_Click(object sender, RoutedEventArgs e)
@@ -141,7 +314,7 @@ namespace Client
             }
             try
             {
-                await SaveNowAsync();
+                await SaveAllAsync();
                 await Server().InvokeAsync("DayPostItDetach", id);
                 Show(await Server().InvokeAsync<DayPostIt>("DayPostItGet", _note.PatientId));
             }

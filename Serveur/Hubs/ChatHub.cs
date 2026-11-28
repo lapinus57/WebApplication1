@@ -321,6 +321,35 @@ namespace ChatServeur
             if (patients.Count > 0) await Clients.All.SendAsync("DayPostItChanged", patients);
         }
 
+        /// <summary>Enregistre la ligne du patient ouvert (cotation, délai, ok, ordonnances) et prévient les autres postes.</summary>
+        public async Task DayPostItSaveLine(EyeChat.SmsMail.DayPostItLine line, List<int>? excluded)
+        {
+            if (!TryGetCaller(out var caller)) throw new HubException("Poste non identifié : reconnectez-vous.");
+            if (line == null) throw new HubException("Ligne vide.");
+            var patients = await SmsMailGuardAsync(() => DayPostIts().SaveLineAsync(DateTime.Today, line, caller.Username, excluded));
+            await Clients.Others.SendAsync("DayPostItChanged", patients);
+        }
+
+        /// <summary>Patients du jour sans post-it, pour en ajouter un au post-it ouvert (IME, consultation sans règlement…).</summary>
+        public Task<List<EyeChat.SmsMail.DayPostItMember>> DayPostItTodayPatients()
+            => SmsMailGuardAsync(() => DayPostIts().TodayPatientsAsync(DateTime.Today));
+
+        public async Task DayPostItAddPerson(int patientId, int personId)
+        {
+            if (!TryGetCaller(out var caller)) throw new HubException("Poste non identifié : reconnectez-vous.");
+            var patients = await SmsMailGuardAsync(() => DayPostIts().AddPersonAsync(patientId, personId, DateTime.Today, caller.Username));
+            await Clients.All.SendAsync("DayPostItChanged", patients);
+        }
+
+        /// <summary>« RDV fixés ? » : le serveur cherche le prochain RDV de chaque membre et met « ok » quand il est trouvé.</summary>
+        public async Task<List<EyeChat.SmsMail.DayPostItFixedCheck>> DayPostItCheckFixed(int patientId)
+        {
+            if (!TryGetCaller(out _)) throw new HubException("Poste non identifié : reconnectez-vous.");
+            var (checks, patients) = await SmsMailGuardAsync(() => DayPostIts().CheckFixedAsync(patientId, DateTime.Today));
+            if (checks.Any(c => c.Fixed)) await Clients.All.SendAsync("DayPostItChanged", patients);
+            return checks;
+        }
+
         // Les erreurs d'Access, d'OVH ou du serveur mail ne contiennent pas de données patient : elles sont transmises au poste.
         private T SmsMailGuard<T>(Func<T> action)
         {

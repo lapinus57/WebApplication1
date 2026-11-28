@@ -29,6 +29,61 @@ namespace EyeChat.SmsMail
         public long Revision { get; set; }
         /// <summary>Patients qui partagent ce post-it (famille au moment de la première saisie, ou le patient seul).</summary>
         public List<DayPostItMember> Members { get; set; } = new();
+        /// <summary>La ligne de chaque patient déjà saisie (« Bernard OR 6-1ok GOU »).</summary>
+        public List<DayPostItLine> Lines { get; set; } = new();
+    }
+
+    /// <summary>
+    /// Ligne d'un patient dans le post-it du jour : cotation (libre), délai du prochain RDV (« 6-1 », « 1,5 »…), RDV fixé
+    /// (« ok » après le délai ; jamais après « 2 ») et ordonnances (LUN, LEN, GOU).
+    /// </summary>
+    public sealed class DayPostItLine
+    {
+        public int PatientId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string Cotation { get; set; } = string.Empty;
+        public string Delay { get; set; } = string.Empty;
+        public bool Fixed { get; set; }
+        /// <summary>Ordonnances, en saisie libre (« LUN GOU »…).</summary>
+        public string Ordo { get; set; } = string.Empty;
+        public string UpdatedBy { get; set; } = string.Empty;
+        public DateTime? UpdatedAt { get; set; }
+
+        /// <summary>Raccourcis proposés ; le délai et l'ordonnance restent en saisie libre.</summary>
+        public static readonly string[] CommonDelays = { "1", "1,5", "2", "6-1", "4-8-12" };
+        public static readonly string[] Ordonnances = { "LUN", "LEN", "GOU" };
+
+        /// <summary>« 2 » : on ne fixe pas le rendez-vous, il ne peut donc pas être suivi de « ok ».</summary>
+        public static bool CanBeFixed(string? delay)
+        {
+            var d = (delay ?? string.Empty).Trim();
+            return d.Length > 0 && d != "2";
+        }
+
+        public bool IsEmpty => Cotation.Trim().Length == 0 && Delay.Trim().Length == 0 && Ordo.Trim().Length == 0;
+
+        /// <summary>« Bernard DUPONT OR 6-1ok GOU ».</summary>
+        public string Display()
+        {
+            var delay = Delay.Trim();
+            if (delay.EndsWith("ok", StringComparison.OrdinalIgnoreCase)) delay = delay[..^2].Trim();
+            var parts = new[] { Name, Cotation.Trim(), delay.Length > 0 ? delay + (Fixed && CanBeFixed(delay) ? "ok" : "") : "", Ordo.Trim() };
+            return string.Join(" ", parts.Where(p => p.Length > 0));
+        }
+
+        /// <summary>Le post-it de la famille, comme sur StudioV : une ligne par patient, séparées par des étoiles.</summary>
+        public static string FamilyText(IEnumerable<DayPostItLine> lines)
+            => string.Join("\n*****************************\n", lines.Where(l => !l.IsEmpty).Select(l => l.Display()));
+    }
+
+    /// <summary>Résultat de « RDV fixés ? » : pour chaque ligne avec un délai, le prochain RDV trouvé dans l'agenda.</summary>
+    public sealed class DayPostItFixedCheck
+    {
+        public int PatientId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string Delay { get; set; } = string.Empty;
+        public DateTime? NextAppointment { get; set; }
+        public bool Fixed { get; set; }
     }
 
     /// <summary>Résultat d'un enregistrement : refusé si un autre poste a enregistré entre-temps (on renvoie alors son texte).</summary>

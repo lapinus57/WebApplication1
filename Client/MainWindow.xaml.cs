@@ -113,6 +113,16 @@ namespace Client
             _isUpdatingAgendaToggle = false;
             DispatcherQueue.TryEnqueue(SetDragRegion);
         }
+        /// <summary>Ouvre la fiche RDV de la famille du patient (bouton du post-it du jour).</summary>
+        public async System.Threading.Tasks.Task ShowFamilyCardAsync(int patientId)
+        {
+            var item = nvSample.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(i => (string)i.Tag == "FamilyCardPage");
+            if (item != null) nvSample.SelectedItem = item;
+            if (contentFrame.CurrentSourcePageType != typeof(Pages.FamilyCardPage)) contentFrame.Navigate(typeof(Pages.FamilyCardPage));
+            BringToForeground();
+            if (contentFrame.Content is Pages.FamilyCardPage page) await page.LoadFamilyCardAsync(patientId);
+        }
+
         public Pages.ChatPage? ShowChatPage()
         {
             var chatItem = nvSample.MenuItems.OfType<NavigationViewItem>()

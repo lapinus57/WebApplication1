@@ -104,11 +104,17 @@ namespace Client.Pages
         private async void FamilyCardResults_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (FamilyCardResults.SelectedItem is not FamilyCardCandidate chosen) return;
+            await LoadFamilyCardAsync(chosen.PatientId);
+        }
+
+        /// <summary>Fiche RDV de la famille du patient (ouverte aussi depuis le post-it du jour, après « RDV fixés ? »).</summary>
+        public async Task LoadFamilyCardAsync(int patientId)
+        {
             FamilyCardPrintButton.IsEnabled = FamilyCardMailButton.IsEnabled = false;
             FamilyCardStatus.Text = "Création de la fiche…";
             try
             {
-                _familyCard = await Server().InvokeAsync<FamilyCard>("FamilyCardGet", chosen.PatientId);
+                _familyCard = await Server().InvokeAsync<FamilyCard>("FamilyCardGet", patientId);
                 _familyCardExcluded.Clear();
                 await FamilyCardPreview.EnsureCoreWebView2Async();
                 FamilyCardEmailBox.ItemsSource = _familyCard.Emails;

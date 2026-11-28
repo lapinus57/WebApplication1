@@ -7,19 +7,62 @@
     <Grid x:Name="Root" Background="#FFF8B0" Padding="14,10,14,10" RowSpacing="6">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
+
+        <!-- Qui vient aujourd'hui ; ✕ retire une personne, « + personne » en ajoute une (IME, consultation sans règlement…). -->
         <StackPanel Spacing="4">
             <TextBlock x:Name="FamilyText" Foreground="#3A3A3A" FontSize="12" TextWrapping="Wrap" />
             <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <StackPanel x:Name="MembersPanel" Orientation="Horizontal" Spacing="6" />
             </ScrollViewer>
         </StackPanel>
-        <TextBox x:Name="NoteText" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap" FontSize="16" FontWeight="SemiBold"
-                 Background="Transparent" BorderThickness="0" Foreground="Black"
-                 PlaceholderText="Cotations du jour pour la famille (une seule saisie, visible dans le dossier de chacun)…"
-                 TextChanged="NoteText_TextChanged" LostFocus="NoteText_LostFocus" />
-        <TextBlock x:Name="StatusText" Grid.Row="2" Foreground="#5A5A5A" FontSize="11" TextWrapping="Wrap" />
+
+        <!-- Champ 1 : la ligne du patient ouvert. -->
+        <Border Grid.Row="1" Background="#FFFDE0" BorderBrush="#E3D37A" BorderThickness="1" CornerRadius="4" Padding="8,6,8,6">
+            <StackPanel Spacing="4">
+                <TextBlock x:Name="PatientName" FontSize="15" FontWeight="Bold" Foreground="Black" />
+                <Grid ColumnSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="80" />
+                        <ColumnDefinition Width="90" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="CotationBox" Header="Cotation" PlaceholderText="CS, OR…" TextChanged="Line_TextChanged" />
+                    <TextBox x:Name="DelayBox" Grid.Column="1" Header="Prochain RDV" PlaceholderText="6-1…" TextChanged="Line_TextChanged" />
+                    <CheckBox x:Name="FixedBox" Grid.Column="2" Content="ok" VerticalAlignment="Bottom" MinWidth="0"
+                              ToolTipService.ToolTip="RDV fixé (impossible avec « 2 » : ce RDV-là n'est pas fixé)" Checked="Line_Toggled" Unchecked="Line_Toggled" />
+                    <TextBox x:Name="OrdoBox" Grid.Column="3" Header="Ordonnance" PlaceholderText="LUN, LEN, GOU…" TextChanged="Line_TextChanged" />
+                </Grid>
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                    <StackPanel x:Name="DelayShortcuts" Orientation="Horizontal" Spacing="3" />
+                    <Border Width="10" />
+                    <StackPanel x:Name="OrdoShortcuts" Orientation="Horizontal" Spacing="3" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Champ 2 : le post-it de la famille (lignes des autres membres) et une note libre. -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="4">
+                <TextBlock x:Name="FamilyLines" FontSize="15" FontWeight="SemiBold" Foreground="Black" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                <TextBox x:Name="NoteText" AcceptsReturn="True" TextWrapping="Wrap" FontSize="14"
+                         Background="Transparent" BorderThickness="0" Foreground="Black"
+                         PlaceholderText="Note libre pour la famille…"
+                         TextChanged="NoteText_TextChanged" LostFocus="NoteText_LostFocus" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="6">
+            <Button x:Name="CheckFixedButton" Content="RDV fixés ?" Click="CheckFixed_Click"
+                    ToolTipService.ToolTip="Le serveur cherche le prochain RDV de chacun dans l'agenda et met « ok » s'il est pris" />
+            <Button x:Name="FamilyCardButton" Content="Fiche RDV" Click="FamilyCard_Click"
+                    ToolTipService.ToolTip="Fiche des rendez-vous à venir de la famille (imprimer ou envoyer par mail)" />
+        </StackPanel>
+        <TextBlock x:Name="StatusText" Grid.Row="4" Foreground="#5A5A5A" FontSize="11" TextWrapping="Wrap" />
     </Grid>
 </Window>

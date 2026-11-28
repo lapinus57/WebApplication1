@@ -81,4 +81,23 @@ regroupée ou si elle est séparée dans la journée (la famille du post-it est 
 post-it supprimé. Les post-it de plus de 30 jours sont effacés.
 Saisie sur deux postes en même temps : rien n'est écrasé. Le poste qui enregistre en second reçoit le texte de l'autre
 et le fusionne ligne par ligne (ses lignes, puis les nouvelles lignes de l'autre poste à la fin), en l'indiquant. Les post-it de StudioV ne sont jamais touchés.
+
+### Une ligne par patient
+
+Chaque patient a sa ligne dans le post-it de la famille (« sous post-it ») :
+
+- **champ 1, le patient ouvert** : nom et prénom préremplis, **cotation** (libre), **prochain RDV** (libre ; raccourcis
+  1, 1,5, 2, 6-1, 4-8-12), case **ok** (RDV fixé), **ordonnance** (libre ; raccourcis LUN, LEN, GOU). « 2 » n'est jamais
+  suivi de « ok » : ce rendez-vous-là n'est pas fixé. Enregistré pendant la saisie ; deux postes sur deux membres ne se
+  gênent pas (chacun n'écrit que sa ligne) ;
+- **champ 2, la famille** : les lignes déjà saisies des autres membres, séparées par des étoiles comme sur StudioV
+  (« Bernard DUPONT OR 6-1ok GOU »), ceux qui viennent aujourd'hui sans ligne (« À saisir »), puis une note libre.
+
+**RDV fixés ?** : le serveur lit une fois l'agenda à venir pour toute la famille et met « ok » sur chaque ligne dont le
+patient a un rendez-vous pris (sauf délai « 2 ») ; il n'y a aucune vérification automatique, pour ne pas charger
+Access. **Fiche RDV** ouvre ensuite la fiche des rendez-vous de la famille (imprimer ou envoyer par mail).
+
+**+ personne** : ajoute au post-it un patient du jour qui n'a pas encore de post-it, sans lien de famille (résidents d'un
+IME ou d'une maison de retraite venus ensemble, consultation ouverte sans règlement…). Il n'est pas ajouté à la famille.
+
 Réglages du poste : `DayPostItEnabled` (false pour désactiver), `StudioIniPath` (autre emplacement du fichier).

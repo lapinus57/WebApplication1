@@ -26,6 +26,9 @@ public sealed class DayPostItStore
                 updated_by TEXT NOT NULL, updated_utc TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS day_postit_member (postit INTEGER NOT NULL, patient_id INTEGER NOT NULL, day TEXT NOT NULL, name TEXT NOT NULL,
                 PRIMARY KEY (day, patient_id));
+            CREATE TABLE IF NOT EXISTS day_postit_line (day TEXT NOT NULL, patient_id INTEGER NOT NULL, name TEXT NOT NULL, cotation TEXT NOT NULL,
+                delay TEXT NOT NULL, fixed INTEGER NOT NULL, ordo TEXT NOT NULL, updated_by TEXT NOT NULL, updated_utc TEXT NOT NULL,
+                PRIMARY KEY (day, patient_id));
             """;
         cmd.ExecuteNonQuery();
         using var columns = c.CreateCommand();
@@ -65,9 +68,173 @@ public sealed class DayPostItStore
         using var m = c.CreateCommand();
         m.CommandText = "SELECT patient_id, name FROM day_postit_member WHERE postit = $id ORDER BY patient_id";
         m.Parameters.AddWithValue("$id", id);
-        using var mr = m.ExecuteReader();
-        while (mr.Read()) note.Members.Add(new DayPostItMember { PatientId = mr.GetInt32(0), Name = mr.GetString(1) });
+        using (var mr = m.ExecuteReader())
+            while (mr.Read()) note.Members.Add(new DayPostItMember { PatientId = mr.GetInt32(0), Name = mr.GetString(1) });
+        note.Lines = Lines(c, day, note.Members.Select(x => x.PatientId));
         return note;
+    }
+
+    private static List<DayPostItLine> Lines(SqliteConnection c, DateTime day, IEnumerable<int> patients)
+    {
+        var ids = patients.Distinct().ToList();
+        var lines = new List<DayPostItLine>();
+        if (ids.Count == 0) return lines;
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = $"SELECT patient_id, name, cotation, delay, fixed, ordo, updated_by, updated_utc FROM day_postit_line WHERE day = $d AND patient_id IN ({string.Join(",", ids)})";
+        cmd.Parameters.AddWithValue("$d", D(day));
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            lines.Add(new DayPostItLine
+            {
+                PatientId = r.GetInt32(0), Name = r.GetString(1), Cotation = r.GetString(2), Delay = r.GetString(3), Fixed = r.GetInt32(4) == 1,
+                Ordo = r.GetString(5), UpdatedBy = r.GetString(6),
+                UpdatedAt = DateTime.TryParse(r.GetString(7), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var u) ? u.ToLocalTime() : null,
+            });
+        return lines;
+    }
+
+    /// <summary>Patients déjà dans un post-it ce jour-là (pour « + personne »).</summary>
+    public HashSet<int> PatientsWithPostIt(DateTime day)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT patient_id FROM day_postit_member WHERE day = $d";
+        cmd.Parameters.AddWithValue("$d", D(day));
+        using var r = cmd.ExecuteReader();
+        var ids = new HashSet<int>();
+        while (r.Read()) ids.Add(r.GetInt32(0));
+        return ids;
+    }
+
+    /// <summary>Crée le post-it du jour du patient s'il n'en a pas (avec sa famille), et renvoie son identifiant.</summary>
+    private static long EnsureGroup(SqliteConnection c, SqliteTransaction t, int patientId, DateTime day, string author, IReadOnlyList<DayPostItMember> family)
+    {
+        using (var find = c.CreateCommand())
+        {
+            find.Transaction = t;
+            find.CommandText = "SELECT postit FROM day_postit_member WHERE day = $d AND patient_id = $p";
+            find.Parameters.AddWithValue("$d", D(day)); find.Parameters.AddWithValue("$p", patientId);
+            if (find.ExecuteScalar() is long found) return found;
+        }
+        long id;
+        using (var ins = c.CreateCommand())
+        {
+            ins.Transaction = t;
+            ins.CommandText = "INSERT INTO day_postit(day, text, color, updated_by, updated_utc, revision) VALUES($d, '', '#FFF8B0', $by, $u, 1); SELECT last_insert_rowid();";
+            ins.Parameters.AddWithValue("$d", D(day)); ins.Parameters.AddWithValue("$by", author);
+            ins.Parameters.AddWithValue("$u", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+            id = (long)ins.ExecuteScalar()!;
+        }
+        var people = family.Where(f => f.PatientId > 0).GroupBy(f => f.PatientId).Select(g => g.First()).ToList();
+        if (people.All(p => p.PatientId != patientId)) people.Insert(0, new DayPostItMember { PatientId = patientId, Name = patientId.ToString(CultureInfo.InvariantCulture) });
+        foreach (var person in people)
+        {
+            using var add = c.CreateCommand();
+            add.Transaction = t;
+            add.CommandText = "INSERT OR IGNORE INTO day_postit_member(postit, patient_id, day, name) VALUES($id, $p, $d, $n)";
+            add.Parameters.AddWithValue("$id", id); add.Parameters.AddWithValue("$p", person.PatientId);
+            add.Parameters.AddWithValue("$d", D(day)); add.Parameters.AddWithValue("$n", person.Name);
+            add.ExecuteNonQuery();
+        }
+        return id;
+    }
+
+    private static List<int> GroupMembers(SqliteConnection c, SqliteTransaction t, long group)
+    {
+        using var list = c.CreateCommand();
+        list.Transaction = t;
+        list.CommandText = "SELECT patient_id FROM day_postit_member WHERE postit = $id";
+        list.Parameters.AddWithValue("$id", group);
+        using var r = list.ExecuteReader();
+        var ids = new List<int>();
+        while (r.Read()) ids.Add(r.GetInt32(0));
+        return ids;
+    }
+
+    /// <summary>
+    /// Enregistre la ligne d'un patient (crée le post-it de sa famille s'il n'existe pas) ; ligne vide : supprimée.
+    /// Chaque poste n'écrit que la ligne du patient ouvert : deux postes sur deux membres ne se gênent pas.
+    /// Renvoie les patients du post-it (pour prévenir les autres postes).
+    /// </summary>
+    public async Task<List<int>> SaveLineAsync(DateTime day, DayPostItLine line, string author, IReadOnlyList<DayPostItMember> family)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            using var c = Open();
+            using var t = c.BeginTransaction();
+            var group = EnsureGroup(c, t, line.PatientId, day, author, family);
+            using (var cmd = c.CreateCommand())
+            {
+                cmd.Transaction = t;
+                if (line.IsEmpty)
+                    cmd.CommandText = "DELETE FROM day_postit_line WHERE day = $d AND patient_id = $p";
+                else
+                {
+                    cmd.CommandText = """
+                        INSERT INTO day_postit_line VALUES($d, $p, $n, $c, $delay, $fixed, $o, $by, $u)
+                        ON CONFLICT(day, patient_id) DO UPDATE SET name = excluded.name, cotation = excluded.cotation, delay = excluded.delay,
+                            fixed = excluded.fixed, ordo = excluded.ordo, updated_by = excluded.updated_by, updated_utc = excluded.updated_utc
+                        """;
+                    cmd.Parameters.AddWithValue("$n", line.Name); cmd.Parameters.AddWithValue("$c", line.Cotation.Trim());
+                    cmd.Parameters.AddWithValue("$delay", line.Delay.Trim()); cmd.Parameters.AddWithValue("$fixed", line.Fixed && DayPostItLine.CanBeFixed(line.Delay) ? 1 : 0);
+                    cmd.Parameters.AddWithValue("$o", line.Ordo.Trim()); cmd.Parameters.AddWithValue("$by", author);
+                    cmd.Parameters.AddWithValue("$u", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+                }
+                cmd.Parameters.AddWithValue("$d", D(day)); cmd.Parameters.AddWithValue("$p", line.PatientId);
+                cmd.ExecuteNonQuery();
+            }
+            var members = GroupMembers(c, t, group);
+            t.Commit();
+            return members;
+        }
+        finally { Gate.Release(); }
+    }
+
+    /// <summary>Ajoute une personne hors famille (IME…) au post-it du patient ouvert ; elle quitte son éventuel autre post-it.</summary>
+    public async Task<List<int>> AddPersonAsync(DateTime day, int patientId, DayPostItMember person, string author, IReadOnlyList<DayPostItMember> family)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            using var c = Open();
+            using var t = c.BeginTransaction();
+            var group = EnsureGroup(c, t, patientId, day, author, family);
+            using (var cmd = c.CreateCommand())
+            {
+                cmd.Transaction = t;
+                cmd.CommandText = """
+                    DELETE FROM day_postit_member WHERE day = $d AND patient_id = $p;
+                    INSERT INTO day_postit_member(postit, patient_id, day, name) VALUES($id, $p, $d, $n);
+                    DELETE FROM day_postit WHERE day = $d AND id NOT IN (SELECT postit FROM day_postit_member WHERE day = $d);
+                    """;
+                cmd.Parameters.AddWithValue("$d", D(day)); cmd.Parameters.AddWithValue("$p", person.PatientId);
+                cmd.Parameters.AddWithValue("$id", group); cmd.Parameters.AddWithValue("$n", person.Name);
+                cmd.ExecuteNonQuery();
+            }
+            var members = GroupMembers(c, t, group);
+            t.Commit();
+            return members;
+        }
+        finally { Gate.Release(); }
+    }
+
+    /// <summary>« RDV fixés » : marque « ok » les lignes de ces patients (sauf délai « 2 »).</summary>
+    public async Task SetFixedAsync(DateTime day, IEnumerable<int> patients)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            using var c = Open();
+            foreach (var id in patients.Distinct())
+            {
+                using var cmd = c.CreateCommand();
+                cmd.CommandText = "UPDATE day_postit_line SET fixed = 1 WHERE day = $d AND patient_id = $p AND trim(delay) <> '' AND trim(delay) <> '2'";
+                cmd.Parameters.AddWithValue("$d", D(day)); cmd.Parameters.AddWithValue("$p", id);
+                cmd.ExecuteNonQuery();
+            }
+        }
+        finally { Gate.Release(); }
     }
 
     /// <summary>
@@ -179,7 +346,7 @@ public sealed class DayPostItStore
             using (var purge = c.CreateCommand())
             {
                 purge.Transaction = t;
-                purge.CommandText = "DELETE FROM day_postit_member WHERE day < $old; DELETE FROM day_postit WHERE day < $old;";
+                purge.CommandText = "DELETE FROM day_postit_member WHERE day < $old; DELETE FROM day_postit WHERE day < $old; DELETE FROM day_postit_line WHERE day < $old;";
                 purge.Parameters.AddWithValue("$old", D(DateTime.Today.AddDays(-KeepDays)));
                 purge.ExecuteNonQuery();
             }
