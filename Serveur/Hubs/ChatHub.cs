@@ -554,6 +554,37 @@ namespace ChatServeur
             }
         }
 
+        /// <summary>Le compte est-il connecté sur un poste ? (on ne supprime pas un compte en ligne)</summary>
+        internal static bool IsUserConnected(string username)
+        {
+            ChatHubStateFilter.Gate.Wait();
+            try { return TryGetConnectionEntry(username, out _, out var connections) && connections.Count > 0; }
+            finally { ChatHubStateFilter.Gate.Release(); }
+        }
+
+        /// <summary>Compte supprimé depuis l'administration : retiré des listes du hub. Renvoie la liste à diffuser.</summary>
+        internal static IReadOnlyList<UserInfo>? ApplyAdministrativeUserRemoval(string username)
+        {
+            ChatHubStateFilter.Gate.Wait();
+            try
+            {
+                if (!_usersLoaded)
+                    return null;
+                if (TryGetUserEntry(username, out var key, out _))
+                {
+                    AllUsers.Remove(key);
+                    _userToConnectionId.Remove(key);
+                    foreach (var members in GroupMembers.Values)
+                        if (FindMember(members, key) is { } member) members.Remove(member);
+                }
+                return BaseUsers.Concat(AllUsers.Values).ToList();
+            }
+            finally
+            {
+                ChatHubStateFilter.Gate.Release();
+            }
+        }
+
         internal static IReadOnlyList<UserInfo>? GetAuthoritativeUsers()
         {
             ChatHubStateFilter.Gate.Wait();

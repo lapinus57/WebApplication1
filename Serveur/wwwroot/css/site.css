@@ -185,7 +185,7 @@ h2 { margin-bottom: 0; font-size: 20px; letter-spacing: -.015em; }
 .danger-button { padding: 9px 12px; color: #b42318; border: 1px solid #f0c4bf; border-radius: 8px; background: #fff6f5; font: inherit; font-size: 10px; font-weight: 700; cursor: pointer; }
 .danger-button:hover { background: #fee9e7; }
 .user-management-list { padding: 4px 24px 14px; }
-.user-edit-row { display: grid; grid-template-columns: 1.2fr repeat(4, 1fr) auto; align-items: end; gap: 12px; padding: 17px 0; border-bottom: 1px solid var(--line); }
+.user-edit-row { display: grid; grid-template-columns: 1.2fr repeat(4, 1fr) auto auto; align-items: end; gap: 12px; padding: 17px 0; border-bottom: 1px solid var(--line); }
 .user-edit-row:last-child { border-bottom: 0; }
 .managed-identity { display: flex; align-items: center; gap: 11px; min-width: 0; }
 .managed-identity > span:last-child { display: flex; flex-direction: column; gap: 3px; min-width: 0; }

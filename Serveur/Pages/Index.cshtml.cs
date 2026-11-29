@@ -74,12 +74,39 @@ public class IndexModel : PageModel
             return NotFound();
 
         user.DisplayName = userEdit.DisplayName.Trim();
-        user.Room = userEdit.Room?.Trim() ?? string.Empty;
+        // La salle n'est pas modifiable ici : elle suit le poste où l'utilisateur se connecte.
         user.Note = userEdit.Note?.Trim() ?? string.Empty;
         user.ColorUserName = NormalizeArgbColor(userEdit.ColorUserName, "#FF000000");
         await _db.SaveChangesAsync();
         await BroadcastUsersAsync(user);
         SuccessMessage = $"L’utilisateur {user.DisplayName} a bien été modifié.";
+        return Redirect(Url.Page("/Index") + "#users");
+    }
+
+    /// <summary>Supprime un compte (essai, ancien utilisateur) : pas s'il est connecté. Ses messages restent dans l'historique.</summary>
+    public async Task<IActionResult> OnPostDeleteUserAsync(int id)
+    {
+        var user = await _db.KnownUsers.FindAsync(id);
+        if (user is null)
+            return NotFound();
+        if (ChatHub.IsUserConnected(user.Username))
+        {
+            ModelState.AddModelError(string.Empty, $"{user.DisplayName} est connecté : déconnectez-le avant de supprimer son compte.");
+            Snapshot = await CreateSnapshotAsync();
+            ManagedUsers = await GetManagedUsersAsync();
+            ExamOptions = await GetExamOptionsAsync();
+            Rooms = await GetRoomsAsync();
+            return Page();
+        }
+        var name = user.Username;
+        _db.KnownUsers.Remove(user);
+        _db.GroupMemberships.RemoveRange(_db.GroupMemberships.Where(m => m.Username == name));
+        _db.UserSettings.RemoveRange(_db.UserSettings.Where(s => s.Username == name));
+        await _db.SaveChangesAsync();
+        var list = ChatHub.ApplyAdministrativeUserRemoval(name);
+        if (list is not null)
+            await _hubContext.Clients.All.SendAsync("UserListUpdated", list);
+        SuccessMessage = $"Le compte {user.DisplayName} a été supprimé.";
         return Redirect(Url.Page("/Index") + "#users");
     }
 

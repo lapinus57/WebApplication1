@@ -238,6 +238,13 @@ try
             "Utilisateurs importés ou ajoutés : comptes connus du serveur (Gestion des utilisateurs)");
         Check(chat.GroupMemberships.Any(m => m.Username == "Dr Martin" && m.GroupName == "Secrétariat")
             && chat.GroupMemberships.Any(m => m.Username == "accueil" && m.GroupName == "A Tous"), "Groupes A Tous et Secrétariat enregistrés");
+        var renamedRow = chat.KnownUsers.Single(k => k.Username == "Dr Martin");
+        renamedRow.DisplayName = "Docteur Martin (modifié)";
+        chat.SaveChanges();
+        await ChatServeur.Deployment.KnownUsersSync.SyncAsync(chat, new[] { ("Dr Martin", "Dr Martin", "", false), ("Nouveau", "Nouveau", "", false) }, missingOnly: true);
+        Check(chat.KnownUsers.Single(k => k.Username == "Dr Martin").DisplayName == "Docteur Martin (modifié)" && chat.KnownUsers.Any(k => k.Username == "Nouveau")
+            && chat.GroupMemberships.Any(m => m.Username == "Dr Martin" && m.GroupName == "Secrétariat"),
+            "Démarrage : seuls les comptes absents sont ajoutés, les autres ne bougent pas");
     }
     var setupExportForm = new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = Token0(await http.GetStringAsync("/Configuration")) });
     var exportedSetup = await http.PostAsync("/Configuration?handler=Export", setupExportForm);

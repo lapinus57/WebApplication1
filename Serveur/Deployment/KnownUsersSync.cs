@@ -14,7 +14,9 @@ public static class KnownUsersSync
     /// <summary>Prévenu après l'enregistrement (le hub met à jour ses listes et les postes connectés).</summary>
     public static event Action<IReadOnlyList<KnownUser>, IReadOnlyCollection<string>>? Synced;
 
-    public static async Task SyncAsync(ChatDbContext db, IEnumerable<(string Username, string DisplayName, string Avatar, bool IsSecretariat)> users)
+    /// <param name="missingOnly">Au démarrage du serveur : n'ajoute que les comptes absents, sans toucher aux autres.</param>
+    public static async Task SyncAsync(ChatDbContext db, IEnumerable<(string Username, string DisplayName, string Avatar, bool IsSecretariat)> users,
+        bool missingOnly = false)
     {
         var list = users.Where(u => !string.IsNullOrWhiteSpace(u.Username)
                 && !string.Equals(u.Username.Trim(), "A Tous", StringComparison.OrdinalIgnoreCase)
@@ -29,6 +31,7 @@ public static class KnownUsersSync
         {
             var name = user.Username.Trim();
             var row = known.FirstOrDefault(k => string.Equals(k.Username, name, StringComparison.OrdinalIgnoreCase));
+            if (row != null && missingOnly) continue;
             if (row == null)
             {
                 row = new KnownUser { Username = name, Room = "Hors ligne", Avatar = string.IsNullOrWhiteSpace(user.Avatar) ? DefaultAvatar : user.Avatar };
@@ -43,6 +46,7 @@ public static class KnownUsersSync
             Member(db, memberships, name, "A Tous", true);
             Member(db, memberships, name, "Secrétariat", user.IsSecretariat);
         }
+        if (saved.Count == 0) return;
         await db.SaveChangesAsync();
         Synced?.Invoke(saved, secretariat);
     }

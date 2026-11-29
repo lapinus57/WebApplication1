@@ -301,10 +301,15 @@
                             <span><strong>@user.Username</strong><small class="@(user.IsOnline ? "is-online-text" : "")">@(user.IsOnline ? "● En ligne" : "Hors ligne")</small></span>
                         </div>
                         <label><span>Nom affiché</span><input name="UserEdit.DisplayName" value="@user.DisplayName" required maxlength="80" /></label>
-                        <label><span>Salle</span><input name="UserEdit.Room" value="@user.Room" maxlength="80" /></label>
+                        <label><span>Salle</span><input value="@(string.IsNullOrWhiteSpace(user.Room) ? "—" : user.Room)" readonly disabled title="La salle dépend du poste où l'utilisateur est connecté" /></label>
                         <label><span>Note <small>(facultatif)</small></span><input name="UserEdit.Note" value="@user.Note" maxlength="200" title="Information administrative associée à l’utilisateur" /></label>
                         <label><span>Couleur du nom</span><span class="color-input user-color-input"><input type="color" name="UserEdit.ColorUserName" value="@ToHtmlColor(user.ColorUserName)" data-color-picker /><code data-color-code>@user.ColorUserName</code></span></label>
                         <button type="submit" class="save-user-button">Enregistrer</button>
+                        @if (!user.IsOnline)
+                        {
+                            <button type="submit" class="danger-button" formnovalidate formaction="?handler=DeleteUser&id=@user.Id"
+                                    onclick="return confirm('Supprimer le compte « @user.Username » ? Il pourra se reconnecter et sera recréé.')">Supprimer</button>
+                        }
                     </form>
                 }
             </div>
