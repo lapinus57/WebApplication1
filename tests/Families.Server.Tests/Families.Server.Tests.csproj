@@ -18,6 +18,9 @@
     <Compile Include="../../Serveur/Pages/Families.cshtml.cs" Link="Pages/Families.cshtml.cs" />
     <Content Include="../../Serveur/Pages/Families.cshtml" Link="Pages/Families.cshtml" />
     <Compile Include="../../Serveur/Pages/Clients.cshtml.cs" Link="Pages/Clients.cshtml.cs" />
+    <Compile Include="../../Serveur/Pages/Configuration.cshtml.cs" Link="Pages/Configuration.cshtml.cs" />
+    <Content Include="../../Serveur/Pages/Configuration.cshtml" Link="Pages/Configuration.cshtml" />
+    <Compile Include="../../Serveur/Deployment/*.cs" LinkBase="Deployment" />
     <Compile Include="../../Serveur/Pages/SmsMail.cshtml.cs" Link="Pages/SmsMail.cshtml.cs" />
     <Content Include="../../Serveur/Pages/SmsMail.cshtml" Link="Pages/SmsMail.cshtml" />
     <Compile Include="../../Serveur/SmsMail/SmsMailServerSettings.cs" Link="ServerSmsMail/SmsMailServerSettings.cs" />

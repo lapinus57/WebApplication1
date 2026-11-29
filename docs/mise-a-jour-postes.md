@@ -19,3 +19,12 @@ plutôt `Install.ps1` du dossier.
 
 La page **Postes** liste chaque poste, son utilisateur, sa version, sa dernière connexion et « à jour » ou
 « à mettre à jour ». Un poste qui ne s'est pas connecté depuis 90 jours ne compte plus pour la version la plus récente.
+
+## Configuration complète des postes (.eyechatsetup)
+
+Administration du serveur → **Configuration** : importer le fichier `.eyechatsetup` exporté depuis un poste (Paramètres →
+Système → « Générateur de fichiers de configuration » → export complet : utilisateurs, postes et leurs raccourcis
+d'examens, examens, salles). Le fichier remplace la configuration du serveur ; les examens et les salles deviennent ceux du
+serveur aussitôt, et les nouveaux postes récupèrent la configuration à l'installation. La page résume ce que le serveur
+garde (postes et raccourcis, utilisateurs, examens, salles) et permet de l'exporter en `.eyechatsetup` (sauvegarde, avec les
+examens et salles actuels). Un fichier invalide ou sans utilisateur ni poste est refusé et la configuration reste inchangée.

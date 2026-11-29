@@ -151,7 +151,11 @@ try
     builder.Services.AddSingleton<ChatServeur.SmsMail.ISmsMailAgenda, PageAgenda>();
     builder.Services.AddSingleton(sp => new ChatServeur.SmsMail.SmsMailServerSettings(
         sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(), Path.Combine(folder, "sms-mail-settings.dat")));
+    builder.Services.AddDbContext<ChatServeur.ChatDbContext>(o => Microsoft.EntityFrameworkCore.SqliteDbContextOptionsBuilderExtensions.UseSqlite(o, $"Data Source={Path.Combine(folder, "chat.db")}"));
+    builder.Services.AddScoped<ChatServeur.Deployment.DeploymentConfigurationStore>();
     var app = builder.Build();
+    using (var scope = app.Services.CreateScope())
+        scope.ServiceProvider.GetRequiredService<ChatServeur.ChatDbContext>().Database.EnsureCreated();
     app.UseAuthentication(); app.UseAuthorization();
     app.MapRazorPages();
     await app.StartAsync();
@@ -159,6 +163,41 @@ try
     using var http = new HttpClient { BaseAddress = new Uri(address) };
 
     var page = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Families"));
+    string Token0(string html) => System.Text.RegularExpressions.Regex.Match(html, "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value;
+
+    // Configuration complète des postes (.eyechatsetup) importée depuis l'administration.
+    var configPage = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Configuration"));
+    Check(configPage.Contains("Aucune configuration complète"), "Configuration : page affichée, rien sur le serveur");
+    async Task<string> ImportSetup(string json)
+    {
+        var form = new MultipartFormDataContent();
+        form.Add(new StringContent(Token0(await http.GetStringAsync("/Configuration"))), "__RequestVerificationToken");
+        form.Add(new ByteArrayContent(Encoding.UTF8.GetBytes(json)), "file", "EyeChat_Configuration.eyechatsetup");
+        return System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/Configuration?handler=Import", form)).Content.ReadAsStringAsync());
+    }
+    // Même forme que l'export du poste (Newtonsoft, propriétés en PascalCase).
+    var setup = """
+        { "FormatVersion": 1, "Users": [ { "Username": "accueil", "DisplayName": "Accueil" }, { "Username": "docteur", "DisplayName": "Docteur" } ],
+          "UserSettings": { "accueil": "{}" },
+          "Workstations": [ { "Name": "PC-ACCUEIL", "ShiftF9Exam": "OCT" } ],
+          "Exams": [ { "Index": 0, "Name": "OCT", "Color": "#FF0000" } ], "Rooms": [ "Salle 1", "Salle 2" ] }
+        """;
+    var importedSetup = await ImportSetup(setup);
+    Check(importedSetup.Contains("Configuration importée : 2 utilisateur(s), 1 poste(s), 1 examen(s), 2 salle(s)") && importedSetup.Contains("PC-ACCUEIL")
+        && importedSetup.Contains("Salle 2"), "Configuration complète importée et résumée");
+    Check((await ImportSetup("{ \"Users\": [] }")).Contains("au moins un utilisateur et un poste")
+        && (await ImportSetup("pas du json")).Contains("n'est pas une configuration complète"), "Fichier vide ou invalide refusé, configuration gardée");
+    using (var scope = app.Services.CreateScope())
+    {
+        var savedSetup = await scope.ServiceProvider.GetRequiredService<ChatServeur.Deployment.DeploymentConfigurationStore>().LoadAsync();
+        Check(savedSetup?.Workstations.Single().ShiftF9Exam == "OCT" && savedSetup.Rooms.Count == 2, "Configuration du serveur : celle du dernier fichier valide");
+    }
+    var setupExportForm = new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = Token0(await http.GetStringAsync("/Configuration")) });
+    var exportedSetup = await http.PostAsync("/Configuration?handler=Export", setupExportForm);
+    var exportedJson = await exportedSetup.Content.ReadAsStringAsync();
+    Check(exportedSetup.Content.Headers.ContentDisposition?.FileName?.Contains(".eyechatsetup") == true
+        && ChatServeur.Deployment.DeploymentConfigurationStore.Parse(exportedJson).Users.Count == 2, "Export : fichier .eyechatsetup réimportable");
+
     Check(page.Contains("Familles reconstituées") && page.Contains("0 famille(s)"), "Page affichée (base vide)");
     string Token(string html) => System.Text.RegularExpressions.Regex.Match(html, "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value;
 

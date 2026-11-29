@@ -1399,22 +1399,8 @@ namespace ChatServeur
             if (!_access.IsApplicationPasswordValid(applicationPassword))
                 throw new HubException("Mot de passe de l’application incorrect.");
 
-            var deployment = JsonSerializer.Deserialize<DeploymentConfiguration>(configurationJson)
-                ?? throw new HubException("La configuration de déploiement est invalide.");
-            if (deployment.Users.Count == 0 || deployment.Workstations.Count == 0)
-                throw new HubException("La configuration doit contenir au moins un utilisateur et un poste.");
-
-            var config = await _db.ServerConfigs.SingleOrDefaultAsync();
-            if (config is null)
-            {
-                config = new ServerConfig();
-                _db.ServerConfigs.Add(config);
-            }
-
-            config.DeploymentConfigurationJson = configurationJson;
-            config.ExamOptionsJson = JsonSerializer.Serialize(deployment.Exams);
-            config.RoomsJson = JsonSerializer.Serialize(deployment.Rooms);
-            await _db.SaveChangesAsync();
+            try { await new ChatServeur.Deployment.DeploymentConfigurationStore(_db).SaveAsync(configurationJson ?? ""); }
+            catch (InvalidDataException ex) { throw new HubException(ex.Message); }
         }
 
         private async Task SetImportedMembershipAsync(string username, string groupName, bool isMember)

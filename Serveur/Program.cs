@@ -142,6 +142,7 @@ builder.Services.AddSingleton(sp => new ChatServeur.SmsMail.SmsMailServerSetting
 builder.Services.AddSingleton<ChatServeur.SmsMail.SmsMailDelivery>();
 builder.Services.AddScoped<ChatServeur.SmsMail.ISmsMailAgenda, ChatServeur.SmsMail.SmsMailAccessAgenda>();
 builder.Services.AddScoped<ChatServeur.SmsMail.FamilyCardService>();
+builder.Services.AddScoped<ChatServeur.Deployment.DeploymentConfigurationStore>();
 // Post-it de famille du jour (data\day-postits.db) : affiché sur les postes à l'ouverture d'un dossier StudioV.
 builder.Services.AddSingleton(new ChatServeur.Families.DayPostItStore(Path.Combine(dbFolder, "day-postits.db")));
 builder.Services.AddScoped<ChatServeur.SmsMail.DayPostItService>();
@@ -198,6 +199,7 @@ app.Use(async (context, next) =>
         context.Request.Path.StartsWithSegments("/Replies") ||
         context.Request.Path.StartsWithSegments("/Families") ||
         context.Request.Path.StartsWithSegments("/Clients") ||
+        context.Request.Path.StartsWithSegments("/Configuration") ||
         context.Request.Path.StartsWithSegments("/SmsMail") ||
         context.Request.Path.StartsWithSegments("/Login") ||
         context.Request.Path.StartsWithSegments("/Logout");

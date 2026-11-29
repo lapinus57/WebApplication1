@@ -1,0 +1,62 @@
+@page
+@model Serveur.Pages.ConfigurationModel
+@{
+    ViewData["Title"] = "Configuration";
+    var c = Model.Current;
+}
+<link rel="stylesheet" href="~/css/patient-registry.css" asp-append-version="true" />
+<section class="registry">
+    <header class="registry-heading">
+        <div><p class="registry-eyebrow">INSTALLATION DES POSTES</p><h1>Configuration complète</h1>
+            <p>Utilisateurs, postes et leurs raccourcis d'examens, examens et salles : le fichier <code>.eyechatsetup</code> du
+               « Générateur de fichiers de configuration » d'un poste. Gardé ici, il est proposé aux nouveaux postes à l'installation.</p></div>
+    </header>
+    @if (Model.Error.Length > 0) { <div class="registry-error" role="alert">@Model.Error</div> }
+    @if (Model.Notice.Length > 0) { <div class="registry-notice" role="status">@Model.Notice</div> }
+
+    <section class="registry-card">
+        <h2>Configuration du serveur</h2>
+        @if (c == null)
+        {
+            <p>Aucune configuration complète pour l'instant : importez le fichier exporté depuis un poste.</p>
+        }
+        else
+        {
+            <p><strong>@Serveur.Pages.ConfigurationModel.Describe(c)</strong></p>
+            <div class="registry-table-wrap">
+                <table class="registry-list">
+                    <thead><tr><th>Poste</th><th>Maj+F9</th><th>Ctrl+F9</th><th>Maj+F10</th><th>Ctrl+F10</th><th>Maj+F11</th><th>Ctrl+F11</th><th>Maj+F12</th><th>Ctrl+F12</th></tr></thead>
+                    <tbody>
+                    @foreach (var w in c.Workstations)
+                    {
+                        <tr><td>@w.Name</td><td>@w.ShiftF9Exam</td><td>@w.CtrlF9Exam</td><td>@w.ShiftF10Exam</td><td>@w.CtrlF10Exam</td>
+                            <td>@w.ShiftF11Exam</td><td>@w.CtrlF11Exam</td><td>@w.ShiftF12Exam</td><td>@w.CtrlF12Exam</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            <p><strong>Utilisateurs :</strong> @string.Join(", ", c.Users.Select(u => string.IsNullOrWhiteSpace(u.DisplayName) ? u.Username : u.DisplayName))</p>
+            <p><strong>Examens :</strong> @string.Join(", ", c.Exams.OrderBy(e => e.Index).Select(e => e.Name))</p>
+            <p><strong>Salles :</strong> @string.Join(", ", c.Rooms)</p>
+        }
+    </section>
+
+    <section class="registry-card">
+        <h2>Importer une configuration complète</h2>
+        <p class="registry-help">Sur un poste : Paramètres → Système → « Générateur de fichiers de configuration » → export complet. Le fichier
+            remplace la configuration du serveur ; les examens et les salles du fichier deviennent ceux du serveur.</p>
+        <form method="post" asp-page-handler="Import" enctype="multipart/form-data" class="registry-filters">
+            <label>Fichier<input type="file" name="file" accept=".eyechatsetup,.json" required /></label>
+            <button type="submit">Importer</button>
+        </form>
+    </section>
+
+    <section class="registry-card">
+        <h2>Exporter (sauvegarde)</h2>
+        <p class="registry-help">La configuration du serveur, avec ses examens et ses salles actuels, au format <code>.eyechatsetup</code> (importable
+            sur un poste ou sur un autre serveur).</p>
+        <form method="post" asp-page-handler="Export" class="registry-filters">
+            <button type="submit" disabled="@(c == null)">Exporter</button>
+        </form>
+    </section>
+</section>
