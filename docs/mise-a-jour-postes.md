@@ -39,3 +39,13 @@ examens et salles actuels). Un fichier invalide ou sans utilisateur ni poste est
 
 Les réglages du fichier que la page ne montre pas (thème, avatar… d'un utilisateur) sont gardés. Tant qu'il manque un
 utilisateur ou un poste, la configuration n'est pas proposée aux nouveaux postes.
+
+### Secrétariat par poste
+
+Dans Configuration → Postes, cochez **« Reçoit les messages du Secrétariat »** sur les postes du secrétariat. Dès qu'un poste
+est coché, le Secrétariat suit les postes et non plus les comptes : la personne connectée sur un poste coché reçoit les
+messages adressés au Secrétariat, quel que soit son compte (une secrétaire est absente, quelqu'un d'autre se connecte sur
+son poste et devient secrétaire). Un compte du groupe Secrétariat connecté sur un autre poste ne les reçoit plus. Le
+changement s'applique aussitôt aux postes connectés. Le poste est reconnu par son nom de configuration (« Sec 1 », annoncé
+par les postes à jour) ou par le nom Windows de l'ordinateur. Aucun poste coché : comme avant, d'après le groupe
+Secrétariat des utilisateurs.

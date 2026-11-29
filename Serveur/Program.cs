@@ -546,6 +546,12 @@ app.MapGet("/api/configuration", async (ChatDbContext db) =>
     return Results.Content(config.DeploymentConfigurationJson, "application/json");
 });
 app.MapHub<ChatHub>("/chatHub");
+// Secrétariat par poste (Configuration → Postes) : liste lue au démarrage, appliquée aux postes connectés à chaque changement.
+using (var scope = app.Services.CreateScope())
+    ChatServeur.Deployment.SecretariatPostes.Load((await scope.ServiceProvider.GetRequiredService<ChatDbContext>().ServerConfigs.AsNoTracking()
+        .SingleOrDefaultAsync())?.DeploymentConfigurationJson);
+ChatServeur.Deployment.SecretariatPostes.Changed += () =>
+    _ = ChatHub.ReapplySecretariatAsync(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<ChatHub>>().Groups);
 
 app.Run();
 

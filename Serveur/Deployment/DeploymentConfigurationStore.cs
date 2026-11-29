@@ -38,6 +38,7 @@ public sealed class DeploymentConfigurationStore(ChatDbContext db)
         config.ExamOptionsJson = JsonSerializer.Serialize(deployment.Exams);
         config.RoomsJson = JsonSerializer.Serialize(deployment.Rooms);
         await db.SaveChangesAsync();
+        SecretariatPostes.Load(json);
         return deployment;
     }
 

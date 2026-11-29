@@ -535,6 +535,32 @@ try
     await secretariat.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 602 }, new List<int>());
     Check((await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601)).Lines.All(l => l.PatientId != 602), "Ligne vidée : supprimée");
 
+    // 14. Secrétariat par poste : le poste « Sec 2 » est coché ; BM s'y connecte (AG absente) et reçoit les messages du Secrétariat.
+    var ag = await Connect(); var bm = await Connect(); var doc = await Connect();
+    await ag.InvokeAsync("RegisterUser", "AG", "", "Accueil", "Blue", "PC-SEC1");
+    await ag.InvokeAsync("ReportWorkstation", "Sec 1");
+    await bm.InvokeAsync("RegisterUser", "BM", "", "Accueil", "Blue", "PC-SEC2");
+    await bm.InvokeAsync("ReportWorkstation", "Sec 2");
+    await doc.InvokeAsync("RegisterUser", "Docteur2", "", "Salle 1", "Blue", "PC-DOC");
+    ChatServeur.Deployment.SecretariatPostes.Load("""{ "Workstations": [ { "Name": "Sec 2", "Secretariat": true }, { "Name": "Sec 1", "Secretariat": false } ] }""");
+    await ChatServeur.ChatHub.ReapplySecretariatAsync(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<ChatServeur.ChatHub>>().Groups);
+    var onBm = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var onAg = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+    bm.On<int, string, string, string, string, string, DateTime>("ReceiveMessage", (_, _, _, to, content, _, _) => { if (content == "Patient à encaisser") onBm.TrySetResult(to); });
+    ag.On<int, string, string, string, string, string, DateTime>("ReceiveMessage", (_, _, _, _, content, _, _) => { if (content == "Patient à encaisser") onAg.TrySetResult(content); });
+    await doc.InvokeAsync("SendMessage", "Docteur2", "Salle 1", "Secrétariat", "Patient à encaisser", "", DateTime.Now);
+    Check(await onBm.Task.WaitAsync(timeout) == "Secrétariat", "Secrétariat par poste : reçu sur le poste coché, quel que soit le compte");
+    await Task.Delay(300);
+    Check(!onAg.Task.IsCompleted, "Poste non coché : pas de message du Secrétariat");
+    // Par nom Windows aussi (poste d'une ancienne version qui n'annonce pas son nom de configuration).
+    ChatServeur.Deployment.SecretariatPostes.Load("""{ "Workstations": [ { "Name": "PC-SEC1", "Secretariat": true } ] }""");
+    await ChatServeur.ChatHub.ReapplySecretariatAsync(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<ChatServeur.ChatHub>>().Groups);
+    var onAg2 = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+    ag.On<int, string, string, string, string, string, DateTime>("ReceiveMessage", (_, _, _, _, content, _, _) => { if (content == "Second patient") onAg2.TrySetResult(content); });
+    await doc.InvokeAsync("SendMessage", "Docteur2", "Salle 1", "Secrétariat", "Second patient", "", DateTime.Now);
+    Check(await onAg2.Task.WaitAsync(timeout) == "Second patient", "Poste reconnu par son nom Windows");
+    ChatServeur.Deployment.SecretariatPostes.Load(null);
+
     foreach (var c in connections)
         await c.DisposeAsync();
     await app.StopAsync();

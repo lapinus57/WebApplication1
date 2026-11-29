@@ -23,5 +23,7 @@ namespace ChatServeur
         public string CtrlF11Exam { get; set; } = string.Empty;
         public string ShiftF12Exam { get; set; } = string.Empty;
         public string CtrlF12Exam { get; set; } = string.Empty;
+        /// <summary>Ce poste reçoit les messages du Secrétariat, quel que soit l'utilisateur connecté.</summary>
+        public bool Secretariat { get; set; }
     }
 }

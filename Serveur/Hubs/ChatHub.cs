@@ -33,6 +33,9 @@ namespace ChatServeur
         private static readonly Dictionary<string, HashSet<string>> _userToConnectionId = new();
         private static readonly Dictionary<string, UserInfo> AllUsers = new();
         private static readonly Dictionary<string, HashSet<string>> GroupMembers = new();
+        /// <summary>Nom de configuration du poste (« Sec 1 ») annoncé par chaque connexion, pour le Secrétariat par poste.</summary>
+        private static readonly Dictionary<string, string> ConnectionWorkstations = new();
+        private const string SecretariatGroup = "Secrétariat";
         private static readonly Dictionary<string, PendingLoginRequest> PendingLoginRequests = new();
         private static bool _usersLoaded;
         private const int LoginConflictDelaySeconds = 10;
@@ -578,8 +581,46 @@ namespace ChatServeur
                 }
             }
 
+            ConnectionWorkstations.Remove(Context.ConnectionId);
+            RecomputeSecretariatMembers();
             await HandlePendingLoginDisconnectAsync(Context.ConnectionId);
             await base.OnDisconnectedAsync(ex);
+        }
+
+        // ---------- Secrétariat par poste ----------
+
+        /// <summary>Le poste annonce son nom de configuration (« Sec 1 ») : le Secrétariat peut le suivre.</summary>
+        public async Task ReportWorkstation(string workstationName)
+        {
+            ConnectionWorkstations[Context.ConnectionId] = (workstationName ?? string.Empty).Trim();
+            await ApplySecretariatAsync(Groups, Context.ConnectionId);
+        }
+
+        private static bool OnSecretariatPoste(string connectionId)
+            => ConnectedUsers.TryGetValue(connectionId, out var user)
+               && ChatServeur.Deployment.SecretariatPostes.Matches(ConnectionWorkstations.GetValueOrDefault(connectionId), user.MachineName);
+
+        /// <summary>Membres du Secrétariat = utilisateurs connectés sur un poste coché (quand des postes sont cochés).</summary>
+        private static void RecomputeSecretariatMembers()
+        {
+            if (!ChatServeur.Deployment.SecretariatPostes.Configured) return;
+            GroupMembers[SecretariatGroup] = ConnectedUsers.Where(c => OnSecretariatPoste(c.Key)).Select(c => c.Value.Username)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static async Task ApplySecretariatAsync(IGroupManager groups, string connectionId)
+        {
+            if (!ChatServeur.Deployment.SecretariatPostes.Configured) return;
+            if (OnSecretariatPoste(connectionId)) await groups.AddToGroupAsync(connectionId, SecretariatGroup);
+            else await groups.RemoveFromGroupAsync(connectionId, SecretariatGroup);
+            RecomputeSecretariatMembers();
+        }
+
+        /// <summary>Postes cochés changés dans l'administration : chaque poste connecté entre ou sort du Secrétariat.</summary>
+        internal static async Task ReapplySecretariatAsync(IGroupManager groups)
+        {
+            foreach (var connectionId in ConnectedUsers.Keys.ToList())
+                await ApplySecretariatAsync(groups, connectionId);
         }
 
         private async Task HandlePendingLoginDisconnectAsync(string connectionId)
@@ -690,11 +731,15 @@ namespace ChatServeur
 
             foreach (var group in groups)
             {
+                // Secrétariat par poste : l'appartenance du compte ne compte plus.
+                if (ChatServeur.Deployment.SecretariatPostes.Configured && string.Equals(group, SecretariatGroup, StringComparison.OrdinalIgnoreCase))
+                    continue;
                 await Groups.AddToGroupAsync(Context.ConnectionId, group);
                 if (!GroupMembers.ContainsKey(group))
                     GroupMembers[group] = new HashSet<string>();
                 GroupMembers[group].Add(username);
             }
+            await ApplySecretariatAsync(Groups, Context.ConnectionId);
 
             await Clients.All.SendAsync("UserConnected", user);
 
@@ -1434,6 +1479,7 @@ namespace ChatServeur
                         await Groups.RemoveFromGroupAsync(connectionId, groupName);
                 }
             }
+            if (string.Equals(groupName, SecretariatGroup, StringComparison.OrdinalIgnoreCase)) await ReapplySecretariatAsync(Groups);
         }
 
         public async Task<bool> RenameKnownUser(string oldName, string newName)
@@ -2034,6 +2080,7 @@ namespace ChatServeur
                 foreach (var connection in connections)
                     await Groups.AddToGroupAsync(connection, groupName);
             }
+            if (string.Equals(groupName, SecretariatGroup, StringComparison.OrdinalIgnoreCase)) await ReapplySecretariatAsync(Groups);
             await Clients.All.SendAsync("GroupsUpdated");
             return exists
                 ? $"« {username} » fait déjà partie de « {groupName} »."

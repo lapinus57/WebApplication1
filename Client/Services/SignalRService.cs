@@ -845,6 +845,9 @@ namespace Client.Services
             {
                 await connection.StartAsync();
                 await connection.InvokeAsync("RegisterUser", username, ToServerAvatar(avatar), room, color, Environment.MachineName);
+                // Nom de configuration du poste (« Sec 1 ») : le Secrétariat peut suivre le poste plutôt que le compte.
+                try { await connection.InvokeAsync("ReportWorkstation", MachineConfig.Load().WorkstationName ?? string.Empty); }
+                catch (Exception ex) { Logger.LogException("[SignalRService] ReportWorkstation (serveur plus ancien ?)", ex); }
                 ConfigureIdleMonitor(await connection.InvokeAsync<int>("GetIdleRoomTimeoutSeconds"));
                 StopReconnectTimer();
                 ResetIdleStatus();

@@ -28,6 +28,8 @@ public sealed class DeploymentWorkstationEdit
 
     public string Name { get; set; } = "";
     public Dictionary<string, string> Exams { get; set; } = new();
+    /// <summary>Reçoit les messages du Secrétariat, quel que soit l'utilisateur connecté.</summary>
+    public bool Secretariat { get; set; }
 }
 
 /// <summary>
@@ -78,6 +80,7 @@ public sealed class DeploymentEditor(ChatDbContext db)
         try { if (!string.IsNullOrWhiteSpace(config.RoomsJson)) Set(root, "Rooms", JsonNode.Parse(config.RoomsJson)); } catch (JsonException) { }
         config.DeploymentConfigurationJson = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
         await db.SaveChangesAsync();
+        SecretariatPostes.Load(config.DeploymentConfigurationJson);
     }
 
     public async Task<DeploymentUserEdit?> UserAsync(string name)
@@ -165,7 +168,11 @@ public sealed class DeploymentEditor(ChatDbContext db)
         var (_, root) = await LoadAsync();
         var poste = Find(Workstations(root), "Name", name);
         if (poste == null) return null;
-        var edit = new DeploymentWorkstationEdit { Name = Text(poste, "Name") };
+        var edit = new DeploymentWorkstationEdit
+        {
+            Name = Text(poste, "Name"),
+            Secretariat = Get(poste, "Secretariat") is JsonValue f && f.TryGetValue<bool>(out var on) && on,
+        };
         foreach (var slot in DeploymentWorkstationEdit.Slots) edit.Exams[slot] = Text(poste, slot);
         return edit;
     }
@@ -184,6 +191,7 @@ public sealed class DeploymentEditor(ChatDbContext db)
         Set(existing, "Name", name);
         foreach (var slot in DeploymentWorkstationEdit.Slots)
             Set(existing, slot, edit.Exams.TryGetValue(slot, out var exam) ? (exam ?? "").Trim() : "");
+        Set(existing, "Secretariat", edit.Secretariat);
         await SaveAsync(config, root);
     }
 
