@@ -497,17 +497,24 @@ try
 
     // 13. Une ligne par patient : « Ana CS 6-1 GOU », « Eli OR 2 » ; « RDV fixés ? » met ok où l'agenda a un RDV (jamais après 2).
     await secretariat.InvokeAsync("DayPostItDetach", 602);
-    await secretariat.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 601, Cotation = "CS", Delay = "6-1", Ordo = "GOU", Fixed = false }, new List<int>());
+    await secretariat.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 601, Cotation = "CS", Delay = "1,5", Ordo = "GOU", Fixed = false }, new List<int>());
     await oldPc.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 602, Cotation = "OR", Delay = "2", Fixed = true }, new List<int>());
     var lines = (await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 602)).Lines.OrderBy(l => l.PatientId).ToList();
-    Check(lines.Count == 2 && lines[0].Display() == "Ana BRUN CS 6-1 GOU" && lines[1].Display() == "Eli BRUN OR 2" && !lines[1].Fixed,
+    Check(lines.Count == 2 && lines[0].Display() == "Ana BRUN CS 1,5 GOU" && lines[1].Display() == "Eli BRUN OR 2" && !lines[1].Fixed,
         "Lignes : nom et prénom préremplis, « 2 » jamais suivi de ok");
     var fixedChecks = await secretariat.InvokeAsync<List<EyeChat.SmsMail.DayPostItFixedCheck>>("DayPostItCheckFixed", 602);
     Check(fixedChecks.Single().PatientId == 601 && fixedChecks[0].Fixed && fixedChecks[0].NextAppointment?.Date == DateTime.Today.AddDays(3),
         "RDV fixés ? : seul le délai fixable est vérifié, RDV trouvé dans l'agenda");
     var afterCheck = await oldPc.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601);
-    Check(EyeChat.SmsMail.DayPostItLine.FamilyText(afterCheck.Lines.OrderBy(l => l.PatientId)) == "Ana BRUN CS 6-1ok GOU\n*****************************\nEli BRUN OR 2",
-        "Post-it de famille : « 6-1ok » après vérification, lignes séparées par des étoiles");
+    Check(EyeChat.SmsMail.DayPostItLine.FamilyText(afterCheck.Lines.OrderBy(l => l.PatientId)) == "Ana BRUN CS 1,5ok GOU\n*****************************\nEli BRUN OR 2",
+        "Post-it de famille : « 1,5ok » après vérification, lignes séparées par des étoiles");
+    await secretariat.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 601, Cotation = "CS", Delay = "4-8-12" }, new List<int>());
+    var partial = (await secretariat.InvokeAsync<List<EyeChat.SmsMail.DayPostItFixedCheck>>("DayPostItCheckFixed", 601)).Single();
+    Check(!partial.Fixed && partial.Found == 1 && partial.Expected == 3
+        && !(await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601)).Lines.Single(l => l.PatientId == 601).Fixed,
+        "4-8-12 : 3 RDV attendus, 1 seul pris → pas ok");
+    Check(EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("6-1") == 2 && EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("1,5") == 1
+        && EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("6-1ok") == 2, "Nombre de RDV attendus d'après le délai");
     var todayPatients = await secretariat.InvokeAsync<List<EyeChat.SmsMail.DayPostItMember>>("DayPostItTodayPatients");
     Check(todayPatients.Any(p => p.PatientId == 4242) && todayPatients.All(p => p.PatientId != 601), "+ personne : patients du jour sans post-it");
     await secretariat.InvokeAsync("DayPostItAddPerson", 601, 4242);

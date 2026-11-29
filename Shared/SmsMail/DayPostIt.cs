@@ -61,6 +61,14 @@ namespace EyeChat.SmsMail
             return d.Length > 0 && d != "2";
         }
 
+        /// <summary>Nombre de rendez-vous qu'il faut avoir pris : « 6-1 » → 2, « 4-8-12 » → 3, « 1,5 » → 1.</summary>
+        public static int ExpectedAppointments(string? delay)
+        {
+            var d = (delay ?? string.Empty).Trim();
+            if (d.EndsWith("ok", StringComparison.OrdinalIgnoreCase)) d = d[..^2];
+            return Math.Max(1, d.Split('-', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length);
+        }
+
         public bool IsEmpty => Cotation.Trim().Length == 0 && Delay.Trim().Length == 0 && Ordo.Trim().Length == 0;
 
         /// <summary>« Bernard DUPONT OR 6-1ok GOU ».</summary>
@@ -84,6 +92,11 @@ namespace EyeChat.SmsMail
         public string Name { get; set; } = string.Empty;
         public string Delay { get; set; } = string.Empty;
         public DateTime? NextAppointment { get; set; }
+        /// <summary>Rendez-vous à venir trouvés / attendus (« 4-8-12 » : 3).</summary>
+        public int Found { get; set; }
+        public int Expected { get; set; } = 1;
+        public List<DateTime> Appointments { get; set; } = new();
+        /// <summary>Tous les rendez-vous attendus sont pris.</summary>
         public bool Fixed { get; set; }
     }
 

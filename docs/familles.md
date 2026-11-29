@@ -95,7 +95,8 @@ Chaque patient a sa ligne dans le post-it de la famille (« sous post-it ») :
   (« Bernard DUPONT OR 6-1ok GOU »), ceux qui viennent aujourd'hui sans ligne (« À saisir »), puis une note libre.
 
 **RDV fixés ?** : le serveur lit une fois l'agenda à venir pour toute la famille et met « ok » sur chaque ligne dont le
-patient a un rendez-vous pris (sauf délai « 2 ») ; il n'y a aucune vérification automatique, pour ne pas charger
+patient a **tous** ses rendez-vous pris (sauf délai « 2 ») : un par délai, donc 2 pour « 6-1 », 3 pour « 4-8-12 » (deux
+RDV le même jour comptent pour un). Sinon le statut indique par exemple « 2/3 RDV » avec les dates trouvées ; il n'y a aucune vérification automatique, pour ne pas charger
 Access. **Fiche RDV** ouvre ensuite la fiche des rendez-vous de la famille (imprimer ou envoyer par mail).
 
 **Postes d'encaissement** : Paramètres → Système → « Post-it : saisie de la ligne du patient » sur *Lecture seule*. Le

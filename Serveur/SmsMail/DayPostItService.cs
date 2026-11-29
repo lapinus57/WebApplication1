@@ -119,7 +119,7 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
 
     /// <summary>
     /// « RDV fixés ? » : une seule lecture de l'agenda à venir pour toute la famille. Chaque ligne dont le délai peut être fixé
-    /// (pas « 2 ») et dont le patient a un rendez-vous à venir passe en « ok ».
+    /// (pas « 2 ») passe en « ok » quand tous ses rendez-vous sont pris : « 6-1 » en demande 2, « 4-8-12 » 3.
     /// </summary>
     public async Task<(List<DayPostItFixedCheck> Checks, List<int> Patients)> CheckFixedAsync(int patientId, DateTime day)
     {
@@ -131,10 +131,14 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
         var future = await agenda.RangeAsync(day.Date.AddDays(1), day.Date.AddDays(400));
         foreach (var line in candidates)
         {
-            var next = future.Where(r => r.Id == line.PatientId && !r.IsCancelled && r.HeureRDV.Date > day.Date).OrderBy(r => r.HeureRDV).FirstOrDefault();
+            // Un rendez-vous par jour au plus (deux examens le même jour comptent pour un).
+            var dates = future.Where(r => r.Id == line.PatientId && !r.IsCancelled && r.HeureRDV.Date > day.Date)
+                .OrderBy(r => r.HeureRDV).GroupBy(r => r.HeureRDV.Date).Select(g => g.First().HeureRDV).ToList();
+            var expected = DayPostItLine.ExpectedAppointments(line.Delay);
             checks.Add(new DayPostItFixedCheck
             {
-                PatientId = line.PatientId, Name = line.Name, Delay = line.Delay, NextAppointment = next?.HeureRDV, Fixed = next != null,
+                PatientId = line.PatientId, Name = line.Name, Delay = line.Delay, NextAppointment = dates.Count > 0 ? dates[0] : null,
+                Found = dates.Count, Expected = expected, Appointments = dates.Take(expected).ToList(), Fixed = dates.Count >= expected,
             });
         }
         var found = checks.Where(c => c.Fixed).Select(c => c.PatientId).ToList();

@@ -297,8 +297,9 @@ namespace Client
                 var fr = CultureInfo.GetCultureInfo("fr-FR");
                 Show(await Server().InvokeAsync<DayPostIt>("DayPostItGet", _note.PatientId));
                 StatusText.Text = string.Join(" · ", checks.Select(c => c.Fixed
-                        ? $"{c.Name} : ok, {c.NextAppointment?.ToString("ddd d MMM HH:mm", fr)}"
-                        : $"{c.Name} : pas de RDV trouvé"))
+                        ? $"{c.Name} : ok, {string.Join(", ", c.Appointments.Select(d => d.ToString("d MMM yyyy", fr)))}"
+                        : c.Found == 0 ? $"{c.Name} : pas de RDV trouvé"
+                        : $"{c.Name} : {c.Found}/{c.Expected} RDV ({string.Join(", ", c.Appointments.Select(d => d.ToString("d MMM yyyy", fr)))}), pas ok"))
                     + (checks.Any(c => c.Fixed) ? ". « Fiche RDV » pour l'imprimer ou l'envoyer." : ".");
             }
             catch (Exception ex) { StatusText.Text = "Vérification impossible : " + ex.Message; }
