@@ -179,18 +179,19 @@ try
     var setup = """
         { "FormatVersion": 1, "Users": [ { "Username": "accueil", "DisplayName": "Accueil" }, { "Username": "docteur", "DisplayName": "Docteur" } ],
           "UserSettings": { "accueil": "{}" },
-          "Workstations": [ { "Name": "PC-ACCUEIL", "ShiftF9Exam": "OCT" } ],
-          "Exams": [ { "Index": 0, "Name": "OCT", "Color": "#FF0000" } ], "Rooms": [ "Salle 1", "Salle 2" ] }
+          "Workstations": [ { "Name": "PC-ACCUEIL", "ShiftF9Exam": "0fd57f3d-3e0f-46cf-8800-ff5a5a969449", "CtrlF9Exam": "11111111-2222-3333-4444-555555555555" } ],
+          "Exams": [ { "Id": "0fd57f3d-3e0f-46cf-8800-ff5a5a969449", "Index": 0, "Name": "OCT", "Color": "#FF0000" } ], "Rooms": [ "Salle 1", "Salle 2" ] }
         """;
     var importedSetup = await ImportSetup(setup);
     Check(importedSetup.Contains("Configuration importée : 2 utilisateur(s), 1 poste(s), 1 examen(s), 2 salle(s)") && importedSetup.Contains("PC-ACCUEIL")
         && importedSetup.Contains("Salle 2"), "Configuration complète importée et résumée");
+    Check(importedSetup.Contains(">OCT</td>") && importedSetup.Contains(">examen supprimé</td>"), "Raccourcis des postes : nom de l'examen, pas son identifiant");
     Check((await ImportSetup("{ \"Users\": [] }")).Contains("au moins un utilisateur et un poste")
         && (await ImportSetup("pas du json")).Contains("n'est pas une configuration complète"), "Fichier vide ou invalide refusé, configuration gardée");
     using (var scope = app.Services.CreateScope())
     {
         var savedSetup = await scope.ServiceProvider.GetRequiredService<ChatServeur.Deployment.DeploymentConfigurationStore>().LoadAsync();
-        Check(savedSetup?.Workstations.Single().ShiftF9Exam == "OCT" && savedSetup.Rooms.Count == 2, "Configuration du serveur : celle du dernier fichier valide");
+        Check(savedSetup?.Workstations.Single().ShiftF9Exam == "0fd57f3d-3e0f-46cf-8800-ff5a5a969449" && savedSetup.Rooms.Count == 2, "Configuration du serveur : celle du dernier fichier valide");
     }
     var setupExportForm = new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = Token0(await http.GetStringAsync("/Configuration")) });
     var exportedSetup = await http.PostAsync("/Configuration?handler=Export", setupExportForm);

@@ -29,8 +29,12 @@
                     <tbody>
                     @foreach (var w in c.Workstations)
                     {
-                        <tr><td>@w.Name</td><td>@w.ShiftF9Exam</td><td>@w.CtrlF9Exam</td><td>@w.ShiftF10Exam</td><td>@w.CtrlF10Exam</td>
-                            <td>@w.ShiftF11Exam</td><td>@w.CtrlF11Exam</td><td>@w.ShiftF12Exam</td><td>@w.CtrlF12Exam</td></tr>
+                        <tr><td>@w.Name</td>
+                        @foreach (var id in new[] { w.ShiftF9Exam, w.CtrlF9Exam, w.ShiftF10Exam, w.CtrlF10Exam, w.ShiftF11Exam, w.CtrlF11Exam, w.ShiftF12Exam, w.CtrlF12Exam })
+                        {
+                            <td title="@id">@Model.ExamName(id)</td>
+                        }
+                        </tr>
                     }
                     </tbody>
                 </table>

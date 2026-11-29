@@ -49,6 +49,15 @@ public sealed class ConfigurationModel(DeploymentConfigurationStore store, ILogg
         return File(Encoding.UTF8.GetBytes(json), "application/json", $"EyeChat_Configuration_serveur_{DateTime.Now:yyyyMMdd_HHmm}.eyechatsetup");
     }
 
+    /// <summary>Les raccourcis des postes gardent l'identifiant de l'examen : on affiche son nom.</summary>
+    public string ExamName(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return "";
+        var exam = Current?.Exams.FirstOrDefault(e => string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase))
+            ?? Current?.Exams.FirstOrDefault(e => string.Equals(e.Name, id, StringComparison.OrdinalIgnoreCase));
+        return exam != null ? exam.Name : "examen supprimé";
+    }
+
     public static string Describe(DeploymentConfiguration c)
         => $"{c.Users.Count} utilisateur(s), {c.Workstations.Count} poste(s), {c.Exams.Count} examen(s), {c.Rooms.Count} salle(s)";
 }
