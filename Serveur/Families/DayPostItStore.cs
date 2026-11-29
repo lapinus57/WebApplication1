@@ -39,6 +39,14 @@ public sealed class DayPostItStore
             add.CommandText = "ALTER TABLE day_postit ADD COLUMN revision INTEGER NOT NULL DEFAULT 1";
             add.ExecuteNonQuery();
         }
+        using var comment = c.CreateCommand();
+        comment.CommandText = "SELECT COUNT(*) FROM pragma_table_info('day_postit_line') WHERE name = 'comment'";
+        if (Convert.ToInt32(comment.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+        {
+            using var add = c.CreateCommand();
+            add.CommandText = "ALTER TABLE day_postit_line ADD COLUMN comment TEXT NOT NULL DEFAULT ''";
+            add.ExecuteNonQuery();
+        }
     }
 
     private SqliteConnection Open() { var c = new SqliteConnection(_connectionString); c.Open(); return c; }
@@ -80,14 +88,14 @@ public sealed class DayPostItStore
         var lines = new List<DayPostItLine>();
         if (ids.Count == 0) return lines;
         using var cmd = c.CreateCommand();
-        cmd.CommandText = $"SELECT patient_id, name, cotation, delay, fixed, ordo, updated_by, updated_utc FROM day_postit_line WHERE day = $d AND patient_id IN ({string.Join(",", ids)})";
+        cmd.CommandText = $"SELECT patient_id, name, cotation, delay, fixed, ordo, updated_by, updated_utc, comment FROM day_postit_line WHERE day = $d AND patient_id IN ({string.Join(",", ids)})";
         cmd.Parameters.AddWithValue("$d", D(day));
         using var r = cmd.ExecuteReader();
         while (r.Read())
             lines.Add(new DayPostItLine
             {
                 PatientId = r.GetInt32(0), Name = r.GetString(1), Cotation = r.GetString(2), Delay = r.GetString(3), Fixed = r.GetInt32(4) == 1,
-                Ordo = r.GetString(5), UpdatedBy = r.GetString(6),
+                Ordo = r.GetString(5), UpdatedBy = r.GetString(6), Comment = r.GetString(8),
                 UpdatedAt = DateTime.TryParse(r.GetString(7), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var u) ? u.ToLocalTime() : null,
             });
         return lines;
@@ -172,13 +180,16 @@ public sealed class DayPostItStore
                 else
                 {
                     cmd.CommandText = """
-                        INSERT INTO day_postit_line VALUES($d, $p, $n, $c, $delay, $fixed, $o, $by, $u)
+                        INSERT INTO day_postit_line(day, patient_id, name, cotation, delay, fixed, ordo, updated_by, updated_utc, comment)
+                            VALUES($d, $p, $n, $c, $delay, $fixed, $o, $by, $u, $comment)
                         ON CONFLICT(day, patient_id) DO UPDATE SET name = excluded.name, cotation = excluded.cotation, delay = excluded.delay,
-                            fixed = excluded.fixed, ordo = excluded.ordo, updated_by = excluded.updated_by, updated_utc = excluded.updated_utc
+                            fixed = excluded.fixed, ordo = excluded.ordo, updated_by = excluded.updated_by, updated_utc = excluded.updated_utc,
+                            comment = excluded.comment
                         """;
                     cmd.Parameters.AddWithValue("$n", line.Name); cmd.Parameters.AddWithValue("$c", line.Cotation.Trim());
                     cmd.Parameters.AddWithValue("$delay", line.Delay.Trim()); cmd.Parameters.AddWithValue("$fixed", line.Fixed && DayPostItLine.CanBeFixed(line.Delay) ? 1 : 0);
                     cmd.Parameters.AddWithValue("$o", line.Ordo.Trim()); cmd.Parameters.AddWithValue("$by", author);
+                    cmd.Parameters.AddWithValue("$comment", line.Comment.Trim());
                     cmd.Parameters.AddWithValue("$u", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
                 }
                 cmd.Parameters.AddWithValue("$d", D(day)); cmd.Parameters.AddWithValue("$p", line.PatientId);
@@ -191,7 +202,11 @@ public sealed class DayPostItStore
         finally { Gate.Release(); }
     }
 
-    /// <summary>Ajoute une personne hors famille (IME…) au post-it du patient ouvert ; elle quitte son éventuel autre post-it.</summary>
+    /// <summary>
+    /// Ajoute une personne hors famille (IME…) au post-it du patient ouvert, même si elle a déjà le sien : elle le quitte avec
+    /// sa ligne ; si l'ancien post-it devient vide, sa note libre est recopiée dans le post-it commun. Renvoie les patients à
+    /// prévenir (post-it commun et ancien post-it).
+    /// </summary>
     public async Task<List<int>> AddPersonAsync(DateTime day, int patientId, DayPostItMember person, string author, IReadOnlyList<DayPostItMember> family)
     {
         await Gate.WaitAsync();
@@ -200,6 +215,32 @@ public sealed class DayPostItStore
             using var c = Open();
             using var t = c.BeginTransaction();
             var group = EnsureGroup(c, t, patientId, day, author, family);
+            long? previous = null;
+            using (var find = c.CreateCommand())
+            {
+                find.Transaction = t;
+                find.CommandText = "SELECT postit FROM day_postit_member WHERE day = $d AND patient_id = $p";
+                find.Parameters.AddWithValue("$d", D(day)); find.Parameters.AddWithValue("$p", person.PatientId);
+                if (find.ExecuteScalar() is long found) previous = found;
+            }
+            if (previous == group) return GroupMembers(c, t, group);
+            var notify = previous is long old ? GroupMembers(c, t, old) : new List<int>();
+            if (previous is long before && notify.Count == 1)
+            {
+                // L'ancien post-it n'avait que cette personne : sa note libre suit dans le post-it commun.
+                using var move = c.CreateCommand();
+                move.Transaction = t;
+                move.CommandText = """
+                    UPDATE day_postit SET
+                        text = CASE WHEN trim(text) = '' THEN (SELECT text FROM day_postit WHERE id = $old)
+                                    WHEN trim((SELECT text FROM day_postit WHERE id = $old)) = '' THEN text
+                                    ELSE text || char(10) || (SELECT text FROM day_postit WHERE id = $old) END,
+                        revision = revision + 1
+                    WHERE id = $id AND trim((SELECT text FROM day_postit WHERE id = $old)) <> ''
+                    """;
+                move.Parameters.AddWithValue("$old", before); move.Parameters.AddWithValue("$id", group);
+                move.ExecuteNonQuery();
+            }
             using (var cmd = c.CreateCommand())
             {
                 cmd.Transaction = t;
@@ -214,7 +255,7 @@ public sealed class DayPostItStore
             }
             var members = GroupMembers(c, t, group);
             t.Commit();
-            return members;
+            return members.Concat(notify).Distinct().ToList();
         }
         finally { Gate.Release(); }
     }

@@ -73,7 +73,7 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
     public async Task<List<int>> SaveLineAsync(DateTime day, DayPostItLine line, string author, IReadOnlyCollection<int>? excluded = null)
     {
         if (line.PatientId <= 0) throw new InvalidOperationException("Patient inconnu.");
-        if ((line.Cotation ?? "").Length > 60 || (line.Delay ?? "").Length > 30 || (line.Ordo ?? "").Length > 60)
+        if ((line.Cotation ?? "").Length > 60 || (line.Delay ?? "").Length > 30 || (line.Ordo ?? "").Length > 60 || (line.Comment ?? "").Length > 300)
             throw new InvalidOperationException("Ligne trop longue.");
         var today = await TodayAsync(day.Date);
         var family = Family(line.PatientId, today).Where(m => m.PatientId == line.PatientId || excluded == null || !excluded.Contains(m.PatientId)).ToList();
@@ -85,6 +85,7 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
             Delay = (line.Delay ?? "").Trim(),
             Fixed = line.Fixed,
             Ordo = (line.Ordo ?? "").Trim(), // saisie libre
+            Comment = (line.Comment ?? "").Trim(),
         };
         return await store.SaveLineAsync(day.Date, clean, author, family);
     }
@@ -96,15 +97,18 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
         return family.FirstOrDefault(m => m.PatientId == patientId)?.Name ?? patientId.ToString(CultureInfo.InvariantCulture);
     }
 
-    /// <summary>Patients venus ou attendus aujourd'hui qui ne sont dans aucun post-it (pour « + personne » : IME, accompagnant…).</summary>
+    /// <summary>
+    /// Patients venus ou attendus aujourd'hui (pour « + personne » : IME, accompagnant…). Ceux qui ont déjà un post-it sont
+    /// marqués : le choisir le regroupe avec le post-it ouvert.
+    /// </summary>
     public async Task<List<DayPostItMember>> TodayPatientsAsync(DateTime day)
     {
         var today = await TodayAsync(day.Date);
         var taken = store.PatientsWithPostIt(day.Date);
-        return today.Where(r => r.Id > 0 && !r.IsCancelled && !taken.Contains(r.Id))
+        return today.Where(r => r.Id > 0 && !r.IsCancelled)
             .GroupBy(r => r.Id).Select(g => g.OrderBy(r => r.HeureRDV).First())
             .OrderBy(r => r.HeureRDV)
-            .Select(r => new DayPostItMember { PatientId = r.Id, Name = $"{r.Prenom} {r.Nom}".Trim(), AppointmentTime = r.HeureRDV })
+            .Select(r => new DayPostItMember { PatientId = r.Id, Name = $"{r.Prenom} {r.Nom}".Trim(), AppointmentTime = r.HeureRDV, HasPostIt = taken.Contains(r.Id) })
             .ToList();
     }
 

@@ -88,7 +88,8 @@ Chaque patient a sa ligne dans le post-it de la famille (« sous post-it ») :
 
 - **champ 1, le patient ouvert** : nom et prénom préremplis, **cotation** (libre ; raccourcis CS, OR, CV, V3F : un clic
   ajoute, un second retire), **prochain RDV** (libre ; raccourcis
-  1, 1,5, 2, 6-1, 4-8-12), case **ok** (RDV fixé), **ordonnance** (libre ; raccourcis LUN, LEN, GOU). « 2 » n'est jamais
+  1, 1,5, 2, 6-1, 4-8-12), case **ok** (RDV fixé), **ordonnance** (libre ; raccourcis LUN, LEN, GOU), puis un **commentaire** libre, affiché sur une deuxième ligne sous
+  celle du patient. « 2 » n'est jamais
   suivi de « ok » : ce rendez-vous-là n'est pas fixé. Enregistré pendant la saisie ; deux postes sur deux membres ne se
   gênent pas (chacun n'écrit que sa ligne) ;
 - **champ 2, la famille** : les lignes déjà saisies des autres membres, séparées par des étoiles comme sur StudioV
@@ -103,7 +104,10 @@ Access. **Fiche RDV** ouvre ensuite la fiche des rendez-vous de la famille (impr
 champ 1 disparaît ; le champ 2 montre toutes les lignes (celle du dossier ouvert en premier), et la fenêtre ne s'ouvre que
 si la famille a déjà un post-it aujourd'hui. Le même écran active ou désactive le post-it du jour sur le poste.
 
-**+ personne** : ajoute au post-it un patient du jour qui n'a pas encore de post-it, sans lien de famille (résidents d'un
-IME ou d'une maison de retraite venus ensemble, consultation ouverte sans règlement…). Il n'est pas ajouté à la famille.
+**+ personne** : propose les patients qui ont rendez-vous aujourd'hui, pour regrouper dans ce post-it des personnes sans
+lien de famille (résidents d'un IME ou d'une maison de retraite venus ensemble, accompagnant…). Ceux qui ont déjà un
+post-it (consultation déjà ouverte et ligne saisie) sont marqués « a déjà un post-it : regroupé » : ils rejoignent ce
+post-it avec leur ligne, et la note libre de leur ancien post-it suit s'il devient vide. Ils ne sont pas ajoutés à la
+famille ; la croix ✕ les retire.
 
 Réglages du poste : `DayPostItEnabled` (false pour désactiver), `StudioIniPath` (autre emplacement du fichier).

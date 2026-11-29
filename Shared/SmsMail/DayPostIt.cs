@@ -11,6 +11,8 @@ namespace EyeChat.SmsMail
         public string Name { get; set; } = string.Empty;
         /// <summary>Heure du rendez-vous ce jour-là, ou null s'il n'en a pas.</summary>
         public DateTime? AppointmentTime { get; set; }
+        /// <summary>Pour « + personne » : a déjà un post-it aujourd'hui (il sera regroupé avec celui-ci).</summary>
+        public bool HasPostIt { get; set; }
     }
 
     /// <summary>
@@ -46,6 +48,8 @@ namespace EyeChat.SmsMail
         public bool Fixed { get; set; }
         /// <summary>Ordonnances, en saisie libre (« LUN GOU »…).</summary>
         public string Ordo { get; set; } = string.Empty;
+        /// <summary>Commentaire libre du patient, affiché sur une deuxième ligne.</summary>
+        public string Comment { get; set; } = string.Empty;
         public string UpdatedBy { get; set; } = string.Empty;
         public DateTime? UpdatedAt { get; set; }
 
@@ -69,15 +73,17 @@ namespace EyeChat.SmsMail
             return Math.Max(1, d.Split('-', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length);
         }
 
-        public bool IsEmpty => Cotation.Trim().Length == 0 && Delay.Trim().Length == 0 && Ordo.Trim().Length == 0;
+        public bool IsEmpty => Cotation.Trim().Length == 0 && Delay.Trim().Length == 0 && Ordo.Trim().Length == 0 && Comment.Trim().Length == 0;
 
-        /// <summary>« Bernard DUPONT OR 6-1ok GOU ».</summary>
+        /// <summary>« Bernard DUPONT OR 6-1ok GOU », puis le commentaire éventuel sur une deuxième ligne.</summary>
         public string Display()
         {
             var delay = Delay.Trim();
             if (delay.EndsWith("ok", StringComparison.OrdinalIgnoreCase)) delay = delay[..^2].Trim();
             var parts = new[] { Name, Cotation.Trim(), delay.Length > 0 ? delay + (Fixed && CanBeFixed(delay) ? "ok" : "") : "", Ordo.Trim() };
-            return string.Join(" ", parts.Where(p => p.Length > 0));
+            var text = string.Join(" ", parts.Where(p => p.Length > 0));
+            // Le commentaire va sur une deuxième ligne, sous celle du patient.
+            return Comment.Trim().Length > 0 ? (text + "\n" + Comment.Trim()).Trim() : text;
         }
 
         /// <summary>Le post-it de la famille, comme sur StudioV : une ligne par patient, séparées par des étoiles.</summary>

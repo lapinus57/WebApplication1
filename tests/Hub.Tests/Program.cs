@@ -515,13 +515,25 @@ try
         "4-8-12 : 3 RDV attendus, 1 seul pris → pas ok");
     Check(EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("6-1") == 2 && EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("1,5") == 1
         && EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("6-1ok") == 2, "Nombre de RDV attendus d'après le délai");
+    await secretariat.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 601, Cotation = "CS", Delay = "1,5", Comment = "revoir FO" }, new List<int>());
+    Check((await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601)).Lines.Single(l => l.PatientId == 601).Display() == "Ana BRUN CS 1,5\nrevoir FO",
+        "Commentaire du patient sur une deuxième ligne");
     var todayPatients = await secretariat.InvokeAsync<List<EyeChat.SmsMail.DayPostItMember>>("DayPostItTodayPatients");
-    Check(todayPatients.Any(p => p.PatientId == 4242) && todayPatients.All(p => p.PatientId != 601), "+ personne : patients du jour sans post-it");
+    Check(todayPatients.Any(p => p.PatientId == 4242 && !p.HasPostIt), "+ personne : patients du jour");
+    // Le patient 4242 a déjà son post-it (consultation ouverte, ligne saisie) : il est quand même regroupé, avec sa note.
+    await oldPc.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 4242, Cotation = "CS" }, new List<int>());
+    await oldPc.InvokeAsync<EyeChat.SmsMail.DayPostItSaveResult>("DayPostItSave", 4242, "IME Les Tilleuls", "#FFF8B0", new List<int>(),
+        (await oldPc.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 4242)).Revision);
+    Check((await secretariat.InvokeAsync<List<EyeChat.SmsMail.DayPostItMember>>("DayPostItTodayPatients")).Single(p => p.PatientId == 4242).HasPostIt,
+        "+ personne : un patient qui a déjà son post-it est proposé (marqué)");
     await secretariat.InvokeAsync("DayPostItAddPerson", 601, 4242);
     Check((await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 4242)).Members.Select(m => m.PatientId).OrderBy(x => x).SequenceEqual(new[] { 601, 602, 4242 }),
         "Personne ajoutée (IME) : partage le post-it de la famille");
+    var grouped = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601);
+    Check(grouped.Text.Contains("IME Les Tilleuls") && grouped.Lines.Any(l => l.PatientId == 4242 && l.Cotation == "CS"),
+        "Regroupé : sa ligne et sa note suivent dans le post-it commun");
     await secretariat.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 602 }, new List<int>());
-    Check((await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601)).Lines.Single().PatientId == 601, "Ligne vidée : supprimée");
+    Check((await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601)).Lines.All(l => l.PatientId != 602), "Ligne vidée : supprimée");
 
     foreach (var c in connections)
         await c.DisposeAsync();

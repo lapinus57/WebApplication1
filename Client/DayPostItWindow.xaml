@@ -44,6 +44,7 @@
                     <Border Width="10" />
                     <StackPanel x:Name="OrdoShortcuts" Orientation="Horizontal" Spacing="3" />
                 </StackPanel>
+                <TextBox x:Name="CommentBox" PlaceholderText="Commentaire (affiché sous la ligne)…" TextWrapping="Wrap" AcceptsReturn="True" MaxLength="300" TextChanged="Line_TextChanged" />
             </StackPanel>
         </Border>
 

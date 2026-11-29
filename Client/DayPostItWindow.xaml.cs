@@ -47,7 +47,7 @@ namespace Client
                 presenter.IsMaximizable = false;
                 presenter.IsMinimizable = false;
             }
-            _appWindow.Resize(new Windows.Graphics.SizeInt32(470, 430));
+            _appWindow.Resize(new Windows.Graphics.SizeInt32(470, 500));
             var area = DisplayArea.GetFromWindowId(id, DisplayAreaFallback.Primary).WorkArea;
             _appWindow.Move(new Windows.Graphics.PointInt32(area.X + area.Width - 490, area.Y + 20));
             // Raccourcis : ils remplissent les champs, qui restent en saisie libre.
@@ -187,6 +187,7 @@ namespace Client
             Set(CotationBox, mine?.Cotation ?? "");
             Set(DelayBox, mine?.Delay ?? "");
             Set(OrdoBox, mine?.Ordo ?? "");
+            Set(CommentBox, mine?.Comment ?? "");
             if (FixedBox.IsChecked != (mine?.Fixed == true)) FixedBox.IsChecked = mine?.Fixed == true;
             FixedBox.IsEnabled = DayPostItLine.CanBeFixed(DelayBox.Text);
             _lineDirty = false;
@@ -228,6 +229,7 @@ namespace Client
             Delay = DelayBox.Text,
             Fixed = FixedBox.IsChecked == true && DayPostItLine.CanBeFixed(DelayBox.Text),
             Ordo = OrdoBox.Text,
+            Comment = CommentBox.Text,
         };
 
         private void Line_TextChanged(object sender, TextChangedEventArgs e) => OnLineChanged();
@@ -241,7 +243,7 @@ namespace Client
             FixedBox.IsEnabled = canFix;
             if (!canFix && FixedBox.IsChecked == true) { _loading = true; FixedBox.IsChecked = false; _loading = false; }
             _lineDirty = true;
-            StatusText.Text = "Modification… " + CurrentLine().Display().Trim();
+            StatusText.Text = "Modification… " + CurrentLine().Display().Replace("\n", " / ").Trim();
             _linePause?.Cancel();
             var pause = _linePause = new CancellationTokenSource();
             try { await Task.Delay(1000, pause.Token); } catch (TaskCanceledException) { return; }
@@ -262,7 +264,7 @@ namespace Client
                 try { await Server().InvokeAsync("DayPostItSaveLine", line, _excluded.ToList()); }
                 finally { _saving--; }
                 if (!ReferenceEquals(_note, note)) return;
-                StatusText.Text = line.IsEmpty ? "Ligne effacée." : $"Enregistré à {DateTime.Now:HH:mm} : {line.Display().Trim()}";
+                StatusText.Text = line.IsEmpty ? "Ligne effacée." : $"Enregistré à {DateTime.Now:HH:mm} : {line.Display().Replace("\n", " / ").Trim()}";
                 if (_refreshPending && !Busy) { await RefreshAsync(); return; }
                 if (!note.UpdatedAt.HasValue && !line.IsEmpty)
                 {
@@ -322,10 +324,14 @@ namespace Client
                 var people = await Server().InvokeAsync<List<DayPostItMember>>("DayPostItTodayPatients");
                 people = people.Where(p => _note.Members.All(m => m.PatientId != p.PatientId)).ToList();
                 var flyout = new MenuFlyout();
-                if (people.Count == 0) flyout.Items.Add(new MenuFlyoutItem { Text = "Aucun autre patient du jour sans post-it", IsEnabled = false });
+                if (people.Count == 0) flyout.Items.Add(new MenuFlyoutItem { Text = "Aucun autre patient aujourd'hui", IsEnabled = false });
                 foreach (var person in people)
                 {
-                    var item = new MenuFlyoutItem { Text = $"{person.AppointmentTime:HH:mm}  {person.Name}", Tag = person.PatientId };
+                    var item = new MenuFlyoutItem
+                    {
+                        Text = $"{person.AppointmentTime:HH:mm}  {person.Name}{(person.HasPostIt ? "  (a déjà un post-it : regroupé)" : "")}",
+                        Tag = person.PatientId,
+                    };
                     item.Click += async (_, _) =>
                     {
                         try
