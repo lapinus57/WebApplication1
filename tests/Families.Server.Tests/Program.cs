@@ -232,6 +232,12 @@ try
         var pc = edited.Workstations.Single();
         Check(pc.Name == "PC-ACCUEIL" && pc.CtrlF12Exam == "0fd57f3d-3e0f-46cf-8800-ff5a5a969449" && pc.ShiftF9Exam == "", "Raccourcis du poste modifiés");
         Check(edited.Users.Single(u => u.Username == "Dr Martin").IsSecretariat, "Secrétariat enregistré");
+        var chat = scope.ServiceProvider.GetRequiredService<ChatServeur.ChatDbContext>();
+        var known = chat.KnownUsers.Select(k => k.Username).ToList();
+        Check(known.Contains("accueil") && known.Contains("docteur") && known.Contains("Dr Martin") && known.Contains("Accueil RDC"),
+            "Utilisateurs importés ou ajoutés : comptes connus du serveur (Gestion des utilisateurs)");
+        Check(chat.GroupMemberships.Any(m => m.Username == "Dr Martin" && m.GroupName == "Secrétariat")
+            && chat.GroupMemberships.Any(m => m.Username == "accueil" && m.GroupName == "A Tous"), "Groupes A Tous et Secrétariat enregistrés");
     }
     var setupExportForm = new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = Token0(await http.GetStringAsync("/Configuration")) });
     var exportedSetup = await http.PostAsync("/Configuration?handler=Export", setupExportForm);

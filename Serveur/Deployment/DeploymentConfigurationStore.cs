@@ -39,6 +39,7 @@ public sealed class DeploymentConfigurationStore(ChatDbContext db)
         config.RoomsJson = JsonSerializer.Serialize(deployment.Rooms);
         await db.SaveChangesAsync();
         SecretariatPostes.Load(json);
+        await KnownUsersSync.SyncAsync(db, deployment.Users.Select(u => (u.Username, u.DisplayName, u.Avatar, u.IsSecretariat)));
         return deployment;
     }
 

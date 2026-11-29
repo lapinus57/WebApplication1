@@ -508,6 +508,52 @@ namespace ChatServeur
             }
         }
 
+        /// <summary>
+        /// Utilisateurs de la configuration complète enregistrés depuis l'administration : ajoutés aux listes du hub (hors
+        /// ligne s'ils ne sont pas connectés), avec le groupe Secrétariat. Renvoie la liste à diffuser aux postes.
+        /// </summary>
+        internal static IReadOnlyList<UserInfo>? ApplyImportedUsers(IReadOnlyList<KnownUser> users, IReadOnlyCollection<string> secretariat)
+        {
+            ChatHubStateFilter.Gate.Wait();
+            try
+            {
+                if (!_usersLoaded)
+                    return null;
+                if (!GroupMembers.TryGetValue("A Tous", out var everyone)) GroupMembers["A Tous"] = everyone = new HashSet<string>();
+                if (!GroupMembers.TryGetValue(SecretariatGroup, out var sec)) GroupMembers[SecretariatGroup] = sec = new HashSet<string>();
+                foreach (var known in users)
+                {
+                    var isSec = secretariat.Contains(known.Username, StringComparer.OrdinalIgnoreCase);
+                    if (TryGetUserEntry(known.Username, out var key, out var user))
+                    {
+                        user.DisplayName = known.DisplayName;
+                        user.IsSecretariat = isSec;
+                        AllUsers[key] = user;
+                    }
+                    else
+                    {
+                        AllUsers[known.Username] = new UserInfo
+                        {
+                            Username = known.Username, DisplayName = known.DisplayName, Avatar = known.Avatar, ColorUserName = known.ColorUserName,
+                            Note = known.Note, IsOnline = false, IsSecretariat = isSec, Rooms = ParseRooms(known.Room),
+                        };
+                    }
+                    everyone.Add(known.Username);
+                    // Secrétariat par poste : l'appartenance du compte ne compte pas (recalculée d'après les postes).
+                    if (!ChatServeur.Deployment.SecretariatPostes.Configured)
+                    {
+                        if (isSec) sec.Add(known.Username);
+                        else if (FindMember(sec, known.Username) is { } member) sec.Remove(member);
+                    }
+                }
+                return BaseUsers.Concat(AllUsers.Values).ToList();
+            }
+            finally
+            {
+                ChatHubStateFilter.Gate.Release();
+            }
+        }
+
         internal static IReadOnlyList<UserInfo>? GetAuthoritativeUsers()
         {
             ChatHubStateFilter.Gate.Wait();

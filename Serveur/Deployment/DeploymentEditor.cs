@@ -154,6 +154,7 @@ public sealed class DeploymentEditor(ChatDbContext db)
             }
         Settings(root)[name] = settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
         await SaveAsync(config, root);
+        await KnownUsersSync.SyncAsync(db, new[] { (name, name, Text(existing, "Avatar"), edit.IsSecretariat) });
     }
 
     public async Task DeleteUserAsync(string name)

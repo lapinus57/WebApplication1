@@ -37,6 +37,8 @@ examens et salles actuels). Un fichier invalide ou sans utilisateur ni poste est
   examens du serveur (un raccourci vers un examen supprimé est signalé) ;
 - **Examens et salles** : page Accueil du serveur ; la configuration reprend toujours ceux du serveur.
 
+Les utilisateurs importés ou ajoutés deviennent des comptes du serveur (État du serveur → Gestion des utilisateurs, liste
+des postes), avec les groupes A Tous et Secrétariat ; un compte existant garde son état, sa salle, sa couleur et sa note.
 Les réglages du fichier que la page ne montre pas (thème, avatar… d'un utilisateur) sont gardés. Tant qu'il manque un
 utilisateur ou un poste, la configuration n'est pas proposée aux nouveaux postes.
 

@@ -550,6 +550,13 @@ app.MapHub<ChatHub>("/chatHub");
 using (var scope = app.Services.CreateScope())
     ChatServeur.Deployment.SecretariatPostes.Load((await scope.ServiceProvider.GetRequiredService<ChatDbContext>().ServerConfigs.AsNoTracking()
         .SingleOrDefaultAsync())?.DeploymentConfigurationJson);
+// Utilisateurs de la configuration complète enregistrés depuis l'administration : listes du hub et postes à jour.
+ChatServeur.Deployment.KnownUsersSync.Synced += (users, secretariat) =>
+{
+    var list = ChatHub.ApplyImportedUsers(users, secretariat);
+    if (list != null)
+        _ = app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<ChatHub>>().Clients.All.SendAsync("UserListUpdated", list);
+};
 ChatServeur.Deployment.SecretariatPostes.Changed += () =>
 {
     var hub = app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<ChatHub>>();
