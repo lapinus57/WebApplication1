@@ -100,6 +100,11 @@ patient a **tous** ses rendez-vous pris (sauf délai « 2 ») : un par délai, d
 RDV le même jour comptent pour un). Sinon le statut indique par exemple « 2/3 RDV » avec les dates trouvées ; il n'y a aucune vérification automatique, pour ne pas charger
 Access. **Fiche RDV** ouvre ensuite la fiche des rendez-vous de la famille (imprimer ou envoyer par mail).
 
+**Réglage par poste depuis le serveur** : administration → Configuration → Postes → « Post-it du jour » : *Réglé sur le
+poste* (par défaut), *Désactivé*, *Saisie* (ligne du patient) ou *Lecture seule* (encaissement). Le poste le reçoit à la
+connexion et aussitôt à chaque changement ; ses interrupteurs de Paramètres → Système sont alors grisés (« réglé par le
+serveur »).
+
 **Postes d'encaissement** : Paramètres → Système → « Post-it : saisie de la ligne du patient » sur *Lecture seule*. Le
 champ 1 disparaît ; le champ 2 montre toutes les lignes (celle du dossier ouvert en premier), et la fenêtre ne s'ouvre que
 si la famille a déjà un post-it aujourd'hui. Le même écran active ou désactive le post-it du jour sur le poste.

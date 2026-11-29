@@ -133,4 +133,31 @@ namespace EyeChat.SmsMail
             return string.Join("\n", mineLines.Concat(added));
         }
     }
+
+    /// <summary>Fonctionnement du post-it du jour choisi pour un poste sur le serveur (Configuration → Postes).</summary>
+    public static class DayPostItMode
+    {
+        /// <summary>Réglé sur le poste lui-même (Paramètres → Système).</summary>
+        public const string Local = "";
+        public const string Off = "off";
+        public const string Edit = "edit";
+        public const string Read = "read";
+        public static readonly string[] All = { Local, Off, Edit, Read };
+
+        public static string Normalize(string? mode) => All.Contains((mode ?? "").Trim().ToLowerInvariant()) ? (mode ?? "").Trim().ToLowerInvariant() : Local;
+
+        public static string Label(string? mode) => Normalize(mode) switch
+        {
+            Off => "Désactivé",
+            Edit => "Saisie (ligne du patient)",
+            Read => "Lecture seule (encaissement)",
+            _ => "Réglé sur le poste",
+        };
+    }
+
+    /// <summary>Réglages d'un poste décidés par le serveur, envoyés à la connexion et à chaque changement.</summary>
+    public sealed class WorkstationPolicy
+    {
+        public string DayPostIt { get; set; } = DayPostItMode.Local;
+    }
 }

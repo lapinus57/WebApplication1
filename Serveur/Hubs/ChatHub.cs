@@ -590,10 +590,23 @@ namespace ChatServeur
         // ---------- Secrétariat par poste ----------
 
         /// <summary>Le poste annonce son nom de configuration (« Sec 1 ») : le Secrétariat peut le suivre.</summary>
-        public async Task ReportWorkstation(string workstationName)
+        /// <returns>Les réglages du poste décidés par le serveur (post-it du jour).</returns>
+        public async Task<EyeChat.SmsMail.WorkstationPolicy> ReportWorkstation(string workstationName)
         {
             ConnectionWorkstations[Context.ConnectionId] = (workstationName ?? string.Empty).Trim();
             await ApplySecretariatAsync(Groups, Context.ConnectionId);
+            return PolicyOf(Context.ConnectionId);
+        }
+
+        private static EyeChat.SmsMail.WorkstationPolicy PolicyOf(string connectionId)
+            => ChatServeur.Deployment.SecretariatPostes.PolicyFor(ConnectionWorkstations.GetValueOrDefault(connectionId),
+                ConnectedUsers.TryGetValue(connectionId, out var user) ? user.MachineName : null);
+
+        /// <summary>Réglages des postes changés dans l'administration : chaque poste connecté reçoit les siens.</summary>
+        internal static async Task PushPoliciesAsync(IHubClients clients)
+        {
+            foreach (var connectionId in ConnectedUsers.Keys.ToList())
+                await clients.Client(connectionId).SendAsync("WorkstationPolicyChanged", PolicyOf(connectionId));
         }
 
         private static bool OnSecretariatPoste(string connectionId)

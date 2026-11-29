@@ -140,6 +140,12 @@ namespace Client.Pages
             DayPostItSwitch.IsOn = DayPostItWindow.Enabled;
             DayPostItLineSwitch.IsOn = DayPostItWindow.LineEditing;
             DayPostItLineSwitch.IsEnabled = DayPostItSwitch.IsOn;
+            // Mode choisi sur le serveur (Configuration → Postes) : les interrupteurs ne font que l'afficher.
+            if (DayPostItWindow.ServerMode != EyeChat.SmsMail.DayPostItMode.Local)
+            {
+                DayPostItSwitch.IsEnabled = DayPostItLineSwitch.IsEnabled = false;
+                DayPostItSwitch.Header = "Post-it du jour : " + EyeChat.SmsMail.DayPostItMode.Label(DayPostItWindow.ServerMode) + " (réglé par le serveur)";
+            }
             _dayPostItLoaded = true;
         }
 

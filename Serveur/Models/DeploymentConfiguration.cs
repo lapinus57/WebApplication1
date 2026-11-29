@@ -25,5 +25,7 @@ namespace ChatServeur
         public string CtrlF12Exam { get; set; } = string.Empty;
         /// <summary>Ce poste reçoit les messages du Secrétariat, quel que soit l'utilisateur connecté.</summary>
         public bool Secretariat { get; set; }
+        /// <summary>Post-it du jour : "" réglé sur le poste, "off", "edit" (saisie), "read" (lecture seule).</summary>
+        public string DayPostIt { get; set; } = string.Empty;
     }
 }

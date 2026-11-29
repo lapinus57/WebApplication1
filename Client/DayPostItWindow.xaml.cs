@@ -91,9 +91,24 @@ namespace Client
         public int? PatientId => _note?.PatientId;
 
         public const string LineEditingKey = "DayPostItLineEditing";
-        public static bool Enabled => !string.Equals(Client.Helpers.AppSettings.Get("DayPostItEnabled", "true"), "false", StringComparison.OrdinalIgnoreCase);
+        /// <summary>Mode choisi pour ce poste sur le serveur (Configuration → Postes) ; vide : réglé sur le poste.</summary>
+        public const string ServerModeKey = "DayPostItServerMode";
+        public static string ServerMode => DayPostItMode.Normalize(Client.Helpers.AppSettings.Get(ServerModeKey, ""));
+
+        public static bool Enabled => ServerMode switch
+        {
+            DayPostItMode.Off => false,
+            DayPostItMode.Edit or DayPostItMode.Read => true,
+            _ => !string.Equals(Client.Helpers.AppSettings.Get("DayPostItEnabled", "true"), "false", StringComparison.OrdinalIgnoreCase),
+        };
+
         /// <summary>Saisie de la ligne du patient sur ce poste ; désactivée (encaissement) : seulement le post-it de la famille.</summary>
-        public static bool LineEditing => !string.Equals(Client.Helpers.AppSettings.Get(LineEditingKey, "true"), "false", StringComparison.OrdinalIgnoreCase);
+        public static bool LineEditing => ServerMode switch
+        {
+            DayPostItMode.Edit => true,
+            DayPostItMode.Read => false,
+            _ => !string.Equals(Client.Helpers.AppSettings.Get(LineEditingKey, "true"), "false", StringComparison.OrdinalIgnoreCase),
+        };
 
         /// <summary>Applique le réglage du poste : champ 1 visible ou non (le champ 2 montre alors toutes les lignes).</summary>
         public void ApplyMode()

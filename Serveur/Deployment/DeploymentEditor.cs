@@ -30,6 +30,8 @@ public sealed class DeploymentWorkstationEdit
     public Dictionary<string, string> Exams { get; set; } = new();
     /// <summary>Reçoit les messages du Secrétariat, quel que soit l'utilisateur connecté.</summary>
     public bool Secretariat { get; set; }
+    /// <summary>Post-it du jour sur ce poste (<see cref="EyeChat.SmsMail.DayPostItMode"/>).</summary>
+    public string DayPostIt { get; set; } = "";
 }
 
 /// <summary>
@@ -172,6 +174,7 @@ public sealed class DeploymentEditor(ChatDbContext db)
         {
             Name = Text(poste, "Name"),
             Secretariat = Get(poste, "Secretariat") is JsonValue f && f.TryGetValue<bool>(out var on) && on,
+            DayPostIt = EyeChat.SmsMail.DayPostItMode.Normalize(Text(poste, "DayPostIt")),
         };
         foreach (var slot in DeploymentWorkstationEdit.Slots) edit.Exams[slot] = Text(poste, slot);
         return edit;
@@ -192,6 +195,7 @@ public sealed class DeploymentEditor(ChatDbContext db)
         foreach (var slot in DeploymentWorkstationEdit.Slots)
             Set(existing, slot, edit.Exams.TryGetValue(slot, out var exam) ? (exam ?? "").Trim() : "");
         Set(existing, "Secretariat", edit.Secretariat);
+        Set(existing, "DayPostIt", EyeChat.SmsMail.DayPostItMode.Normalize(edit.DayPostIt));
         await SaveAsync(config, root);
     }
 

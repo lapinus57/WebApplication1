@@ -422,6 +422,9 @@ namespace Client.Services
         /// <summary>Un post-it du jour a été modifié sur un autre poste (patients concernés).</summary>
         public event Action<List<int>>? DayPostItChanged;
 
+        /// <summary>Réglages de ce poste décidés par le serveur (post-it du jour), à la connexion et à chaque changement.</summary>
+        public event Action<EyeChat.SmsMail.WorkstationPolicy>? WorkstationPolicyReceived;
+
         /// <summary>Une version plus récente existe (autre poste ou dossier des mises à jour) : la fenêtre affiche un bandeau.</summary>
         public event EventHandler<ClientUpdateNotice>? UpdateAvailable;
 
@@ -537,6 +540,7 @@ namespace Client.Services
 
             connection.On<EyeChat.ClientUpdate.ClientUpdateInfo>("ClientUpdateAvailable", info => _ = CheckUpdateAsync(info));
             connection.On<List<int>>("DayPostItChanged", ids => Dispatcher?.TryEnqueue(() => DayPostItChanged?.Invoke(ids)));
+            connection.On<EyeChat.SmsMail.WorkstationPolicy>("WorkstationPolicyChanged", policy => Dispatcher?.TryEnqueue(() => WorkstationPolicyReceived?.Invoke(policy)));
 
             connection.On<UserInfo>("UserConnected", user =>
             {
@@ -846,7 +850,11 @@ namespace Client.Services
                 await connection.StartAsync();
                 await connection.InvokeAsync("RegisterUser", username, ToServerAvatar(avatar), room, color, Environment.MachineName);
                 // Nom de configuration du poste (« Sec 1 ») : le Secrétariat peut suivre le poste plutôt que le compte.
-                try { await connection.InvokeAsync("ReportWorkstation", MachineConfig.Load().WorkstationName ?? string.Empty); }
+                try
+                {
+                    var policy = await connection.InvokeAsync<EyeChat.SmsMail.WorkstationPolicy>("ReportWorkstation", MachineConfig.Load().WorkstationName ?? string.Empty);
+                    if (policy != null) Dispatcher?.TryEnqueue(() => WorkstationPolicyReceived?.Invoke(policy));
+                }
                 catch (Exception ex) { Logger.LogException("[SignalRService] ReportWorkstation (serveur plus ancien ?)", ex); }
                 ConfigureIdleMonitor(await connection.InvokeAsync<int>("GetIdleRoomTimeoutSeconds"));
                 StopReconnectTimer();

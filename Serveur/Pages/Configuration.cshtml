@@ -99,11 +99,11 @@
         {
             <div class="registry-table-wrap">
                 <table class="registry-list">
-                    <thead><tr><th>Poste</th><th>Secrétariat</th>@foreach (var slot in DeploymentWorkstationEdit.Slots) { <th>@DeploymentWorkstationEdit.SlotLabel(slot)</th> }<th></th></tr></thead>
+                    <thead><tr><th>Poste</th><th>Secrétariat</th><th>Post-it du jour</th>@foreach (var slot in DeploymentWorkstationEdit.Slots) { <th>@DeploymentWorkstationEdit.SlotLabel(slot)</th> }<th></th></tr></thead>
                     <tbody>
                     @foreach (var w in c.Workstations)
                     {
-                        <tr><td>@w.Name</td><td>@(w.Secretariat ? "reçoit" : "")</td>
+                        <tr><td>@w.Name</td><td>@(w.Secretariat ? "reçoit" : "")</td><td>@(string.IsNullOrEmpty(w.DayPostIt) ? "" : EyeChat.SmsMail.DayPostItMode.Label(w.DayPostIt))</td>
                         @foreach (var id in new[] { w.ShiftF9Exam, w.CtrlF9Exam, w.ShiftF10Exam, w.CtrlF10Exam, w.ShiftF11Exam, w.CtrlF11Exam, w.ShiftF12Exam, w.CtrlF12Exam })
                         {
                             <td title="@id">@Model.ExamName(id)</td>
@@ -123,7 +123,18 @@
             <div class="registry-filters">
                 <label>Nom du poste<input asp-for="PosteForm.Name" required maxlength="80" placeholder="Ex. Ortho 1" /></label>
                 <label class="registry-check"><input type="checkbox" name="PosteForm.Secretariat" value="true" @(Model.PosteForm.Secretariat ? "checked" : "") />Reçoit les messages du Secrétariat</label>
+                <label>Post-it du jour (StudioV)
+                    <select name="PosteForm.DayPostIt">
+                    @foreach (var mode in EyeChat.SmsMail.DayPostItMode.All)
+                    {
+                        <option value="@mode" selected="@(mode == EyeChat.SmsMail.DayPostItMode.Normalize(Model.PosteForm.DayPostIt))">@EyeChat.SmsMail.DayPostItMode.Label(mode)</option>
+                    }
+                    </select>
+                </label>
             </div>
+            <p class="registry-help">Post-it du jour : <em>Saisie</em> pour les postes qui saisissent la ligne du patient (cotation, prochain RDV,
+                ordonnance), <em>Lecture seule</em> pour l'encaissement (seulement le post-it de la famille), <em>Désactivé</em> sans post-it.
+                Appliqué aussitôt aux postes connectés ; « Réglé sur le poste » laisse le choix dans Paramètres → Système du poste.</p>
             <p class="registry-help">Dès qu'un poste est coché, le Secrétariat suit les postes et non plus les comptes : la personne connectée sur
                 un poste coché reçoit les messages du Secrétariat, quel que soit son compte (remplacement d'une secrétaire absente). Le nom
                 du poste est celui de la configuration (« Sec 1 ») ou le nom Windows de l'ordinateur.</p>

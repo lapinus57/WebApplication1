@@ -551,7 +551,11 @@ using (var scope = app.Services.CreateScope())
     ChatServeur.Deployment.SecretariatPostes.Load((await scope.ServiceProvider.GetRequiredService<ChatDbContext>().ServerConfigs.AsNoTracking()
         .SingleOrDefaultAsync())?.DeploymentConfigurationJson);
 ChatServeur.Deployment.SecretariatPostes.Changed += () =>
-    _ = ChatHub.ReapplySecretariatAsync(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<ChatHub>>().Groups);
+{
+    var hub = app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<ChatHub>>();
+    _ = ChatHub.ReapplySecretariatAsync(hub.Groups);
+    _ = ChatHub.PushPoliciesAsync(hub.Clients);
+};
 
 app.Run();
 

@@ -13,6 +13,8 @@ public static class SecretariatPostes
 {
     private static readonly object Gate = new();
     private static HashSet<string> _postes = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Mode du post-it du jour choisi pour chaque poste (seulement ceux qui ne sont pas « réglé sur le poste »).</summary>
+    private static Dictionary<string, string> _postIt = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Prévenu quand la liste change (le hub met à jour les postes connectés).</summary>
     public static event Action? Changed;
@@ -28,10 +30,23 @@ public static class SecretariatPostes
                 || (!string.IsNullOrWhiteSpace(machineName) && _postes.Contains(machineName.Trim()));
     }
 
-    /// <summary>Relit les postes cochés dans le JSON de la configuration complète.</summary>
+    /// <summary>Réglages du poste décidés par le serveur (nom de configuration d'abord, puis nom Windows).</summary>
+    public static EyeChat.SmsMail.WorkstationPolicy PolicyFor(string? workstationName, string? machineName)
+    {
+        lock (Gate)
+        {
+            var mode = !string.IsNullOrWhiteSpace(workstationName) && _postIt.TryGetValue(workstationName.Trim(), out var byName) ? byName
+                : !string.IsNullOrWhiteSpace(machineName) && _postIt.TryGetValue(machineName.Trim(), out var byMachine) ? byMachine
+                : EyeChat.SmsMail.DayPostItMode.Local;
+            return new EyeChat.SmsMail.WorkstationPolicy { DayPostIt = mode };
+        }
+    }
+
+    /// <summary>Relit les postes cochés et les modes de post-it dans le JSON de la configuration complète.</summary>
     public static void Load(string? deploymentJson)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var postIt = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         try
         {
             if (!string.IsNullOrWhiteSpace(deploymentJson) && JsonNode.Parse(deploymentJson) is JsonObject root
@@ -41,14 +56,18 @@ public static class SecretariatPostes
                     string Text(string n) => poste.FirstOrDefault(p => string.Equals(p.Key, n, StringComparison.OrdinalIgnoreCase)).Value is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
                     var flag = poste.FirstOrDefault(p => string.Equals(p.Key, "Secretariat", StringComparison.OrdinalIgnoreCase)).Value;
                     if (flag is JsonValue f && f.TryGetValue<bool>(out var on) && on && Text("Name").Trim().Length > 0) names.Add(Text("Name").Trim());
+                    var mode = EyeChat.SmsMail.DayPostItMode.Normalize(Text("DayPostIt"));
+                    if (mode != EyeChat.SmsMail.DayPostItMode.Local && Text("Name").Trim().Length > 0) postIt[Text("Name").Trim()] = mode;
                 }
         }
         catch (JsonException) { }
         bool changed;
         lock (Gate)
         {
-            changed = !names.SetEquals(_postes);
+            changed = !names.SetEquals(_postes) || postIt.Count != _postIt.Count
+                || postIt.Any(p => !_postIt.TryGetValue(p.Key, out var old) || old != p.Value);
             _postes = names;
+            _postIt = postIt;
         }
         if (changed) Changed?.Invoke();
     }

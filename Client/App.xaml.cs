@@ -122,6 +122,7 @@ namespace Client
                 // failure must not prevent EyeChat from opening on a newly configured computer.
                 m_window.Activate();
                 _ = RegisterForceCloseJumpListItemAsync();
+                ChatService.WorkstationPolicyReceived += ApplyWorkstationPolicy;
                 StartStudioPostIt();
 
                 try
@@ -267,6 +268,15 @@ namespace Client
         /// Désactivable (réglage « DayPostItEnabled » = false) ; chemin du fichier : réglage « StudioIniPath ».
         /// </summary>
         private bool _dayPostItSubscribed;
+
+        /// <summary>Le serveur décide du post-it de ce poste (Configuration → Postes) : mémorisé et appliqué aussitôt.</summary>
+        private void ApplyWorkstationPolicy(EyeChat.SmsMail.WorkstationPolicy policy)
+        {
+            var mode = EyeChat.SmsMail.DayPostItMode.Normalize(policy.DayPostIt);
+            if (mode == DayPostItWindow.ServerMode) return;
+            AppSettings.Set(DayPostItWindow.ServerModeKey, mode);
+            DayPostItSettingsChanged();
+        }
 
         /// <summary>Réglages du post-it changés dans Paramètres → Système : appliqués sans redémarrer.</summary>
         public static void DayPostItSettingsChanged()
