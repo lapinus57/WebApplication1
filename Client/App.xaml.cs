@@ -266,11 +266,28 @@ namespace Client
         /// Post-it de famille du jour : à chaque dossier ouvert dans StudioV (STUDIOV.INI), la fenêtre post-it s'ouvre au-dessus.
         /// Désactivable (réglage « DayPostItEnabled » = false) ; chemin du fichier : réglage « StudioIniPath ».
         /// </summary>
+        private bool _dayPostItSubscribed;
+
+        /// <summary>Réglages du post-it changés dans Paramètres → Système : appliqués sans redémarrer.</summary>
+        public static void DayPostItSettingsChanged()
+        {
+            if (Current is not App app) return;
+            if (!DayPostItWindow.Enabled)
+            {
+                app._studioWatcher?.Dispose();
+                app._studioWatcher = null;
+                if (app._dayPostIt != null) _ = app._dayPostIt.HideForClosedDossierAsync();
+                return;
+            }
+            if (app._studioWatcher == null) app.StartStudioPostIt();
+            app._dayPostIt?.ApplyMode();
+        }
+
         private void StartStudioPostIt()
         {
             try
             {
-                if (!string.Equals(AppSettings.Get("DayPostItEnabled", "true"), "true", StringComparison.OrdinalIgnoreCase)) return;
+                if (!DayPostItWindow.Enabled) return;
                 var path = AppSettings.Get("StudioIniPath", Client.SmsMail.Services.StudioIni.DefaultPath);
                 _studioWatcher = new Services.StudioWatcher(path);
                 // Nouvelle consultation (numéro plus grand que tous ceux vus sur ce poste) : la fenêtre s'ouvre pour saisir.
@@ -296,9 +313,14 @@ namespace Client
                     }
                     var consultationToday = ficheDate.HasValue ? ficheDate.Value.Date == DateTime.Today : isNew;
                     _dayPostIt ??= new DayPostItWindow();
-                    await _dayPostIt.ShowForAsync(patient, onlyIfExists: !consultationToday);
+                    // Poste en lecture seule (encaissement) : seulement un post-it déjà saisi.
+                    await _dayPostIt.ShowForAsync(patient, onlyIfExists: !consultationToday || !DayPostItWindow.LineEditing);
                 });
-                ChatService.DayPostItChanged += ids => { if (_dayPostIt != null) _ = _dayPostIt.RefreshIfShownAsync(ids); };
+                if (!_dayPostItSubscribed)
+                {
+                    _dayPostItSubscribed = true;
+                    ChatService.DayPostItChanged += ids => { if (_dayPostIt != null) _ = _dayPostIt.RefreshIfShownAsync(ids); };
+                }
                 _studioWatcher.DossierClosed += () => m_window?.DispatcherQueue.TryEnqueue(async () =>
                 {
                     if (_dayPostIt != null) await _dayPostIt.HideForClosedDossierAsync();

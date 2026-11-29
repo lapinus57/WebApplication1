@@ -41,6 +41,7 @@ namespace Client.Pages
         {
 
             this.InitializeComponent();
+            LoadDayPostItSettings();
             _config = MachineConfig.Load();
             ShowTimeModification = _config.ShowTimeModification;
             ShowReminderPage = _config.ShowReminderPage;
@@ -129,6 +130,26 @@ namespace Client.Pages
             };
 
             await dialog.ShowAsync();
+        }
+
+        private bool _dayPostItLoaded;
+
+        /// <summary>Réglages du post-it du jour, propres à ce poste (encaissement : lecture seule).</summary>
+        private void LoadDayPostItSettings()
+        {
+            DayPostItSwitch.IsOn = DayPostItWindow.Enabled;
+            DayPostItLineSwitch.IsOn = DayPostItWindow.LineEditing;
+            DayPostItLineSwitch.IsEnabled = DayPostItSwitch.IsOn;
+            _dayPostItLoaded = true;
+        }
+
+        private void DayPostIt_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_dayPostItLoaded) return;
+            AppSettings.Set("DayPostItEnabled", DayPostItSwitch.IsOn ? "true" : "false");
+            AppSettings.Set(DayPostItWindow.LineEditingKey, DayPostItLineSwitch.IsOn ? "true" : "false");
+            DayPostItLineSwitch.IsEnabled = DayPostItSwitch.IsOn;
+            App.DayPostItSettingsChanged();
         }
 
         private async void TimeModSwitch_Toggled(object sender, RoutedEventArgs e)

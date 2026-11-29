@@ -50,6 +50,7 @@ namespace EyeChat.SmsMail
         public DateTime? UpdatedAt { get; set; }
 
         /// <summary>Raccourcis proposés ; le délai et l'ordonnance restent en saisie libre.</summary>
+        public static readonly string[] CommonCotations = { "CS", "OR", "CV", "V3F" };
         public static readonly string[] CommonDelays = { "1", "1,5", "2", "6-1", "4-8-12" };
         public static readonly string[] Ordonnances = { "LUN", "LEN", "GOU" };
 

@@ -22,7 +22,7 @@
         </StackPanel>
 
         <!-- Champ 1 : la ligne du patient ouvert. -->
-        <Border Grid.Row="1" Background="#FFFDE0" BorderBrush="#E3D37A" BorderThickness="1" CornerRadius="4" Padding="8,6,8,6">
+        <Border x:Name="LinePanel" Grid.Row="1" Background="#FFFDE0" BorderBrush="#E3D37A" BorderThickness="1" CornerRadius="4" Padding="8,6,8,6">
             <StackPanel Spacing="4">
                 <TextBlock x:Name="PatientName" FontSize="15" FontWeight="Bold" Foreground="Black" />
                 <Grid ColumnSpacing="6">
@@ -38,6 +38,7 @@
                               ToolTipService.ToolTip="RDV fixé (impossible avec « 2 » : ce RDV-là n'est pas fixé)" Checked="Line_Toggled" Unchecked="Line_Toggled" />
                     <TextBox x:Name="OrdoBox" Grid.Column="3" Header="Ordonnance" PlaceholderText="LUN, LEN, GOU…" TextChanged="Line_TextChanged" />
                 </Grid>
+                <StackPanel x:Name="CotationShortcuts" Orientation="Horizontal" Spacing="3" />
                 <StackPanel Orientation="Horizontal" Spacing="4">
                     <StackPanel x:Name="DelayShortcuts" Orientation="Horizontal" Spacing="3" />
                     <Border Width="10" />

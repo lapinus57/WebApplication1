@@ -86,7 +86,8 @@ et le fusionne ligne par ligne (ses lignes, puis les nouvelles lignes de l'autre
 
 Chaque patient a sa ligne dans le post-it de la famille (« sous post-it ») :
 
-- **champ 1, le patient ouvert** : nom et prénom préremplis, **cotation** (libre), **prochain RDV** (libre ; raccourcis
+- **champ 1, le patient ouvert** : nom et prénom préremplis, **cotation** (libre ; raccourcis CS, OR, CV, V3F : un clic
+  ajoute, un second retire), **prochain RDV** (libre ; raccourcis
   1, 1,5, 2, 6-1, 4-8-12), case **ok** (RDV fixé), **ordonnance** (libre ; raccourcis LUN, LEN, GOU). « 2 » n'est jamais
   suivi de « ok » : ce rendez-vous-là n'est pas fixé. Enregistré pendant la saisie ; deux postes sur deux membres ne se
   gênent pas (chacun n'écrit que sa ligne) ;
@@ -96,6 +97,10 @@ Chaque patient a sa ligne dans le post-it de la famille (« sous post-it ») :
 **RDV fixés ?** : le serveur lit une fois l'agenda à venir pour toute la famille et met « ok » sur chaque ligne dont le
 patient a un rendez-vous pris (sauf délai « 2 ») ; il n'y a aucune vérification automatique, pour ne pas charger
 Access. **Fiche RDV** ouvre ensuite la fiche des rendez-vous de la famille (imprimer ou envoyer par mail).
+
+**Postes d'encaissement** : Paramètres → Système → « Post-it : saisie de la ligne du patient » sur *Lecture seule*. Le
+champ 1 disparaît ; le champ 2 montre toutes les lignes (celle du dossier ouvert en premier), et la fenêtre ne s'ouvre que
+si la famille a déjà un post-it aujourd'hui. Le même écran active ou désactive le post-it du jour sur le poste.
 
 **+ personne** : ajoute au post-it un patient du jour qui n'a pas encore de post-it, sans lien de famille (résidents d'un
 IME ou d'une maison de retraite venus ensemble, consultation ouverte sans règlement…). Il n'est pas ajouté à la famille.

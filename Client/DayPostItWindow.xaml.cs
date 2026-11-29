@@ -51,15 +51,13 @@ namespace Client
             var area = DisplayArea.GetFromWindowId(id, DisplayAreaFallback.Primary).WorkArea;
             _appWindow.Move(new Windows.Graphics.PointInt32(area.X + area.Width - 490, area.Y + 20));
             // Raccourcis : ils remplissent les champs, qui restent en saisie libre.
+            foreach (var cotation in DayPostItLine.CommonCotations)
+                CotationShortcuts.Children.Add(Shortcut(cotation, () => CotationBox.Text = Toggle(CotationBox.Text, cotation)));
             foreach (var delay in DayPostItLine.CommonDelays)
                 DelayShortcuts.Children.Add(Shortcut(delay, () => { DelayBox.Text = delay; }));
             foreach (var ordo in DayPostItLine.Ordonnances)
-                OrdoShortcuts.Children.Add(Shortcut(ordo, () =>
-                {
-                    var parts = OrdoBox.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
-                    if (parts.Remove(ordo)) { } else parts.Add(ordo);
-                    OrdoBox.Text = string.Join(" ", parts);
-                }));
+                OrdoShortcuts.Children.Add(Shortcut(ordo, () => OrdoBox.Text = Toggle(OrdoBox.Text, ordo)));
+            ApplyMode();
             // Fermer cache seulement la fenêtre : elle se rouvrira au prochain dossier.
             _appWindow.Closing += async (_, args) => { args.Cancel = true; await SaveAllAsync(); _appWindow.Hide(); };
             // Relecture de sécurité (avis perdu pendant une coupure réseau…) : seulement la base des post-it, pas Access.
@@ -67,6 +65,14 @@ namespace Client
             _refreshTimer.Interval = TimeSpan.FromSeconds(15);
             _refreshTimer.Tick += async (_, _) => { if (_note != null && _appWindow.IsVisible) await RefreshAsync(); };
             _refreshTimer.Start();
+        }
+
+        /// <summary>Raccourci : ajoute le code au champ, ou le retire s'il y est déjà (« CS V3F »).</summary>
+        private static string Toggle(string text, string code)
+        {
+            var parts = (text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+            if (parts.RemoveAll(p => string.Equals(p, code, StringComparison.OrdinalIgnoreCase)) == 0) parts.Add(code);
+            return string.Join(" ", parts);
         }
 
         private static Button Shortcut(string text, Action click)
@@ -83,6 +89,18 @@ namespace Client
         }
 
         public int? PatientId => _note?.PatientId;
+
+        public const string LineEditingKey = "DayPostItLineEditing";
+        public static bool Enabled => !string.Equals(Client.Helpers.AppSettings.Get("DayPostItEnabled", "true"), "false", StringComparison.OrdinalIgnoreCase);
+        /// <summary>Saisie de la ligne du patient sur ce poste ; désactivée (encaissement) : seulement le post-it de la famille.</summary>
+        public static bool LineEditing => !string.Equals(Client.Helpers.AppSettings.Get(LineEditingKey, "true"), "false", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Applique le réglage du poste : champ 1 visible ou non (le champ 2 montre alors toutes les lignes).</summary>
+        public void ApplyMode()
+        {
+            LinePanel.Visibility = LineEditing ? Visibility.Visible : Visibility.Collapsed;
+            ShowFamilyLines();
+        }
 
         private static HubConnection Server() => App.ChatService.GetSmsMailHistoryConnection();
 
@@ -191,9 +209,12 @@ namespace Client
         private void ShowFamilyLines()
         {
             if (_note == null) return;
-            var others = _note.Lines.Where(l => l.PatientId != _note.PatientId).ToList();
+            // Poste en lecture seule : le champ 1 est caché, toutes les lignes sont dans le champ 2.
+            var editing = LineEditing;
+            var others = _note.Lines.Where(l => !editing || l.PatientId != _note.PatientId)
+                .OrderBy(l => l.PatientId == _note.PatientId ? 0 : 1).ToList();
             var text = DayPostItLine.FamilyText(others);
-            var waiting = _note.Members.Where(m => m.PatientId != _note.PatientId && m.AppointmentTime.HasValue && others.All(l => l.PatientId != m.PatientId))
+            var waiting = _note.Members.Where(m => (!editing || m.PatientId != _note.PatientId) && m.AppointmentTime.HasValue && others.All(l => l.PatientId != m.PatientId))
                 .Select(m => m.Name).ToList();
             if (waiting.Count > 0) text += (text.Length > 0 ? "\n" : "") + "À saisir : " + string.Join(", ", waiting);
             FamilyLines.Text = text;
