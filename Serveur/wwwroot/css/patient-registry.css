@@ -67,3 +67,4 @@
 .sticky-save { position: sticky; bottom: 12px; display: flex; justify-content: flex-end; margin: 8px 0 24px; }
 .sticky-save button { box-shadow: 0 8px 22px rgba(37, 95, 157, .3); padding: 13px 22px; }
 @media (max-width: 760px) { .template-columns { grid-template-columns: 1fr; } }
+.registry a.registry-action{display:inline-block;padding:9px 12px;margin-right:6px;border-radius:7px;background:#edf3fa;color:#255f9d;font-weight:650;text-decoration:none}.registry-list td input{min-width:110px;width:100%;padding:7px 9px}.registry h3{font-size:1.05rem;margin:22px 0 4px}

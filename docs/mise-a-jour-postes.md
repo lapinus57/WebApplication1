@@ -28,3 +28,14 @@ d'examens, examens, salles). Le fichier remplace la configuration du serveur ; l
 serveur aussitôt, et les nouveaux postes récupèrent la configuration à l'installation. La page résume ce que le serveur
 garde (postes et raccourcis, utilisateurs, examens, salles) et permet de l'exporter en `.eyechatsetup` (sauvegarde, avec les
 examens et salles actuels). Un fichier invalide ou sans utilisateur ni poste est refusé et la configuration reste inchangée.
+
+**Modifier sur le serveur** (même page, comme le générateur du poste) :
+
+- **Utilisateurs** : ajouter, modifier (renommer compris) ou supprimer ; initiales, groupe Secrétariat, raccourcis d'en-tête
+  F5 à F8 pour Réfraction, Lentilles, Pathologies et Orthoptie ;
+- **Postes** : ajouter, modifier ou supprimer ; examen de chaque raccourci Maj/Ctrl + F9 à F12, choisi dans la liste des
+  examens du serveur (un raccourci vers un examen supprimé est signalé) ;
+- **Examens et salles** : page Accueil du serveur ; la configuration reprend toujours ceux du serveur.
+
+Les réglages du fichier que la page ne montre pas (thème, avatar… d'un utilisateur) sont gardés. Tant qu'il manque un
+utilisateur ou un poste, la configuration n'est pas proposée aux nouveaux postes.

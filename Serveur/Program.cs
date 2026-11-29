@@ -143,6 +143,7 @@ builder.Services.AddSingleton<ChatServeur.SmsMail.SmsMailDelivery>();
 builder.Services.AddScoped<ChatServeur.SmsMail.ISmsMailAgenda, ChatServeur.SmsMail.SmsMailAccessAgenda>();
 builder.Services.AddScoped<ChatServeur.SmsMail.FamilyCardService>();
 builder.Services.AddScoped<ChatServeur.Deployment.DeploymentConfigurationStore>();
+builder.Services.AddScoped<ChatServeur.Deployment.DeploymentEditor>();
 // Post-it de famille du jour (data\day-postits.db) : affiché sur les postes à l'ouverture d'un dossier StudioV.
 builder.Services.AddSingleton(new ChatServeur.Families.DayPostItStore(Path.Combine(dbFolder, "day-postits.db")));
 builder.Services.AddScoped<ChatServeur.SmsMail.DayPostItService>();
@@ -538,6 +539,9 @@ app.MapGet("/api/configuration", async (ChatDbContext db) =>
     var config = await db.ServerConfigs.AsNoTracking().SingleOrDefaultAsync();
     if (string.IsNullOrWhiteSpace(config?.DeploymentConfigurationJson))
         return Results.NoContent();
+    // Configuration en cours de préparation dans l'administration (sans utilisateur ou sans poste) : pas encore proposée.
+    try { ChatServeur.Deployment.DeploymentConfigurationStore.Parse(config.DeploymentConfigurationJson); }
+    catch (InvalidDataException) { return Results.NoContent(); }
 
     return Results.Content(config.DeploymentConfigurationJson, "application/json");
 });

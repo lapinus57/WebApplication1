@@ -41,6 +41,34 @@ public sealed class DeploymentConfigurationStore(ChatDbContext db)
         return deployment;
     }
 
+    /// <summary>Examens du serveur (page Accueil), pour les raccourcis des postes.</summary>
+    public async Task<List<ExamOption>> ExamsAsync()
+    {
+        var config = await db.ServerConfigs.AsNoTracking().SingleOrDefaultAsync();
+        try { return string.IsNullOrWhiteSpace(config?.ExamOptionsJson) ? new() : JsonSerializer.Deserialize<List<ExamOption>>(config.ExamOptionsJson, Read) ?? new(); }
+        catch (JsonException) { return new(); }
+    }
+
+    /// <summary>
+    /// Fichier .eyechatsetup de sauvegarde : la configuration telle qu'importée ou modifiée (rien n'est perdu de ce que le
+    /// poste y a mis), avec les examens et salles actuels du serveur. Null s'il n'y en a pas.
+    /// </summary>
+    public async Task<string?> ExportJsonAsync()
+    {
+        var config = await db.ServerConfigs.AsNoTracking().SingleOrDefaultAsync();
+        if (string.IsNullOrWhiteSpace(config?.DeploymentConfigurationJson)) return null;
+        if (System.Text.Json.Nodes.JsonNode.Parse(config.DeploymentConfigurationJson) is not System.Text.Json.Nodes.JsonObject root) return null;
+        void Put(string name, string json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return;
+            var key = root.FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Key ?? name;
+            root[key] = System.Text.Json.Nodes.JsonNode.Parse(json);
+        }
+        Put("Exams", config.ExamOptionsJson);
+        Put("Rooms", config.RoomsJson);
+        return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+    }
+
     /// <summary>
     /// La configuration du serveur, avec ses examens et ses salles actuels (modifiables ensuite depuis l'accueil ou un poste),
     /// ou null s'il n'en a pas.

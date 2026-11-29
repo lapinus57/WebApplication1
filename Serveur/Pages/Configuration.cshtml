@@ -1,31 +1,97 @@
 @page
 @model Serveur.Pages.ConfigurationModel
+@using ChatServeur.Deployment
 @{
     ViewData["Title"] = "Configuration";
     var c = Model.Current;
+    var editingUser = !string.IsNullOrWhiteSpace(Model.UserOriginal);
+    var editingPoste = !string.IsNullOrWhiteSpace(Model.PosteOriginal);
 }
 <link rel="stylesheet" href="~/css/patient-registry.css" asp-append-version="true" />
 <section class="registry">
     <header class="registry-heading">
         <div><p class="registry-eyebrow">INSTALLATION DES POSTES</p><h1>Configuration complète</h1>
-            <p>Utilisateurs, postes et leurs raccourcis d'examens, examens et salles : le fichier <code>.eyechatsetup</code> du
-               « Générateur de fichiers de configuration » d'un poste. Gardé ici, il est proposé aux nouveaux postes à l'installation.</p></div>
+            <p>Utilisateurs et leurs raccourcis d'en-tête, postes et leurs raccourcis d'examens : ce que règle le « Générateur de
+               fichiers de configuration » d'un poste, modifiable ici. Les nouveaux postes récupèrent cette configuration à
+               l'installation. Examens et salles se règlent sur la page <a asp-page="/Index">Accueil</a>.</p></div>
     </header>
     @if (Model.Error.Length > 0) { <div class="registry-error" role="alert">@Model.Error</div> }
     @if (Model.Notice.Length > 0) { <div class="registry-notice" role="status">@Model.Notice</div> }
 
     <section class="registry-card">
-        <h2>Configuration du serveur</h2>
+        <h2>Résumé</h2>
         @if (c == null)
         {
-            <p>Aucune configuration complète pour l'instant : importez le fichier exporté depuis un poste.</p>
+            <p>Aucune configuration complète pour l'instant : importez le fichier d'un poste (en bas de page) ou ajoutez utilisateurs et postes ci-dessous.</p>
         }
         else
         {
-            <p><strong>@Serveur.Pages.ConfigurationModel.Describe(c)</strong></p>
+            <p><strong>@Serveur.Pages.ConfigurationModel.Describe(c)</strong>
+                @if (c.Users.Count == 0 || c.Workstations.Count == 0) { <span> — incomplète : il faut au moins un utilisateur et un poste pour la proposer aux nouveaux postes.</span> }</p>
+            <p><strong>Examens :</strong> @string.Join(", ", Model.Exams.Select(e => e.Name))</p>
+            <p><strong>Salles :</strong> @string.Join(", ", c.Rooms)</p>
+        }
+    </section>
+
+    <section class="registry-card" id="utilisateurs">
+        <h2>Utilisateurs</h2>
+        @if (c?.Users.Count > 0)
+        {
             <div class="registry-table-wrap">
                 <table class="registry-list">
-                    <thead><tr><th>Poste</th><th>Maj+F9</th><th>Ctrl+F9</th><th>Maj+F10</th><th>Ctrl+F10</th><th>Maj+F11</th><th>Ctrl+F11</th><th>Maj+F12</th><th>Ctrl+F12</th></tr></thead>
+                    <thead><tr><th>Utilisateur</th><th>Secrétariat</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach (var u in c.Users)
+                    {
+                        <tr><td>@u.Username</td><td>@(u.IsSecretariat ? "oui" : "")</td>
+                            <td><a class="registry-action" href="?user=@Uri.EscapeDataString(u.Username)#utilisateurs">Modifier</a>
+                                <form method="post" asp-page-handler="DeleteUser" style="display:inline" onsubmit="return confirm('Supprimer cet utilisateur de la configuration ?')">
+                                    <input type="hidden" name="name" value="@u.Username" /><button class="secondary" type="submit">Supprimer</button></form></td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+        <h3>@(editingUser ? $"Modifier « {Model.UserOriginal} »" : "Ajouter un utilisateur")</h3>
+        <form method="post" asp-page-handler="SaveUser">
+            <input type="hidden" asp-for="UserOriginal" />
+            <div class="registry-filters">
+                <label>Nom de l'utilisateur<input asp-for="UserForm.Name" required maxlength="80" placeholder="Ex. Dr Dupont" /></label>
+                <label>Initiales<input asp-for="UserForm.Initials" maxlength="4" placeholder="DD" /></label>
+                <label class="registry-check"><input type="checkbox" name="UserForm.IsSecretariat" value="true" @(Model.UserForm.IsSecretariat ? "checked" : "") />Groupe Secrétariat</label>
+            </div>
+            <p class="registry-help">Raccourcis d'en-tête (texte inséré par F5 à F8, selon l'onglet).</p>
+            <div class="registry-table-wrap">
+                <table class="registry-list">
+                    <thead><tr><th></th>@foreach (var label in DeploymentUserEdit.CategoryLabels) { <th>@label</th> }</tr></thead>
+                    <tbody>
+                    @foreach (var key in DeploymentUserEdit.Keys)
+                    {
+                        <tr><td><strong>@key</strong></td>
+                        @foreach (var category in DeploymentUserEdit.Categories)
+                        {
+                            var k = DeploymentUserEdit.ShortcutKey(key, category);
+                            <td><input name="UserForm.Shortcuts[@k]" value="@(Model.UserForm.Shortcuts.TryGetValue(k, out var v) ? v : "")" maxlength="200" /></td>
+                        }
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            <div class="registry-filters">
+                <button type="submit">@(editingUser ? "Enregistrer les modifications" : "Ajouter cet utilisateur")</button>
+                @if (editingUser) { <a class="registry-action" asp-page="/Configuration">Annuler</a> }
+            </div>
+        </form>
+    </section>
+
+    <section class="registry-card" id="postes">
+        <h2>Postes</h2>
+        @if (c?.Workstations.Count > 0)
+        {
+            <div class="registry-table-wrap">
+                <table class="registry-list">
+                    <thead><tr><th>Poste</th>@foreach (var slot in DeploymentWorkstationEdit.Slots) { <th>@DeploymentWorkstationEdit.SlotLabel(slot)</th> }<th></th></tr></thead>
                     <tbody>
                     @foreach (var w in c.Workstations)
                     {
@@ -34,15 +100,46 @@
                         {
                             <td title="@id">@Model.ExamName(id)</td>
                         }
+                            <td><a class="registry-action" href="?poste=@Uri.EscapeDataString(w.Name)#postes">Modifier</a>
+                                <form method="post" asp-page-handler="DeletePoste" style="display:inline" onsubmit="return confirm('Supprimer ce poste de la configuration ?')">
+                                    <input type="hidden" name="name" value="@w.Name" /><button class="secondary" type="submit">Supprimer</button></form></td>
                         </tr>
                     }
                     </tbody>
                 </table>
             </div>
-            <p><strong>Utilisateurs :</strong> @string.Join(", ", c.Users.Select(u => string.IsNullOrWhiteSpace(u.DisplayName) ? u.Username : u.DisplayName))</p>
-            <p><strong>Examens :</strong> @string.Join(", ", c.Exams.OrderBy(e => e.Index).Select(e => e.Name))</p>
-            <p><strong>Salles :</strong> @string.Join(", ", c.Rooms)</p>
         }
+        <h3>@(editingPoste ? $"Modifier « {Model.PosteOriginal} »" : "Ajouter un poste")</h3>
+        <form method="post" asp-page-handler="SavePoste">
+            <input type="hidden" asp-for="PosteOriginal" />
+            <div class="registry-filters">
+                <label>Nom du poste<input asp-for="PosteForm.Name" required maxlength="80" placeholder="Ex. Ortho 1" /></label>
+            </div>
+            <p class="registry-help">Examen envoyé par chaque raccourci.</p>
+            <div class="registry-filters">
+            @foreach (var slot in DeploymentWorkstationEdit.Slots)
+            {
+                var current = Model.PosteForm.Exams.TryGetValue(slot, out var e) ? e : "";
+                <label>@DeploymentWorkstationEdit.SlotLabel(slot)
+                    <select name="PosteForm.Exams[@slot]">
+                        <option value="">—</option>
+                        @foreach (var exam in Model.Exams)
+                        {
+                            <option value="@exam.Id" selected="@(string.Equals(exam.Id, current, StringComparison.OrdinalIgnoreCase))">@exam.Name@(string.IsNullOrWhiteSpace(exam.Description) ? "" : " — " + exam.Description)</option>
+                        }
+                        @if (current.Length > 0 && Model.Exams.All(x => !string.Equals(x.Id, current, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            <option value="@current" selected>examen supprimé</option>
+                        }
+                    </select>
+                </label>
+            }
+            </div>
+            <div class="registry-filters">
+                <button type="submit">@(editingPoste ? "Enregistrer les modifications" : "Ajouter ce poste")</button>
+                @if (editingPoste) { <a class="registry-action" asp-page="/Configuration">Annuler</a> }
+            </div>
+        </form>
     </section>
 
     <section class="registry-card">

@@ -153,6 +153,7 @@ try
         sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(), Path.Combine(folder, "sms-mail-settings.dat")));
     builder.Services.AddDbContext<ChatServeur.ChatDbContext>(o => Microsoft.EntityFrameworkCore.SqliteDbContextOptionsBuilderExtensions.UseSqlite(o, $"Data Source={Path.Combine(folder, "chat.db")}"));
     builder.Services.AddScoped<ChatServeur.Deployment.DeploymentConfigurationStore>();
+    builder.Services.AddScoped<ChatServeur.Deployment.DeploymentEditor>();
     var app = builder.Build();
     using (var scope = app.Services.CreateScope())
         scope.ServiceProvider.GetRequiredService<ChatServeur.ChatDbContext>().Database.EnsureCreated();
@@ -166,7 +167,9 @@ try
     string Token0(string html) => System.Text.RegularExpressions.Regex.Match(html, "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value;
 
     // Configuration complète des postes (.eyechatsetup) importée depuis l'administration.
-    var configPage = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Configuration"));
+    var configResponse = await http.GetAsync("/Configuration");
+    var configPage = System.Net.WebUtility.HtmlDecode(await configResponse.Content.ReadAsStringAsync());
+    if (!configResponse.IsSuccessStatusCode) Console.WriteLine(configPage[..Math.Min(4000, configPage.Length)]);
     Check(configPage.Contains("Aucune configuration complète"), "Configuration : page affichée, rien sur le serveur");
     async Task<string> ImportSetup(string json)
     {
@@ -178,7 +181,7 @@ try
     // Même forme que l'export du poste (Newtonsoft, propriétés en PascalCase).
     var setup = """
         { "FormatVersion": 1, "Users": [ { "Username": "accueil", "DisplayName": "Accueil" }, { "Username": "docteur", "DisplayName": "Docteur" } ],
-          "UserSettings": { "accueil": "{}" },
+          "UserSettings": { "accueil": "{ \"Theme\": \"Dark\" }" },
           "Workstations": [ { "Name": "PC-ACCUEIL", "ShiftF9Exam": "0fd57f3d-3e0f-46cf-8800-ff5a5a969449", "CtrlF9Exam": "11111111-2222-3333-4444-555555555555" } ],
           "Exams": [ { "Id": "0fd57f3d-3e0f-46cf-8800-ff5a5a969449", "Index": 0, "Name": "OCT", "Color": "#FF0000" } ], "Rooms": [ "Salle 1", "Salle 2" ] }
         """;
@@ -193,11 +196,41 @@ try
         var savedSetup = await scope.ServiceProvider.GetRequiredService<ChatServeur.Deployment.DeploymentConfigurationStore>().LoadAsync();
         Check(savedSetup?.Workstations.Single().ShiftF9Exam == "0fd57f3d-3e0f-46cf-8800-ff5a5a969449" && savedSetup.Rooms.Count == 2, "Configuration du serveur : celle du dernier fichier valide");
     }
+    // Modifier sur le serveur comme dans le générateur du poste : utilisateurs (F5-F8), postes (F9-F12).
+    async Task<string> PostConfig(string handler, Dictionary<string, string> fields)
+    {
+        fields["__RequestVerificationToken"] = Token0(await http.GetStringAsync("/Configuration"));
+        return System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/Configuration?handler=" + handler, new FormUrlEncodedContent(fields))).Content.ReadAsStringAsync());
+    }
+    var addedUser = await PostConfig("SaveUser", new() { ["UserForm.Name"] = "Dr Martin", ["UserForm.Initials"] = "DM", ["UserForm.IsSecretariat"] = "true",
+        ["UserForm.Shortcuts[ShortcutF5Refraction]"] = "RAS" });
+    Check(addedUser.Contains("Utilisateur « Dr Martin » ajouté") && addedUser.Contains("3 utilisateur(s)"), "Utilisateur ajouté depuis le serveur");
+    var editUserPage = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Configuration?user=Dr%20Martin"));
+    Check(editUserPage.Contains("Modifier « Dr Martin »") && editUserPage.Contains("value=\"RAS\"") && editUserPage.Contains("value=\"DM\""), "Utilisateur rouvert pour modification");
+    await PostConfig("SaveUser", new() { ["UserOriginal"] = "accueil", ["UserForm.Name"] = "Accueil RDC", ["UserForm.Shortcuts[ShortcutF6Orthoptie]"] = "CV" });
+    Check((await PostConfig("SaveUser", new() { ["UserForm.Name"] = "Dr Martin" })).Contains("existe déjà"), "Doublon d'utilisateur refusé");
+    var postePage = await PostConfig("SavePoste", new() { ["PosteForm.Name"] = "Ortho 9", ["PosteForm.Exams[ShiftF9Exam]"] = "0fd57f3d-3e0f-46cf-8800-ff5a5a969449" });
+    Check(postePage.Contains("Poste « Ortho 9 » ajouté") && postePage.Contains("2 poste(s)"), "Poste ajouté avec son raccourci");
+    await PostConfig("SavePoste", new() { ["PosteOriginal"] = "PC-ACCUEIL", ["PosteForm.Name"] = "PC-ACCUEIL", ["PosteForm.Exams[CtrlF12Exam]"] = "0fd57f3d-3e0f-46cf-8800-ff5a5a969449" });
+    await PostConfig("DeleteUser", new() { ["name"] = "docteur" });
+    var afterDelete = await PostConfig("DeletePoste", new() { ["name"] = "Ortho 9" });
+    Check(afterDelete.Contains("2 utilisateur(s), 1 poste(s)"), "Suppression d'un utilisateur et d'un poste");
+    using (var scope = app.Services.CreateScope())
+    {
+        var edited = await scope.ServiceProvider.GetRequiredService<ChatServeur.Deployment.DeploymentConfigurationStore>().LoadAsync();
+        var renamed = edited!.UserSettings["Accueil RDC"];
+        Check(edited.Users.Any(u => u.Username == "Accueil RDC") && !edited.UserSettings.ContainsKey("accueil") && renamed.Contains("\"ShortcutF6Orthoptie\": \"CV\"")
+            && renamed.Contains("\"Theme\": \"Dark\"") && renamed.Contains("\"SelectedUser\": \"Accueil RDC\""),
+            "Renommage : réglages suivis, réglages inconnus de la page gardés");
+        var pc = edited.Workstations.Single();
+        Check(pc.Name == "PC-ACCUEIL" && pc.CtrlF12Exam == "0fd57f3d-3e0f-46cf-8800-ff5a5a969449" && pc.ShiftF9Exam == "", "Raccourcis du poste modifiés");
+        Check(edited.Users.Single(u => u.Username == "Dr Martin").IsSecretariat, "Secrétariat enregistré");
+    }
     var setupExportForm = new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = Token0(await http.GetStringAsync("/Configuration")) });
     var exportedSetup = await http.PostAsync("/Configuration?handler=Export", setupExportForm);
     var exportedJson = await exportedSetup.Content.ReadAsStringAsync();
     Check(exportedSetup.Content.Headers.ContentDisposition?.FileName?.Contains(".eyechatsetup") == true
-        && ChatServeur.Deployment.DeploymentConfigurationStore.Parse(exportedJson).Users.Count == 2, "Export : fichier .eyechatsetup réimportable");
+        && ChatServeur.Deployment.DeploymentConfigurationStore.Parse(exportedJson).Users.Count == 2 && exportedJson.Contains("\"Salle 2\""), "Export : fichier .eyechatsetup réimportable");
 
     Check(page.Contains("Familles reconstituées") && page.Contains("0 famille(s)"), "Page affichée (base vide)");
     string Token(string html) => System.Text.RegularExpressions.Regex.Match(html, "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value;
