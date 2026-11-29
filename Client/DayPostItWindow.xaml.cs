@@ -29,6 +29,11 @@ namespace Client
         /// <summary>Membres retirés avant la première saisie (le post-it n'existe pas encore sur le serveur).</summary>
         private readonly HashSet<int> _excluded = new();
         private bool _lineDirty;
+        /// <summary>Un autre poste a modifié le post-it pendant la saisie : relire dès que la saisie est enregistrée.</summary>
+        private bool _refreshPending;
+        private int _saving; // enregistrements en cours : une relecture pourrait renvoyer l'ancienne valeur
+        private bool Busy => _dirty || _lineDirty || _saving > 0;
+        private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _refreshTimer;
         private CancellationTokenSource? _linePause;
 
         public DayPostItWindow()
@@ -57,6 +62,11 @@ namespace Client
                 }));
             // Fermer cache seulement la fenêtre : elle se rouvrira au prochain dossier.
             _appWindow.Closing += async (_, args) => { args.Cancel = true; await SaveAllAsync(); _appWindow.Hide(); };
+            // Relecture de sécurité (avis perdu pendant une coupure réseau…) : seulement la base des post-it, pas Access.
+            _refreshTimer = DispatcherQueue.CreateTimer();
+            _refreshTimer.Interval = TimeSpan.FromSeconds(15);
+            _refreshTimer.Tick += async (_, _) => { if (_note != null && _appWindow.IsVisible) await RefreshAsync(); };
+            _refreshTimer.Start();
         }
 
         private static Button Shortcut(string text, Action click)
@@ -112,24 +122,54 @@ namespace Client
         /// <summary>Un autre poste a modifié un post-it : relecture si c'est celui affiché et qu'il n'est pas en cours de saisie.</summary>
         public async Task RefreshIfShownAsync(IReadOnlyCollection<int> patients)
         {
-            if (_note == null || _dirty || _lineDirty || !patients.Contains(_note.PatientId) || !_appWindow.IsVisible) return;
-            try { Show(await Server().InvokeAsync<DayPostIt>("DayPostItGet", _note.PatientId)); }
+            if (_note == null || !patients.Contains(_note.PatientId) || !_appWindow.IsVisible) return;
+            await RefreshAsync();
+        }
+
+        /// <summary>Relit le post-it affiché ; pendant une saisie, la relecture attend que la saisie soit enregistrée.</summary>
+        private async Task RefreshAsync()
+        {
+            var note = _note;
+            if (note == null) return;
+            if (Busy) { _refreshPending = true; return; }
+            _refreshPending = false;
+            try
+            {
+                var fresh = await Server().InvokeAsync<DayPostIt>("DayPostItGet", note.PatientId);
+                // Entre-temps : autre dossier ouvert, ou saisie commencée → on ne l'écrase pas.
+                if (!ReferenceEquals(_note, note) || Busy) { _refreshPending = ReferenceEquals(_note, note); return; }
+                if (Same(note, fresh)) return; // rien de changé : on ne touche pas aux champs (curseur, sélection)
+                Show(fresh);
+            }
             catch (Exception) { }
+        }
+
+        /// <summary>Ne réécrit le champ que s'il change : le curseur reste en place lors d'une relecture.</summary>
+        private static void Set(TextBox box, string text)
+        {
+            if (box.Text != text) box.Text = text;
+        }
+
+        private static bool Same(DayPostIt a, DayPostIt b)
+        {
+            static string Key(DayPostIt n) => n.Text + "|" + n.Revision + "|" + string.Join(";", n.Members.Select(m => $"{m.PatientId}:{m.AppointmentTime:HHmm}"))
+                + "|" + string.Join(";", n.Lines.OrderBy(l => l.PatientId).Select(l => $"{l.PatientId}:{l.Display()}:{l.UpdatedAt:O}"));
+            return Key(a) == Key(b);
         }
 
         private void Show(DayPostIt note)
         {
             _loading = true;
             _note = note;
-            NoteText.Text = note.Text;
+            Set(NoteText, note.Text);
             _dirty = false;
             var mine = note.Lines.FirstOrDefault(l => l.PatientId == note.PatientId);
             var me = note.Members.FirstOrDefault(m => m.PatientId == note.PatientId);
             PatientName.Text = mine?.Name ?? me?.Name ?? "";
-            CotationBox.Text = mine?.Cotation ?? "";
-            DelayBox.Text = mine?.Delay ?? "";
-            OrdoBox.Text = mine?.Ordo ?? "";
-            FixedBox.IsChecked = mine?.Fixed == true;
+            Set(CotationBox, mine?.Cotation ?? "");
+            Set(DelayBox, mine?.Delay ?? "");
+            Set(OrdoBox, mine?.Ordo ?? "");
+            if (FixedBox.IsChecked != (mine?.Fixed == true)) FixedBox.IsChecked = mine?.Fixed == true;
             FixedBox.IsEnabled = DayPostItLine.CanBeFixed(DelayBox.Text);
             _lineDirty = false;
             _loading = false;
@@ -195,11 +235,14 @@ namespace Client
             var note = _note;
             var line = CurrentLine();
             _lineDirty = false;
+            _saving++;
             try
             {
-                await Server().InvokeAsync("DayPostItSaveLine", line, _excluded.ToList());
+                try { await Server().InvokeAsync("DayPostItSaveLine", line, _excluded.ToList()); }
+                finally { _saving--; }
                 if (!ReferenceEquals(_note, note)) return;
                 StatusText.Text = line.IsEmpty ? "Ligne effacée." : $"Enregistré à {DateTime.Now:HH:mm} : {line.Display().Trim()}";
+                if (_refreshPending && !Busy) { await RefreshAsync(); return; }
                 if (!note.UpdatedAt.HasValue && !line.IsEmpty)
                 {
                     // Première saisie : le post-it de la famille existe maintenant sur le serveur.
@@ -347,7 +390,10 @@ namespace Client
                 var otherAuthor = "";
                 for (int attempt = 0; attempt < 3; attempt++)
                 {
-                    var result = await Server().InvokeAsync<DayPostItSaveResult>("DayPostItSave", note.PatientId, text, note.Color, _excluded.ToList(), note.Revision);
+                    DayPostItSaveResult result;
+                    _saving++;
+                    try { result = await Server().InvokeAsync<DayPostItSaveResult>("DayPostItSave", note.PatientId, text, note.Color, _excluded.ToList(), note.Revision); }
+                    finally { _saving--; }
                     note.Revision = result.Revision;
                     if (result.Saved) break;
                     // Un autre poste a enregistré pendant la saisie : on garde ce texte et on ajoute ses nouvelles lignes.
@@ -369,6 +415,7 @@ namespace Client
                     }
                 }
                 _dirty = typedMeanwhile;
+                if (_refreshPending && !Busy && ReferenceEquals(_note, note)) _ = RefreshAsync();
                 StatusText.Text = merged ? $"Fusionné avec la saisie de {otherAuthor} (ajoutée à la fin) et enregistré à {DateTime.Now:HH:mm}."
                     : string.IsNullOrWhiteSpace(text) ? "Post-it effacé." : $"Enregistré à {DateTime.Now:HH:mm}, visible pour toute la famille sur tous les postes.";
                 if (!note.UpdatedAt.HasValue && !string.IsNullOrWhiteSpace(text))
