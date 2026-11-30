@@ -441,6 +441,7 @@ try
     Check(Client.SmsMail.Services.FamilyCardDocument.JoinNames(new[] { "Jacques", "Lucie", "Jeanne" }) == "Jacques, Lucie et Jeanne"
         && Client.SmsMail.Services.FamilyCardDocument.JoinNames(new[] { "Jacques" }) == "Jacques" && html.Contains("Pour Ana") && html.Contains("Pour Eli"),
         "Fiche : « Pour Jacques, Lucie et Jeanne » sous chaque rendez-vous");
+    Check(card.Appointments.All(a => a.Start.Date > DateTime.Today), "Fiche : le rendez-vous du jour n'y figure pas");
     var alone = await secretariat.InvokeAsync<Client.SmsMail.Services.FamilyCard>("FamilyCardGet", 777);
     Check(alone.Members.Single().PatientId == 777 && Client.SmsMail.Services.FamilyCardDocument.Html(alone).Contains("Aucun rendez-vous à venir"), "Personne seule sans RDV");
     var mailed = await secretariat.InvokeAsync<string>("FamilyCardSendMail", 601, "ana@example.fr", new List<int> { 602 });
@@ -676,6 +677,8 @@ sealed class FakeAgenda : ChatServeur.SmsMail.ISmsMailAgenda
         new() { Id = 601, Nom = "BRUN", Prenom = "Ana", DateRDV = DateTime.Today.AddDays(3), HeureRDV = DateTime.Today.AddDays(3).AddHours(10), Email = "ana@example.fr", Remarque = "Remarque privée" },
         new() { Id = 601, Nom = "BRUN", Prenom = "Ana", DateRDV = DateTime.Today.AddDays(-5), HeureRDV = DateTime.Today.AddDays(-5).AddHours(10) },
         // Rendez-vous lointain (plus d'un an) : doit être vu par « RDV fixés ? » s'il est dans la période demandée.
+        // Rendez-vous d'aujourd'hui (plus tard dans la journée) : pas sur la fiche des prochains RDV.
+        new() { Id = 601, Nom = "BRUN", Prenom = "Ana", DateRDV = DateTime.Today, HeureRDV = DateTime.Today.AddHours(23).AddMinutes(30) },
         new() { Id = 888, Nom = "LOIN", Prenom = "Max", DateRDV = DateTime.Today.AddDays(700), HeureRDV = DateTime.Today.AddDays(700).AddHours(9) },
     };
     public Task<List<Client.SmsMail.Services.AgendaVisit>> HistoryAsync(DateTime today) => Task.FromResult(new List<Client.SmsMail.Services.AgendaVisit>

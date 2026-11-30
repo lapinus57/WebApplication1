@@ -79,7 +79,8 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
         var stored = membership != null ? families.Families(number: membership.FamilyNumber).FirstOrDefault() : null;
         var codes = ids.Select(i => i.ToString(CultureInfo.InvariantCulture)).ToList();
         var known = await patients.Patients.AsNoTracking().Where(p => codes.Contains(p.AccessPatientId)).ToListAsync();
-        var rdvs = (await FutureAgenda.RangeAsync(agenda, today)).Where(r => ids.Contains(r.Id) && r.HeureRDV >= DateTime.Now.AddMinutes(-30)).ToList();
+        var rdvs = (await FutureAgenda.RangeAsync(agenda, today)).Where(r => ids.Contains(r.Id) && r.HeureRDV.Date > today.Date).ToList();
+        // Rendez-vous du jour exclus : la fiche annonce les prochains (elle est remise après la consultation du jour).
 
         string NameOf(int id)
         {
