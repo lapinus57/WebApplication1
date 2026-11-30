@@ -67,8 +67,9 @@ Les familles de la base EyeEmail, si elle est utilisée, gardent la priorité.
 Quand StudioV ouvre un dossier, il écrit le numéro du patient et de la consultation dans `C:\Studiov2000\STUDIOV.INI`
 (section `[Echange]`). EyeChat lit ce fichier (sans jamais l'écrire) :
 
-- **fiche d'une consultation d'aujourd'hui** (date lue dans le titre de StudioV : « [RM] - StudioVision - [Fiche PATIENTS
-  - 27/11/2026 - 18:11] » ; à défaut, numéro de consultation plus grand que tous ceux vus sur ce poste) : une petite fenêtre
+- **fiche d'une consultation d'aujourd'hui** (date lue dans le titre des onglets de la fiche : « REFRACTION de Monsieur X ,
+  63 Ans - du lundi 13 octobre 2025 » ; la date du titre principal « Fiche PATIENTS - 30/11/2026 - 06:59 » est l'heure du
+  moment et n'est pas utilisée ; à défaut, numéro de consultation plus grand que tous ceux vus sur ce poste) : une petite fenêtre
   jaune s'ouvre au-dessus de StudioV, sans lui prendre le clavier, pour saisir les cotations du jour ;
 - **fiche d'une autre date** : la fenêtre ne s'ouvre que si la famille a déjà un post-it aujourd'hui ;
 - **pas de fiche patient** (titre sans « Fiche PATIENTS », par exemple « [RM] - StudioVision » ; les initiales entre
@@ -108,6 +109,9 @@ serveur »).
 **Postes d'encaissement** : Paramètres → Système → « Post-it : saisie de la ligne du patient » sur *Lecture seule*. Le
 champ 1 disparaît ; le champ 2 montre toutes les lignes (celle du dossier ouvert en premier), et la fenêtre ne s'ouvre que
 si la famille a déjà un post-it aujourd'hui. Le même écran active ou désactive le post-it du jour sur le poste.
+
+**Supprimer ce patient** (bas de la fenêtre, après « Êtes-vous sûr ? ») : efface la ligne du jour du patient ouvert et le
+retire du post-it de la famille ; les autres membres gardent le leur. Un post-it qui n'a plus personne disparaît.
 
 **+ personne** : propose les patients qui ont rendez-vous aujourd'hui, pour regrouper dans ce post-it des personnes sans
 lien de famille (résidents d'un IME ou d'une maison de retraite venus ensemble, accompagnant…). Ceux qui ont déjà un

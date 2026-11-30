@@ -12,6 +12,12 @@ static class StudioIniChecks
             "No patient: nothing to open");
         Check(StudioIni.OpenConsultation(ini) == 411156, "NumConsult read");
         Check(StudioIni.NewConsultation(411157, 411156) == (true, 411157), "Higher consultation number: a consultation was created");
+        Check(StudioIni.ConsultationDate("REFRACTION de Monsieur TEMPORALE Sergio , 63 Ans  -  du lundi 13 octobre 2025") == new DateTime(2025, 10, 13)
+            && StudioIni.ConsultationDate("COURRIER de Madame X , 8 Ans - du lundi 1er décembre 2025") == new DateTime(2025, 12, 1)
+            && StudioIni.ConsultationDate("ORTHOPTIE de Monsieur Y - du dimanche 30 novembre 2026") == new DateTime(2026, 11, 30),
+            "Consultation date read from the tab title");
+        Check(StudioIni.ConsultationDate("StudioVision - [Fiche PATIENTS - 30/11/2026 - 06:59]") == null && StudioIni.ConsultationDate("du 13 octobre") == null,
+            "Main title (current time) is not a consultation date");
         Check(StudioIni.NewConsultation(400000, 411156) == (false, 411156), "Older dossier reopened: no new consultation");
         Check(StudioIni.NewConsultation(411156, 0) == (false, 411156), "First number seen on this post: remembered, not taken as new");
         Check(StudioIni.DossierOpen("[RM] - StudioVision") == false && StudioIni.DossierOpen("StudioVision") == false, "Title without dossier");

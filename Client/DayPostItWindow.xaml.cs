@@ -323,6 +323,38 @@ namespace Client
             finally { CheckFixedButton.IsEnabled = true; }
         }
 
+        /// <summary>Supprime le post-it du jour du patient ouvert seulement, après confirmation.</summary>
+        private async void RemovePatient_Click(object sender, RoutedEventArgs e)
+        {
+            if (_note == null) return;
+            var note = _note;
+            var name = PatientName.Text.Length > 0 ? PatientName.Text : "ce patient";
+            var dialog = new ContentDialog
+            {
+                XamlRoot = Root.XamlRoot,
+                Title = "Supprimer le post-it de " + name + " ?",
+                Content = "Êtes-vous sûr ? Sa ligne d'aujourd'hui est effacée et il quitte le post-it de la famille. "
+                    + "Les autres membres gardent le leur. Cette action ne peut pas être annulée.",
+                PrimaryButtonText = "Supprimer",
+                CloseButtonText = "Annuler",
+                DefaultButton = ContentDialogButton.Close,
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            try
+            {
+                // Rien ne doit être réenregistré pour ce patient après la suppression.
+                _linePause?.Cancel();
+                _lineDirty = false;
+                await SaveNowAsync();
+                await Server().InvokeAsync("DayPostItRemovePatient", note.PatientId);
+                if (!ReferenceEquals(_note, note)) return;
+                _excluded.Clear();
+                Show(await Server().InvokeAsync<DayPostIt>("DayPostItGet", note.PatientId));
+                StatusText.Text = $"Post-it de {name} supprimé à {DateTime.Now:HH:mm}.";
+            }
+            catch (Exception ex) { StatusText.Text = "Suppression impossible : " + ex.Message; }
+        }
+
         private async void FamilyCard_Click(object sender, RoutedEventArgs e)
         {
             if (_note == null || App.MainWindow is not MainWindow main) return;

@@ -320,12 +320,13 @@ namespace Client
                     long.TryParse(AppSettings.Get("StudioMaxConsult", "0"), out var maxSeen);
                     var (isNew, max) = Client.SmsMail.Services.StudioIni.NewConsultation(consultation, maxSeen);
                     if (max != maxSeen) AppSettings.Set("StudioMaxConsult", max.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                    // Le titre de StudioV donne la date de la fiche ouverte (« [Fiche PATIENTS - 27/11/2026 - 18:11] ») :
-                    // consultation d'aujourd'hui → post-it. Le titre peut changer juste après le fichier : on le relit un peu.
+                    // Date de la consultation : titre des onglets de la fiche (« REFRACTION de … - du lundi 13 octobre 2025 »).
+                    // Le titre principal « Fiche PATIENTS - 30/11/2026 - 06:59 » donne l'heure du moment, pas la consultation.
+                    // Les onglets apparaissent juste après le fichier : on les relit un peu.
                     DateTime? ficheDate = null;
-                    for (int attempt = 0; attempt < 4 && ficheDate == null; attempt++)
+                    for (int attempt = 0; attempt < 6 && ficheDate == null; attempt++)
                     {
-                        ficheDate = _studioWatcher?.CurrentFicheDate();
+                        ficheDate = _studioWatcher?.CurrentConsultationDate();
                         if (ficheDate == null) await Task.Delay(300);
                     }
                     // Post-it seulement sur une fiche patient (« Fiche PATIENTS » dans le titre de StudioV, initiales ignorées).

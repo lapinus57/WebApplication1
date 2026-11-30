@@ -263,6 +263,42 @@ public sealed class DayPostItStore
         finally { Gate.Release(); }
     }
 
+    /// <summary>
+    /// Supprime le post-it du jour d'un seul patient : sa ligne, et il quitte le post-it de sa famille (les autres membres
+    /// gardent le leur ; un post-it qui n'a plus personne disparaît, avec sa note). Renvoie les patients à prévenir.
+    /// </summary>
+    public async Task<List<int>> RemovePatientAsync(DateTime day, int patientId)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            using var c = Open();
+            using var t = c.BeginTransaction();
+            var notify = new List<int> { patientId };
+            using (var find = c.CreateCommand())
+            {
+                find.Transaction = t;
+                find.CommandText = "SELECT postit FROM day_postit_member WHERE day = $d AND patient_id = $p";
+                find.Parameters.AddWithValue("$d", D(day)); find.Parameters.AddWithValue("$p", patientId);
+                if (find.ExecuteScalar() is long group) notify.AddRange(GroupMembers(c, t, group));
+            }
+            using (var cmd = c.CreateCommand())
+            {
+                cmd.Transaction = t;
+                cmd.CommandText = """
+                    DELETE FROM day_postit_line WHERE day = $d AND patient_id = $p;
+                    DELETE FROM day_postit_member WHERE day = $d AND patient_id = $p;
+                    DELETE FROM day_postit WHERE day = $d AND id NOT IN (SELECT postit FROM day_postit_member WHERE day = $d);
+                    """;
+                cmd.Parameters.AddWithValue("$d", D(day)); cmd.Parameters.AddWithValue("$p", patientId);
+                cmd.ExecuteNonQuery();
+            }
+            t.Commit();
+            return notify.Distinct().ToList();
+        }
+        finally { Gate.Release(); }
+    }
+
     /// <summary>« RDV fixés » : marque « ok » les lignes de ces patients (sauf délai « 2 »).</summary>
     public async Task SetFixedAsync(DateTime day, IEnumerable<int> patients)
     {

@@ -533,6 +533,11 @@ try
     Check(grouped.Text.Contains("IME Les Tilleuls") && grouped.Lines.Any(l => l.PatientId == 4242 && l.Cotation == "CS"),
         "Regroupé : sa ligne et sa note suivent dans le post-it commun");
     await secretariat.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 602 }, new List<int>());
+    await secretariat.InvokeAsync("DayPostItRemovePatient", 4242);
+    var withoutIme = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601);
+    Check(withoutIme.Members.All(m => m.PatientId != 4242) && withoutIme.Lines.All(l => l.PatientId != 4242) && withoutIme.Text.Contains("IME Les Tilleuls")
+        && !(await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 4242)).UpdatedAt.HasValue,
+        "Post-it d'un seul patient supprimé : la famille garde le sien");
     Check((await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601)).Lines.All(l => l.PatientId != 602), "Ligne vidée : supprimée");
 
     // 14. Secrétariat par poste : le poste « Sec 2 » est coché ; BM s'y connecte (AG absente) et reçoit les messages du Secrétariat.

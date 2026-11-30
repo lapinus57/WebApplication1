@@ -69,6 +69,8 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
 
     public Task<List<int>> DetachAsync(int patientId, DateTime day) => store.DetachAsync(patientId, day.Date);
 
+    public Task<List<int>> RemovePatientAsync(int patientId, DateTime day) => store.RemovePatientAsync(day.Date, patientId);
+
     /// <summary>Enregistre la ligne du patient ouvert (cotation, délai, ordonnances) ; le nom vient de l'agenda ou de la famille.</summary>
     public async Task<List<int>> SaveLineAsync(DateTime day, DayPostItLine line, string author, IReadOnlyCollection<int>? excluded = null)
     {

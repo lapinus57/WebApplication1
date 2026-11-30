@@ -68,6 +68,27 @@ namespace Client.SmsMail.Services
                 System.Globalization.DateTimeStyles.None, out var date) ? date : null;
         }
 
+        private static readonly System.Text.RegularExpressions.Regex ConsultationDatePattern = new(
+            @"\bdu\s+(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\s+(\d{1,2})(?:er)?\s+(janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[ûu]t|septembre|octobre|novembre|d[ée]cembre)\s+(\d{4})",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// Date de la consultation ouverte, lue dans le titre d'un onglet de la fiche : « REFRACTION de Monsieur X , 63 Ans - du
+        /// lundi 13 octobre 2025 ». (La date du titre principal « Fiche PATIENTS - 30/11/2026 - 06:59 » est l'heure du moment.)
+        /// </summary>
+        public static DateTime? ConsultationDate(string? windowTitle)
+        {
+            var m = ConsultationDatePattern.Match(windowTitle ?? string.Empty);
+            if (!m.Success) return null;
+            var month = m.Groups[2].Value.ToLowerInvariant().Replace('é', 'e').Replace('û', 'u') switch
+            {
+                "janvier" => 1, "fevrier" => 2, "mars" => 3, "avril" => 4, "mai" => 5, "juin" => 6, "juillet" => 7,
+                "aout" => 8, "septembre" => 9, "octobre" => 10, "novembre" => 11, "decembre" => 12, _ => 0,
+            };
+            if (month == 0 || !int.TryParse(m.Groups[1].Value, out var day) || !int.TryParse(m.Groups[3].Value, out var year)) return null;
+            try { return new DateTime(year, month, day); } catch (ArgumentOutOfRangeException) { return null; }
+        }
+
         /// <summary>Lit le fichier sans gêner StudioV (partage lecture/écriture), en ANSI comme StudioV l'écrit.</summary>
         public static string Read(string path)
         {

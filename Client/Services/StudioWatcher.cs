@@ -100,6 +100,43 @@ namespace Client.Services
             catch (Exception) { return false; }
         }
 
+        /// <summary>
+        /// Date de la consultation ouverte, lue dans les onglets de la fiche StudioV (« … du lundi 13 octobre 2025 »), ou null.
+        /// Les onglets sont des fenêtres filles de StudioV : on les parcourt sous chaque fenêtre StudioVision.
+        /// </summary>
+        public DateTime? CurrentConsultationDate()
+        {
+            try
+            {
+                DateTime? found = null;
+                EnumWindows((handle, _) =>
+                {
+                    if (!IsWindowVisible(handle) || !Title(handle).Contains("StudioVision", StringComparison.OrdinalIgnoreCase)) return true;
+                    EnumChildWindows(handle, (child, _) =>
+                    {
+                        if (IsWindowVisible(child) && Client.SmsMail.Services.StudioIni.ConsultationDate(Title(child)) is DateTime date)
+                        {
+                            found = date;
+                            return false;
+                        }
+                        return true;
+                    }, IntPtr.Zero);
+                    return found == null;
+                }, IntPtr.Zero);
+                return found;
+            }
+            catch (Exception) { return null; }
+        }
+
+        private static string Title(IntPtr handle)
+        {
+            var length = GetWindowTextLength(handle);
+            if (length <= 0 || length > 1000) return string.Empty;
+            var text = new System.Text.StringBuilder(length + 1);
+            GetWindowText(handle, text, text.Capacity);
+            return text.ToString();
+        }
+
         /// <summary>Date de la fiche ouverte dans StudioV d'après le titre de sa fenêtre, ou null (pas de fiche, pas de date).</summary>
         public DateTime? CurrentFicheDate()
         {
@@ -126,6 +163,7 @@ namespace Client.Services
         private delegate bool EnumWindowsProc(IntPtr handle, IntPtr parameter);
         [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameter);
         [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr handle);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr parameter);
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
         private static extern int GetWindowText(IntPtr handle, System.Text.StringBuilder text, int maxCount);
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]

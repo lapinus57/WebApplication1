@@ -333,6 +333,15 @@ namespace ChatServeur
             await Clients.Others.SendAsync("DayPostItChanged", patients);
         }
 
+        /// <summary>Supprime le post-it du jour de ce patient seulement (sa ligne ; il quitte le post-it de la famille).</summary>
+        public async Task DayPostItRemovePatient(int patientId)
+        {
+            if (!TryGetCaller(out _)) throw new HubException("Poste non identifié : reconnectez-vous.");
+            if (patientId <= 0) throw new HubException("Patient inconnu.");
+            var patients = await SmsMailGuardAsync(() => DayPostIts().RemovePatientAsync(patientId, DateTime.Today));
+            await Clients.All.SendAsync("DayPostItChanged", patients);
+        }
+
         /// <summary>Patients du jour sans post-it, pour en ajouter un au post-it ouvert (IME, consultation sans règlement…).</summary>
         public Task<List<EyeChat.SmsMail.DayPostItMember>> DayPostItTodayPatients()
             => SmsMailGuardAsync(() => DayPostIts().TodayPatientsAsync(DateTime.Today));
