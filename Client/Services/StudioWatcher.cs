@@ -52,7 +52,7 @@ namespace Client.Services
         {
             _pause?.Cancel();
             var pause = _pause = new CancellationTokenSource();
-            try { await Task.Delay(300, pause.Token); } catch (TaskCanceledException) { return; }
+            try { await Task.Delay(150, pause.Token); } catch (TaskCanceledException) { return; }
             (int? Patient, int? Consultation) current = (null, null);
             for (int attempt = 0; attempt < 5 && current.Patient == null; attempt++)
             {

@@ -124,12 +124,21 @@ namespace Client
         /// <paramref name="onlyIfExists"/> (simple ouverture, pas de nouvelle consultation), la fenêtre ne s'ouvre que si la
         /// famille a déjà un post-it aujourd'hui ; sinon elle se cache.
         /// </summary>
-        public async Task ShowForAsync(int patientId, bool onlyIfExists = false)
+        /// <summary>Demande le post-it du jour au serveur (lancé dès l'ouverture du dossier) ; null si le serveur ne répond pas.</summary>
+        public async Task<DayPostIt?> FetchAsync(int patientId)
         {
+            try { return await Server().InvokeAsync<DayPostIt>("DayPostItGet", patientId); }
+            catch (Exception) { return null; }
+        }
+
+        public async Task ShowForAsync(int patientId, bool onlyIfExists = false, Task<DayPostIt?>? prefetched = null)
+        {
+            // Une saisie en attente est enregistrée d'abord : le post-it demandé en avance ne la contient pas, on le redemande.
+            var hadPending = _dirty || _lineDirty;
             await SaveAllAsync();
             try
             {
-                var note = await Server().InvokeAsync<DayPostIt>("DayPostItGet", patientId);
+                var note = (prefetched != null && !hadPending ? await prefetched : null) ?? await Server().InvokeAsync<DayPostIt>("DayPostItGet", patientId);
                 if (onlyIfExists && !note.UpdatedAt.HasValue)
                 {
                     if (_appWindow.IsVisible && _note?.PatientId != patientId) _appWindow.Hide();

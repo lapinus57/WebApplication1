@@ -320,25 +320,29 @@ namespace Client
                     long.TryParse(AppSettings.Get("StudioMaxConsult", "0"), out var maxSeen);
                     var (isNew, max) = Client.SmsMail.Services.StudioIni.NewConsultation(consultation, maxSeen);
                     if (max != maxSeen) AppSettings.Set("StudioMaxConsult", max.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                    // Date de la consultation : titre des onglets de la fiche (« REFRACTION de … - du lundi 13 octobre 2025 »).
-                    // Le titre principal « Fiche PATIENTS - 30/11/2026 - 06:59 » donne l'heure du moment, pas la consultation.
-                    // Les onglets apparaissent juste après le fichier : on les relit un peu.
-                    DateTime? ficheDate = null;
-                    for (int attempt = 0; attempt < 6 && ficheDate == null; attempt++)
-                    {
-                        ficheDate = _studioWatcher?.CurrentConsultationDate();
-                        if (ficheDate == null) await Task.Delay(300);
-                    }
+                    _dayPostIt ??= new DayPostItWindow();
+                    // Le post-it est demandé au serveur tout de suite, pendant qu'on lit la date de la consultation.
+                    var note = _dayPostIt.FetchAsync(patient);
                     // Post-it seulement sur une fiche patient (« Fiche PATIENTS » dans le titre de StudioV, initiales ignorées).
                     if (_studioWatcher?.PatientFicheOpen() != true)
                     {
-                        if (_dayPostIt != null) await _dayPostIt.HideForClosedDossierAsync();
+                        await _dayPostIt.HideForClosedDossierAsync();
                         return;
                     }
+                    // Date de la consultation : titre des onglets de la fiche (« REFRACTION de … - du lundi 13 octobre 2025 »).
+                    // Le titre principal « Fiche PATIENTS - 30/11/2026 - 06:59 » donne l'heure du moment, pas la consultation.
+                    // Les onglets apparaissent juste après le fichier : on les relit souvent, au plus 2 s. Si la famille a déjà
+                    // un post-it aujourd'hui, la fenêtre s'ouvre de toute façon : inutile d'attendre la date.
+                    DateTime? ficheDate = null;
+                    for (int attempt = 0; attempt < 20 && ficheDate == null; attempt++)
+                    {
+                        ficheDate = _studioWatcher?.CurrentConsultationDate();
+                        if (ficheDate != null || (note.IsCompletedSuccessfully && note.Result?.UpdatedAt.HasValue == true)) break;
+                        await Task.Delay(100);
+                    }
                     var consultationToday = ficheDate.HasValue ? ficheDate.Value.Date == DateTime.Today : isNew;
-                    _dayPostIt ??= new DayPostItWindow();
                     // Poste en lecture seule (encaissement) : seulement un post-it déjà saisi.
-                    await _dayPostIt.ShowForAsync(patient, onlyIfExists: !consultationToday || !DayPostItWindow.LineEditing);
+                    await _dayPostIt.ShowForAsync(patient, onlyIfExists: !consultationToday || !DayPostItWindow.LineEditing, prefetched: note);
                 });
                 if (!_dayPostItSubscribed)
                 {

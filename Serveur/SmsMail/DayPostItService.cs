@@ -6,20 +6,44 @@ using EyeChat.SmsMail;
 namespace ChatServeur.SmsMail;
 
 /// <summary>Post-it de famille du jour : la famille vient de la page Familles, les heures du jour de l'agenda (lu par le serveur).</summary>
-public sealed class DayPostItService(DayPostItStore store, FamilyStore families, ISmsMailAgenda agenda)
+public sealed class DayPostItService(DayPostItStore store, FamilyStore families, ISmsMailAgenda agenda, IServiceScopeFactory scopes)
 {
-    // L'agenda du jour est relu au plus une fois par minute : chaque ouverture de dossier ne relance pas Access.
+    // L'agenda du jour (heures et noms affichés) : la dernière lecture est servie tout de suite ; au-delà d'une minute, elle
+    // est rafraîchie en arrière-plan pour la prochaine ouverture. Seule la première ouverture de la journée attend Access.
     private static readonly object CacheGate = new();
     private static (DateTime Day, DateTime ReadAt, List<RdvInfo> Rows)? _cache;
+    private static Task? _refreshing;
 
     private async Task<List<RdvInfo>> TodayAsync(DateTime day)
     {
         lock (CacheGate)
-            if (_cache is { } c && c.Day == day && DateTime.UtcNow - c.ReadAt < TimeSpan.FromMinutes(1)) return c.Rows;
-        List<RdvInfo> rows;
-        try { rows = await agenda.DayAsync(day); }
-        catch (Exception) { rows = new(); } // Access indisponible : le post-it reste utilisable, sans les heures.
-        lock (CacheGate) _cache = (day, DateTime.UtcNow, rows);
+            if (_cache is { } c && c.Day == day)
+            {
+                if (DateTime.UtcNow - c.ReadAt >= TimeSpan.FromMinutes(1) && _refreshing == null)
+                    _refreshing = Task.Run(async () =>
+                    {
+                        // Requête terminée : le rafraîchissement a son propre accès à l'agenda.
+                        using var scope = scopes.CreateScope();
+                        await ReadAsync(scope.ServiceProvider.GetRequiredService<ISmsMailAgenda>(), day, keepOnError: true);
+                    });
+                return c.Rows;
+            }
+        return await ReadAsync(agenda, day);
+    }
+
+    private static async Task<List<RdvInfo>> ReadAsync(ISmsMailAgenda source, DateTime day, bool keepOnError = false)
+    {
+        List<RdvInfo>? rows;
+        try { rows = await source.DayAsync(day); }
+        catch (Exception) { rows = null; } // Access indisponible : le post-it reste utilisable, sans les heures.
+        lock (CacheGate)
+        {
+            // Échec d'un rafraîchissement : la lecture précédente reste servie (nouvel essai dans une minute).
+            if (rows == null && keepOnError && _cache is { } previous && previous.Day == day) rows = previous.Rows;
+            rows ??= new();
+            _cache = (day, DateTime.UtcNow, rows);
+            _refreshing = null;
+        }
         return rows;
     }
 
