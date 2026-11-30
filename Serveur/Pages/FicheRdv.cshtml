@@ -1,0 +1,69 @@
+@page
+@model Serveur.Pages.FicheRdvModel
+@{
+    ViewData["Title"] = "Fiche RDV";
+}
+<link rel="stylesheet" href="~/css/patient-registry.css" asp-append-version="true" />
+<section class="registry">
+    <header class="registry-heading">
+        <div><p class="registry-eyebrow">RAPPELS · FICHE RDV</p><h1>Fiche de rendez-vous</h1>
+            <p>Fiche des prochains rendez-vous d'une personne ou de toute la famille, imprimée ou envoyée par mail depuis les postes
+               (Fiche famille, bouton « Fiche RDV » du post-it). En-tête, textes et mise en page réglés ici valent pour tous les postes.</p></div>
+    </header>
+    @if (Model.Error.Length > 0) { <div class="registry-error" role="alert">@Model.Error</div> }
+    @if (Model.Notice.Length > 0) { <div class="registry-notice" role="status">@Model.Notice</div> }
+    @if (!Model.Configured) { <div class="registry-notice" role="status">Pas encore de réglages SMS et mail sur ce serveur : l'enregistrement ici les crée (les autres réglages restent à faire sur la page SMS et mail).</div> }
+
+    <div class="fiche-layout">
+        <form method="post" asp-page-handler="Save" id="fiche-form">
+            <section class="registry-card">
+                <h2>En-tête du cabinet</h2>
+                <div class="form-grid">
+                    <label>Nom du cabinet<input asp-for="Form.Cabinet" required maxlength="120" placeholder="Docteur René MULLER" /></label>
+                    <label>Spécialité<input asp-for="Form.Specialty" maxlength="120" placeholder="MALADIES DES YEUX" /></label>
+                    <label class="wide">Adresse (virgule ou retour à la ligne : deuxième ligne)<input asp-for="Form.Address" maxlength="200" /></label>
+                    <label>Téléphone<input asp-for="Form.Phone" maxlength="40" /></label>
+                    <label>Fax<input asp-for="Form.Fax" maxlength="40" /></label>
+                    <label>Contact RDV (mail)<input asp-for="Form.Contact" type="email" maxlength="120" /></label>
+                </div>
+                <p class="registry-help">Le nom et l'adresse servent aussi dans les SMS et les mails de rappel. Un champ vide n'apparaît pas sur la fiche.</p>
+            </section>
+
+            <section class="registry-card">
+                <h2>Textes</h2>
+                <div class="form-grid">
+                    <label class="wide">Introduction (un rendez-vous)<input asp-for="Form.Layout.IntroOne" maxlength="200" /></label>
+                    <label class="wide">Introduction (plusieurs rendez-vous)<input asp-for="Form.Layout.IntroMany" maxlength="200" /></label>
+                    <label class="wide">Sans rendez-vous à venir<input asp-for="Form.Layout.NoAppointment" maxlength="200" /></label>
+                    <label class="wide">Note en bas de fiche<input asp-for="Form.Layout.Note" maxlength="400" /></label>
+                    <label class="wide">Ajouté à la note dans le mail<input asp-for="Form.Layout.MailNote" maxlength="400" /></label>
+                    <label class="wide">Objet du mail ({titre}, {cabinet})<input asp-for="Form.Layout.MailSubject" maxlength="200" /></label>
+                </div>
+            </section>
+
+            <section class="registry-card">
+                <h2>Mise en page</h2>
+                <div class="form-grid">
+                    <label>Taille du texte (%)<input asp-for="Form.Layout.FontScalePercent" type="number" min="60" max="160" step="5" /></label>
+                    <label>Marge du haut (mm)<input asp-for="Form.Layout.MarginTopMm" type="number" min="0" max="40" step="0.5" /></label>
+                    <label>Marges gauche et droite (mm)<input asp-for="Form.Layout.MarginSideMm" type="number" min="0" max="40" step="0.5" /></label>
+                    <label class="registry-check"><input type="checkbox" name="Form.Layout.ShowForNames" value="true" @(Model.Form.Layout.ShowForNames ? "checked" : "") />« Pour Jacques et Lucie » sous chaque date (famille)<input type="hidden" name="Form.Layout.ShowForNames" value="false" /></label>
+                </div>
+                <p class="registry-help">100 % et 12,5 mm reproduisent la fiche imprimée par StudioV. Si l'imprimante coupe le bord, augmentez les marges.</p>
+            </section>
+
+            <div class="registry-filters">
+                <button type="submit">Enregistrer</button>
+                <button class="secondary" type="submit" formaction="?handler=Preview">Mettre à jour l'aperçu</button>
+                <button class="secondary" type="submit" formaction="?handler=Defaults" formnovalidate>Textes et mise en page par défaut</button>
+                <label class="registry-check"><input type="checkbox" name="PreviewFamily" value="true" @(Model.PreviewFamily ? "checked" : "") />Aperçu pour une famille<input type="hidden" name="PreviewFamily" value="false" /></label>
+            </div>
+        </form>
+
+        <section class="registry-card fiche-preview">
+            <h2>Aperçu</h2>
+            <p class="registry-help">Personnes fictives. Objet du mail : <strong>@Model.PreviewSubject</strong></p>
+            <iframe title="Aperçu de la fiche RDV" sandbox srcdoc="@Model.PreviewHtml"></iframe>
+        </section>
+    </div>
+</section>

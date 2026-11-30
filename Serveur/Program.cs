@@ -203,6 +203,7 @@ app.Use(async (context, next) =>
         context.Request.Path.StartsWithSegments("/Clients") ||
         context.Request.Path.StartsWithSegments("/Configuration") ||
         context.Request.Path.StartsWithSegments("/SmsMail") ||
+        context.Request.Path.StartsWithSegments("/FicheRdv") ||
         context.Request.Path.StartsWithSegments("/Login") ||
         context.Request.Path.StartsWithSegments("/Logout");
     if (!useDevelopmentHttp && !context.Request.IsHttps && isAdministrationPage)

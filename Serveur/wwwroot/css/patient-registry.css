@@ -68,3 +68,4 @@
 .sticky-save button { box-shadow: 0 8px 22px rgba(37, 95, 157, .3); padding: 13px 22px; }
 @media (max-width: 760px) { .template-columns { grid-template-columns: 1fr; } }
 .registry a.registry-action{display:inline-block;padding:9px 12px;margin-right:6px;border-radius:7px;background:#edf3fa;color:#255f9d;font-weight:650;text-decoration:none}.registry-list td input{min-width:110px;width:100%;padding:7px 9px}.registry h3{font-size:1.05rem;margin:22px 0 4px}
+.fiche-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}.fiche-preview{position:sticky;top:16px}.fiche-preview iframe{width:100%;aspect-ratio:210/297;border:1px solid #dce3ed;border-radius:8px;background:#fff}@media(max-width:1100px){.fiche-layout{grid-template-columns:1fr}.fiche-preview{position:static}}

@@ -41,8 +41,43 @@ namespace Client.SmsMail.Services
     }
 
     /// <summary>Fiche des rendez-vous à venir d'une famille, préparée par le serveur (familles + agenda).</summary>
+    /// <summary>
+    /// Textes et mise en page de la fiche RDV, réglés sur le serveur (administration → Fiche RDV). Les valeurs par défaut
+    /// reproduisent la fiche imprimée par StudioV.
+    /// </summary>
+    public sealed class FamilyCardLayout
+    {
+        public string IntroOne { get; set; } = "Votre prochain rendez-vous est fixé au :";
+        public string IntroMany { get; set; } = "Vos prochains rendez-vous sont fixés au :";
+        public string NoAppointment { get; set; } = "Aucun rendez-vous à venir.";
+        public string Note { get; set; } = "En cas d'empêchement, merci de nous prévenir le plus rapidement possible.";
+        /// <summary>Ajouté à la note dans le mail.</summary>
+        public string MailNote { get; set; } = "Ce message est envoyé automatiquement.";
+        /// <summary>Objet du mail : {titre} (« Rendez-vous de la famille » ou « Votre prochain rendez-vous »), {cabinet}.</summary>
+        public string MailSubject { get; set; } = "{titre} — {cabinet}";
+        /// <summary>« Pour Jacques, Lucie et Jeanne » sous chaque date quand la fiche concerne plusieurs personnes.</summary>
+        public bool ShowForNames { get; set; } = true;
+        /// <summary>Taille du texte en pourcentage (100 = comme StudioV).</summary>
+        public int FontScalePercent { get; set; } = 100;
+        public double MarginTopMm { get; set; } = 12;
+        public double MarginSideMm { get; set; } = 12.5;
+
+        public FamilyCardLayout Normalized() => new()
+        {
+            IntroOne = Text(IntroOne, 200), IntroMany = Text(IntroMany, 200), NoAppointment = Text(NoAppointment, 200),
+            Note = Text(Note, 400), MailNote = Text(MailNote, 400), MailSubject = Text(MailSubject, 200),
+            ShowForNames = ShowForNames,
+            FontScalePercent = Math.Clamp(FontScalePercent, 60, 160),
+            MarginTopMm = Math.Clamp(MarginTopMm, 0, 40), MarginSideMm = Math.Clamp(MarginSideMm, 0, 40),
+        };
+
+        private static string Text(string? value, int max) => (value ?? "").Trim() is var t && t.Length > max ? t[..max] : (value ?? "").Trim();
+    }
+
     public sealed class FamilyCard
     {
+        /// <summary>Textes et mise en page réglés sur le serveur.</summary>
+        public FamilyCardLayout Layout { get; set; } = new();
         public string Cabinet { get; set; } = "";
         public string CabinetAddress { get; set; } = "";
         public string Specialty { get; set; } = "";
@@ -64,7 +99,8 @@ namespace Client.SmsMail.Services
     public static class FamilyCardDocument
     {
         private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
-        private static string E(string? text) => WebUtility.HtmlEncode(text ?? "");
+        /// <summary>Échappe seulement les caractères spéciaux du HTML : les accents restent lisibles (mail, source de la page).</summary>
+        private static string E(string? text) => (text ?? "").Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
 
         /// <summary>La fiche sans certaines personnes (retirées à la main) : ni dans l'en-tête, ni dans les rendez-vous.</summary>
         public static FamilyCard Without(FamilyCard card, IEnumerable<int>? excluded)
@@ -124,21 +160,34 @@ namespace Client.SmsMail.Services
                 .Select(x => x.Trim().TrimEnd(',')).Where(x => x.Length > 0).ToList();
         }
 
+        /// <summary>Objet du mail de la fiche.</summary>
+        public static string MailSubject(FamilyCard card)
+        {
+            var subject = (card.Layout ?? new FamilyCardLayout()).Normalized().MailSubject;
+            if (subject.Length == 0) subject = "{titre} — {cabinet}";
+            return subject.Replace("{titre}", Title(card), StringComparison.OrdinalIgnoreCase).Replace("{cabinet}", card.Cabinet, StringComparison.OrdinalIgnoreCase);
+        }
+
         public static string Html(FamilyCard card, bool forMail = false)
         {
+            var layout = (card.Layout ?? new FamilyCardLayout()).Normalized();
+            var k = layout.FontScalePercent / 100.0;
+            string Pt(double size) => (size * k).ToString("0.##", CultureInfo.InvariantCulture) + "pt";
+            string Mm(double size) => size.ToString("0.##", CultureInfo.InvariantCulture) + "mm";
             var sb = new StringBuilder();
             sb.Append("<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\"><title>").Append(E(Title(card))).Append("</title><style>")
-              // Mesures relevées sur la fiche imprimée par StudioV (A4) : marges 12,5 mm, tailles en points.
+              // Mesures relevées sur la fiche imprimée par StudioV (A4) : marges 12,5 mm, tailles en points (réglables : Fiche RDV).
               // Fond blanc et thème clair forcés : en thème sombre, l'aperçu était noir avec le texte invisible.
               .Append("@page{size:A4;margin:0}html{background:#fff;color-scheme:light}")
-              .Append("body{font-family:Arial,Helvetica,sans-serif;color:#000;background:#fff;margin:0;padding:12mm 12.5mm;font-size:11pt;line-height:1.25;max-width:185mm}")
+              .Append("body{font-family:Arial,Helvetica,sans-serif;color:#000;background:#fff;margin:0;padding:").Append(Mm(layout.MarginTopMm)).Append(' ').Append(Mm(layout.MarginSideMm))
+              .Append(";font-size:").Append(Pt(11)).Append(";line-height:1.25;max-width:185mm}")
               .Append(".head{display:flex;justify-content:space-between;align-items:flex-start;gap:6mm;padding-bottom:2mm;border-bottom:1px solid #d0d0d0}")
-              .Append(".cab b{display:block;font-size:14pt}.cab .spe,.cab .adr{width:62mm;border-bottom:1px solid #000;padding-bottom:0.5mm;margin-bottom:1.2mm}")
-              .Append(".cab .spe{font-size:12pt}.cab .adr{font-style:italic;font-size:11pt}")
-              .Append(".cab .tel{font-style:italic;font-weight:700;font-size:11pt}.to{font-weight:700;font-size:12.5pt;text-align:right}.to div+div{margin-top:1mm}")
-              .Append(".intro{font-size:14pt;margin:3mm 0 2mm 3mm}.rdv{display:flex;flex-wrap:nowrap;align-items:baseline;gap:6mm;margin:2mm 0 1mm 21mm;font-size:15pt;white-space:nowrap}")
-              .Append(".rdv .d{font-weight:700;min-width:72mm}.rdv .h b{font-weight:700}.for{margin:0 0 2mm 25mm;font-size:12pt}")
-              .Append(".none{margin:2.5mm 0 2.5mm 25mm;font-size:13pt}.note{font-style:italic;font-size:11pt;margin:3.5mm 0 0 3mm;padding-bottom:3mm;border-bottom:1px solid #d0d0d0}")
+              .Append(".cab b{display:block;font-size:").Append(Pt(14)).Append("}.cab .spe,.cab .adr{width:62mm;border-bottom:1px solid #000;padding-bottom:0.5mm;margin-bottom:1.2mm}")
+              .Append(".cab .spe{font-size:").Append(Pt(12)).Append("}.cab .adr{font-style:italic;font-size:").Append(Pt(11)).Append('}')
+              .Append(".cab .tel{font-style:italic;font-weight:700;font-size:").Append(Pt(11)).Append("}.to{font-weight:700;font-size:").Append(Pt(12.5)).Append(";text-align:right}.to div+div{margin-top:1mm}")
+              .Append(".intro{font-size:").Append(Pt(14)).Append(";margin:3mm 0 2mm 3mm}.rdv{display:flex;flex-wrap:nowrap;align-items:baseline;gap:6mm;margin:2mm 0 1mm 21mm;font-size:").Append(Pt(15)).Append(";white-space:nowrap}")
+              .Append(".rdv .d{font-weight:700;min-width:72mm}.rdv .h b{font-weight:700}.for{margin:0 0 2mm 25mm;font-size:").Append(Pt(12)).Append('}')
+              .Append(".none{margin:2.5mm 0 2.5mm 25mm;font-size:").Append(Pt(13)).Append("}.note{font-style:italic;font-size:").Append(Pt(11)).Append(";margin:3.5mm 0 0 3mm;padding-bottom:3mm;border-bottom:1px solid #d0d0d0}")
               .Append("@media print{body{max-width:none}}</style></head><body>");
 
             // En-tête : cabinet à gauche, patient(s) à droite.
@@ -157,15 +206,15 @@ namespace Client.SmsMail.Services
 
             var upcoming = card.Appointments.OrderBy(a => a.Start).ThenBy(a => a.Name).ToList();
             var many = card.Members.Count > 1;
-            sb.Append("<div class=\"intro\">").Append(upcoming.Count > 1 ? "Vos prochains rendez-vous sont fixés au :" : "Votre prochain rendez-vous est fixé au :").Append("</div>");
-            if (upcoming.Count == 0) sb.Append("<div class=\"none\">Aucun rendez-vous à venir.</div>");
+            sb.Append("<div class=\"intro\">").Append(E(upcoming.Count > 1 ? layout.IntroMany : layout.IntroOne)).Append("</div>");
+            if (upcoming.Count == 0) sb.Append("<div class=\"none\">").Append(E(layout.NoAppointment)).Append("</div>");
             // Même jour : une seule ligne à la première heure (la famille vient ensemble), puis « Pour Jacques, Lucie et Jeanne ».
             foreach (var slot in upcoming.GroupBy(a => a.Start.Date))
             {
                 var first = slot.Min(a => a.Start);
                 sb.Append("<div class=\"rdv\"><span class=\"d\">").Append(E(first.ToString("dddd d MMMM yyyy", Fr))).Append("</span>")
                   .Append("<span class=\"h\">à : <b>").Append(first.ToString("HH:mm", Fr)).Append(" heures</b></span></div>");
-                if (many)
+                if (many && layout.ShowForNames)
                 {
                     var names = slot.OrderBy(a => a.Start).ThenBy(a => card.Members.FindIndex(m => m.PatientId == a.PatientId) is var i && i >= 0 ? i : int.MaxValue)
                         .Select(a => card.Members.FirstOrDefault(m => m.PatientId == a.PatientId) is { } m ? DisplayFirstName(m, card.Members) : a.Name)
@@ -173,8 +222,8 @@ namespace Client.SmsMail.Services
                     sb.Append("<div class=\"for\">Pour ").Append(E(JoinNames(names))).Append("</div>");
                 }
             }
-            sb.Append("<div class=\"note\">En cas d'empêchement, merci de nous prévenir le plus rapidement possible.")
-              .Append(forMail ? " Ce message est envoyé automatiquement." : "").Append("</div></body></html>");
+            sb.Append("<div class=\"note\">").Append(E(layout.Note))
+              .Append(forMail && layout.MailNote.Length > 0 ? " " + E(layout.MailNote) : "").Append("</div></body></html>");
             return sb.ToString();
         }
     }

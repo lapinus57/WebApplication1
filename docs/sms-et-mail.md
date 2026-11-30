@@ -258,8 +258,15 @@ nouvelle préparation avant l’envoi.
 
 Page **Fiche famille** (barre latérale) : tapez un nom, un prénom (plusieurs mots possibles) ou une date de naissance (`05/03/1980`),
 puis choisissez la personne. Le serveur assemble la fiche : toute la famille de cette personne (page Familles du serveur ;
-la personne seule si elle n'est dans aucune famille) et les **rendez-vous à venir** de chacun (13 mois), du plus proche
-au plus lointain, sans remarque. **Imprimer la fiche** ouvre l'impression (A4) ; **Envoyer la fiche par mail** l'envoie
+la personne seule si elle n'est dans aucune famille) et les **rendez-vous à venir** de chacun (3 ans, sans ceux du jour),
+du plus proche au plus lointain, sans remarque. Date de naissance aussi en `05/03/80`, `05-03-80`, `050380`. **Imprimer la fiche** ouvre l'impression (A4) ; **Envoyer la fiche par mail** l'envoie
 depuis le serveur à l'adresse choisie (les mails connus de la famille sont proposés), avec une trace dans l'historique.
 La recherche utilise la base patients du serveur (administration → Base patients → importer) ; sans elle, seuls les
 patients ayant un rendez-vous à venir sont trouvés, par leur nom.
+
+**Réglages de la fiche** : administration du serveur → **Fiche RDV**. En-tête du cabinet (nom, spécialité, adresse,
+téléphone, fax, contact RDV ; un champ vide n'apparaît pas), textes (introduction pour un ou plusieurs rendez-vous, « aucun
+rendez-vous », note du bas, ajout dans le mail, objet du mail avec `{titre}` et `{cabinet}`), mise en page (taille du texte en
+%, marges en mm, ligne « Pour Jacques et Lucie »). Un aperçu montre la fiche pour une personne ou une famille fictives.
+Les valeurs par défaut reproduisent la fiche imprimée par StudioV (100 %, marges 12,5 mm). Le nom et l'adresse du cabinet
+restent aussi sur la page SMS et mail (ils servent dans les rappels).

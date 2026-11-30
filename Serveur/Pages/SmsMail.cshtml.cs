@@ -75,8 +75,8 @@ public sealed class SmsMailForm
         var s = current;
         if (Cabinet.Trim().Length == 0) throw new InvalidDataException("Indiquez le nom du cabinet.");
         if (AppointmentDurationMinutes is < 1 or > 480) throw new InvalidDataException("La durée d'un rendez-vous doit être comprise entre 1 et 480 minutes.");
-        s.Cabinet = Cabinet.Trim(); s.CabinetAddress = (CabinetAddress ?? "").Trim(); s.CabinetSpecialty = (CabinetSpecialty ?? "").Trim();
-        s.CabinetPhone = (CabinetPhone ?? "").Trim(); s.CabinetFax = (CabinetFax ?? "").Trim(); s.CabinetContact = (CabinetContact ?? "").Trim();
+        // Spécialité, téléphone, fax et contact : page « Fiche RDV » (ils ne servent qu'à la fiche).
+        s.Cabinet = Cabinet.Trim(); s.CabinetAddress = (CabinetAddress ?? "").Trim();
         s.AppointmentDurationMinutes = AppointmentDurationMinutes;
         s.Subject = Subject ?? ""; s.SmsTemplate = SmsTemplate ?? ""; s.EmailTemplate = EmailTemplate ?? "";
         s.SmsOnlyWhenNoEmail = SmsOnlyWhenNoEmail; s.SmsMinimumFamilySize = Math.Clamp(SmsMinimumFamilySize, 1, 3);

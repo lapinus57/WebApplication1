@@ -21,6 +21,8 @@ namespace Client.SmsMail.Configuration
         public string CabinetFax { get; set; } = "03 87 78 22 11";
         public string CabinetContact { get; set; } = "rdv.muller@gmail.com";
         public int AppointmentDurationMinutes { get; set; } = 30;
+        /// <summary>Textes et mise en page de la fiche de rendez-vous de la famille (page « Fiche RDV » du serveur).</summary>
+        public Client.SmsMail.Services.FamilyCardLayout FamilyCardLayout { get; set; } = new();
         public string CalendarTimeZone { get; set; } = "Europe/Paris";
         public bool AdjustReminderTimes { get; set; }
         public List<AppointmentTimeRule> ReminderTimeRules { get; set; } = new() { new(), new() { From = new TimeSpan(18, 0, 0), To = new TimeSpan(17, 50, 0) } };

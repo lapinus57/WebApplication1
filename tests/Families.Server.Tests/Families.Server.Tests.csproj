@@ -23,6 +23,8 @@
     <Compile Include="../../Serveur/Deployment/*.cs" LinkBase="Deployment" />
     <Compile Include="../../Serveur/Pages/SmsMail.cshtml.cs" Link="Pages/SmsMail.cshtml.cs" />
     <Content Include="../../Serveur/Pages/SmsMail.cshtml" Link="Pages/SmsMail.cshtml" />
+    <Compile Include="../../Serveur/Pages/FicheRdv.cshtml.cs" Link="Pages/FicheRdv.cshtml.cs" />
+    <Content Include="../../Serveur/Pages/FicheRdv.cshtml" Link="Pages/FicheRdv.cshtml" />
     <Compile Include="../../Serveur/SmsMail/SmsMailServerSettings.cs" Link="ServerSmsMail/SmsMailServerSettings.cs" />
     <Compile Include="../../Serveur/SmsMail/SmsMailDelivery.cs" Link="ServerSmsMail/SmsMailDelivery.cs" />
     <Compile Include="../../Client/SmsMail/**/*.cs" Exclude="../../Client/SmsMail/Services/EyeEmailFamilyDatabase.cs" LinkBase="ClientSmsMail" />

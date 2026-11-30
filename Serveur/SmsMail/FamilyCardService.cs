@@ -93,6 +93,7 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
 
         var card = new FamilyCard
         {
+            Layout = (s?.FamilyCardLayout ?? new FamilyCardLayout()).Normalized(),
             Cabinet = s?.Cabinet ?? "", CabinetAddress = s?.CabinetAddress ?? "", Specialty = s?.CabinetSpecialty ?? "",
             Phone = s?.CabinetPhone ?? "", Fax = s?.CabinetFax ?? "", Contact = s?.CabinetContact ?? "", PatientId = patientId, GeneratedAt = DateTime.Now,
             Members = ids.Select(id =>
@@ -126,7 +127,7 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
         var message = new PreparedMessage
         {
             Key = $"fiche-famille-{patientId}-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid():N}", Channel = "Mail", Contact = address.Address,
-            Subject = $"{FamilyCardDocument.Title(card)} — {s.Cabinet}", Body = FamilyCardDocument.Html(card, forMail: true),
+            Subject = FamilyCardDocument.MailSubject(card), Body = FamilyCardDocument.Html(card, forMail: true),
             ProviderService = s.Email.SmtpHost, IncludeCalendar = false, PeopleDisplay = string.Join(", ", card.Members.Select(m => m.Name)),
         };
         var mail = new MailService(s.Email);

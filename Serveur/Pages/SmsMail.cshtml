@@ -19,13 +19,11 @@
     <form method="post" asp-page-handler="Save" id="sms-settings">
         <section class="registry-card">
             <h2>Cabinet</h2>
+            <p class="registry-help">Utilisés dans les SMS et les mails. L'en-tête complet de la fiche de rendez-vous (spécialité, téléphone, fax,
+                contact) se règle sur la page <a asp-page="/FicheRdv">Fiche RDV</a>.</p>
             <div class="form-grid">
                 <label>Nom du cabinet<input asp-for="Form.Cabinet" required maxlength="120" /></label>
-                <label>Spécialité (fiche de rendez-vous)<input asp-for="Form.CabinetSpecialty" maxlength="120" /></label>
                 <label class="wide">Adresse<input asp-for="Form.CabinetAddress" maxlength="200" /></label>
-                <label>Téléphone<input asp-for="Form.CabinetPhone" maxlength="40" /></label>
-                <label>Fax<input asp-for="Form.CabinetFax" maxlength="40" /></label>
-                <label>Contact RDV (mail)<input asp-for="Form.CabinetContact" type="email" maxlength="120" /></label>
                 <label>Durée d'un rendez-vous (minutes)<input asp-for="Form.AppointmentDurationMinutes" type="number" min="1" max="480" /></label>
             </div>
         </section>

@@ -370,6 +370,31 @@ try
         && afterSave.Alerts.Select(a => a.OffsetMinutes).SequenceEqual(new[] { 1440, 60 }) && afterSave.Alerts[0].Label == "Rappel la veille"
         && afterSave.Sms.ApplicationSecret == "CLE-SECRETE" && afterSave.Email.Password == "MDP-SMTP" && afterSave.Email.SenderAddress == "cabinet@example.fr",
         "Page SMS et mail : paramètres et modèles enregistrés, secrets vides gardés");
+    // Page Fiche RDV : en-tête, textes et mise en page de la fiche ; la page SMS et mail ne les efface pas.
+    var fiche = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/FicheRdv"));
+    Check(fiche.Contains("Fiche de rendez-vous") && fiche.Contains("Votre prochain rendez-vous est fixé au :") && fiche.Contains("srcdoc="),
+        "Page Fiche RDV affichée avec l'aperçu");
+    var ficheFields = new Dictionary<string, string>
+    {
+        ["__RequestVerificationToken"] = Token(fiche), ["Form.Cabinet"] = "Cabinet Formulaire", ["Form.Specialty"] = "MALADIES DES YEUX",
+        ["Form.Address"] = "1 rue A, 57000 Metz", ["Form.Phone"] = "03 00 00 00 00", ["Form.Fax"] = "", ["Form.Contact"] = "rdv@example.fr",
+        ["Form.Layout.IntroOne"] = "Votre rendez-vous :", ["Form.Layout.IntroMany"] = "Vos rendez-vous :", ["Form.Layout.NoAppointment"] = "Rien de prévu.",
+        ["Form.Layout.Note"] = "Prévenez-nous en cas d'absence.", ["Form.Layout.MailNote"] = "", ["Form.Layout.MailSubject"] = "{titre} | {cabinet}",
+        ["Form.Layout.FontScalePercent"] = "110", ["Form.Layout.MarginTopMm"] = "15", ["Form.Layout.MarginSideMm"] = "200", ["Form.Layout.ShowForNames"] = "false", ["PreviewFamily"] = "true",
+    };
+    var ficheSaved = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/FicheRdv?handler=Save", new FormUrlEncodedContent(ficheFields))).Content.ReadAsStringAsync());
+    var ficheSettings = app.Services.GetRequiredService<ChatServeur.SmsMail.SmsMailServerSettings>().Load()!;
+    Check(ficheSaved.Contains("Réglages de la fiche RDV enregistrés") && ficheSettings.CabinetContact == "rdv@example.fr" && ficheSettings.CabinetFax == ""
+        && ficheSettings.FamilyCardLayout.IntroMany == "Vos rendez-vous :" && !ficheSettings.FamilyCardLayout.ShowForNames
+        && ficheSettings.FamilyCardLayout.FontScalePercent == 110 && ficheSettings.FamilyCardLayout.MarginSideMm == 40
+        && ficheSettings.Sms.ApplicationSecret == "CLE-SECRETE", "Fiche RDV enregistrée (marge plafonnée, case décochée, autres réglages gardés)");
+    Check(ficheSaved.Contains("Vos rendez-vous :") && ficheSaved.Contains("Famille | Cabinet Formulaire") == false
+        && ficheSaved.Contains("Rendez-vous de la famille | Cabinet Formulaire") && !ficheSaved.Contains("class=\"for\""),
+        "Aperçu : textes enregistrés, objet du mail, sans « Pour … »");
+    await http.PostAsync("/SmsMail?handler=Save", new FormUrlEncodedContent(new Dictionary<string, string>(fields) { ["__RequestVerificationToken"] = Token(System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/SmsMail"))) }));
+    var afterSms = app.Services.GetRequiredService<ChatServeur.SmsMail.SmsMailServerSettings>().Load()!;
+    Check(afterSms.CabinetContact == "rdv@example.fr" && afterSms.CabinetSpecialty == "MALADIES DES YEUX" && afterSms.FamilyCardLayout.FontScalePercent == 110,
+        "Page SMS et mail enregistrée : l'en-tête et la mise en page de la fiche sont gardés");
     fields["Form.Alerts"] = "la veille";
     var badAlert = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/SmsMail?handler=Save", new FormUrlEncodedContent(fields))).Content.ReadAsStringAsync());
     Check(badAlert.Contains("Alerte illisible") && app.Services.GetRequiredService<ChatServeur.SmsMail.SmsMailServerSettings>().Load()!.Alerts.Count == 2,
