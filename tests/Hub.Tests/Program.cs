@@ -551,6 +551,19 @@ try
         "Post-it d'un seul patient supprimé : la famille garde le sien");
     Check((await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601)).Lines.All(l => l.PatientId != 602), "Ligne vidée : supprimée");
 
+    // 15. Une fiche famille longue (Access lent) ne bloque pas les autres postes.
+    FakeAgenda.Delay = TimeSpan.FromSeconds(3);
+    ChatServeur.SmsMail.FutureAgenda.Clear();
+    var slowCard = secretariat.InvokeAsync<Client.SmsMail.Services.FamilyCard>("FamilyCardGet", 601);
+    await Task.Delay(200);
+    var started = DateTime.UtcNow;
+    await oldPc.InvokeAsync<List<EyeChat.SmsMail.DayPostItMember>>("DayPostItTodayPatients");
+    await oldPc.InvokeAsync<int>("GetIdleRoomTimeoutSeconds");
+    await oldPc.InvokeAsync("SendMessage", "Accueil", "Accueil", "A Tous", "pendant la fiche", "", DateTime.Now);
+    Check(DateTime.UtcNow - started < TimeSpan.FromSeconds(2), "Lecture longue de l'agenda : les autres postes ne sont pas bloqués");
+    Check((await slowCard).Members.Count == 2, "La fiche longue aboutit");
+    FakeAgenda.Delay = TimeSpan.Zero;
+
     // 14. Secrétariat par poste : le poste « Sec 2 » est coché ; BM s'y connecte (AG absente) et reçoit les messages du Secrétariat.
     var ag = await Connect(); var bm = await Connect(); var doc = await Connect();
     await ag.InvokeAsync("RegisterUser", "AG", "", "Accueil", "Blue", "PC-SEC1");
@@ -644,12 +657,18 @@ sealed class FakeMailer : ChatServeur.Replies.IReplyMailer
 
 sealed class FakeAgenda : ChatServeur.SmsMail.ISmsMailAgenda
 {
+    /// <summary>Simule un Access lent pour les lectures sur plusieurs jours.</summary>
+    public static TimeSpan Delay = TimeSpan.Zero;
     private static Client.SmsMail.Models.RdvInfo Row(DateTime day) => new()
     {
         Id = 4242, Nom = "AGENDA", Prenom = "Serveur", DateRDV = day, HeureRDV = day.AddHours(9.5), Tel1 = "0612345678"
     };
     public Task<List<Client.SmsMail.Models.RdvInfo>> DayAsync(DateTime day) => Task.FromResult(new List<Client.SmsMail.Models.RdvInfo> { Row(day) });
-    public Task<List<Client.SmsMail.Models.RdvInfo>> RangeAsync(DateTime from, DateTime to) => Task.FromResult(AllRows(from).Where(r => r.HeureRDV.Date <= to.Date).ToList());
+    public async Task<List<Client.SmsMail.Models.RdvInfo>> RangeAsync(DateTime from, DateTime to)
+    {
+        if (Delay > TimeSpan.Zero) await Task.Delay(Delay);
+        return AllRows(from).Where(r => r.HeureRDV.Date <= to.Date).ToList();
+    }
     private static List<Client.SmsMail.Models.RdvInfo> AllRows(DateTime from) => new()
     {
         Row(from.AddDays(2)),

@@ -47,7 +47,7 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
                     PatientId = r.Id, Name = $"{r.Prenom} {r.Nom}".Trim(), City = r.Ville, Phones = PhoneList((r.Tel1, r.Tel1Info), (r.Tel2, r.Tel2Info)),
                 });
 
-        var sizes = families.Memberships(found.Select(f => f.PatientId)).ToDictionary(m => m.PatientId, m => m.Members.Count);
+        var sizes = families.FamilySizes(found.Select(f => f.PatientId));
         foreach (var f in found) f.FamilySize = Math.Max(1, sizes.GetValueOrDefault(f.PatientId, 1));
         return found;
     }

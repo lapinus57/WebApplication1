@@ -35,12 +35,48 @@ namespace ChatServeur
 
         internal static bool IsDatabaseOnly(string methodName) => DatabaseOnlyMethods.Contains(methodName);
 
+        /// <summary>
+        /// Lectures longues (agenda Access, familles, post-it du jour) qui ont leurs propres protections : elles ne prennent le
+        /// verrou commun qu'un instant, pour savoir quel poste appelle. Une fiche famille qui lit 3 ans d'agenda ne bloque plus
+        /// les recherches, les post-it et le chat des autres postes.
+        /// </summary>
+        private static readonly HashSet<string> SlowExternalMethods = new(StringComparer.Ordinal)
+        {
+            nameof(ChatHub.FamilyCardSearch),
+            nameof(ChatHub.FamilyCardGet),
+            nameof(ChatHub.DayPostItGet),
+            nameof(ChatHub.DayPostItSave),
+            nameof(ChatHub.DayPostItDetach),
+            nameof(ChatHub.DayPostItSaveLine),
+            nameof(ChatHub.DayPostItRemovePatient),
+            nameof(ChatHub.DayPostItTodayPatients),
+            nameof(ChatHub.DayPostItAddPerson),
+            nameof(ChatHub.DayPostItCheckFixed),
+            nameof(ChatHub.SmsMailAgendaDay),
+            nameof(ChatHub.SmsMailAgendaRange),
+            nameof(ChatHub.SmsMailAgendaHistory),
+            nameof(ChatHub.SmsMailAgendaPostIts),
+            nameof(ChatHub.SmsMailFamilies),
+            nameof(ChatHub.SmsMailBalance),
+        };
+
+        internal static bool IsSlowExternal(string methodName) => SlowExternalMethods.Contains(methodName);
+
         public async ValueTask<object?> InvokeMethodAsync(
             HubInvocationContext invocationContext,
             Func<HubInvocationContext, ValueTask<object?>> next)
         {
             if (invocationContext.Hub is not ChatHub || IsDatabaseOnly(invocationContext.HubMethodName))
                 return await next(invocationContext);
+
+            if (IsSlowExternal(invocationContext.HubMethodName))
+            {
+                await Gate.WaitAsync();
+                try { ChatHub.RememberCaller(invocationContext.Context); }
+                finally { Gate.Release(); }
+                try { return await next(invocationContext); }
+                finally { ChatHub.ForgetCaller(invocationContext.Context); }
+            }
 
             await Gate.WaitAsync();
             try

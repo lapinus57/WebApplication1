@@ -592,6 +592,23 @@ public sealed class FamilyStore
     }
 
     /// <summary>Pour l'envoi des rappels : la famille de chacun des patients demandés, avec le pourquoi.</summary>
+    /// <summary>Nombre de personnes de la famille de chaque patient (recherche de la fiche famille : rapide, sans les liens).</summary>
+    public Dictionary<int, int> FamilySizes(IEnumerable<int> patientIds)
+    {
+        var ids = patientIds.Where(i => i > 0).Distinct().ToList();
+        var sizes = new Dictionary<int, int>();
+        if (ids.Count == 0) return sizes;
+        using var c = Open();
+        foreach (var chunk in ids.Chunk(500))
+        {
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = $"SELECT m.patient_id, (SELECT COUNT(*) FROM family_member x WHERE x.number = m.number) FROM family_member m WHERE m.patient_id IN ({string.Join(",", chunk)})";
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) sizes[r.GetInt32(0)] = r.GetInt32(1);
+        }
+        return sizes;
+    }
+
     public List<FamilyMembershipDto> Memberships(IEnumerable<int> patientIds)
     {
         var ids = patientIds.Where(i => i > 0).Distinct().ToList();

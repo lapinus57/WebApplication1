@@ -1102,8 +1102,24 @@ namespace ChatServeur
             await SendMessageCoreAsync(sender, room, destinataire, content, avatar);
         }
 
+        private const string CallerItem = "EyeChat.Caller";
+
+        /// <summary>Lectures longues hors du verrou commun : le poste appelant est noté (sous le verrou) avant l'appel.</summary>
+        internal static void RememberCaller(HubCallerContext context)
+            => context.Items[CallerItem] = ConnectedUsers.TryGetValue(context.ConnectionId, out var user) ? user : null;
+
+        internal static void ForgetCaller(HubCallerContext context) => context.Items.Remove(CallerItem);
+
         private bool TryGetCaller(out UserInfo caller)
-            => ConnectedUsers.TryGetValue(Context.ConnectionId, out caller!);
+        {
+            if (Context.Items.TryGetValue(CallerItem, out var remembered))
+            {
+                Context.Items.Remove(CallerItem);
+                caller = (remembered as UserInfo)!;
+                return remembered is UserInfo;
+            }
+            return ConnectedUsers.TryGetValue(Context.ConnectionId, out caller!);
+        }
 
         private async Task SendMessageCoreAsync(string sender, string room, string destinataire, string content, string avatar)
         {
