@@ -454,6 +454,13 @@ try
     try { await secretariat.InvokeAsync<string>("FamilyCardSendMail", 601, "pas-une-adresse", new List<int>()); Check(false, "Adresse invalide refusée"); }
     catch (HubException) { checks++; }
 
+    Check(ChatServeur.SmsMail.FamilyCardService.ParseDate("27/10/90") == new DateTime(1990, 10, 27)
+        && ChatServeur.SmsMail.FamilyCardService.ParseDate("27-10-90") == new DateTime(1990, 10, 27)
+        && ChatServeur.SmsMail.FamilyCardService.ParseDate("27.10.1990") == new DateTime(1990, 10, 27)
+        && ChatServeur.SmsMail.FamilyCardService.ParseDate("271090") == new DateTime(1990, 10, 27)
+        && ChatServeur.SmsMail.FamilyCardService.ParseDate("05/03/30") == new DateTime(1930, 3, 5)
+        && ChatServeur.SmsMail.FamilyCardService.ParseDate("BRUN") == null, "Fiche famille : dates de naissance sous toutes les formes");
+
     // 12. Post-it de famille du jour : une saisie, visible depuis le dossier de chaque membre, sur tous les postes.
     var empty = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601);
     Check(empty.Text == "" && empty.Members.Select(m => m.PatientId).OrderBy(x => x).SequenceEqual(new[] { 601, 602 }), "Post-it du jour : vide, prêt pour toute la famille");

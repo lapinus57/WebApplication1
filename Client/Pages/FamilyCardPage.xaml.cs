@@ -94,7 +94,7 @@ namespace Client.Pages
                 var found = await Server().InvokeAsync<List<FamilyCardCandidate>>("FamilyCardSearch", query);
                 if (FamilyCardSearchBox.Text.Trim() != query) return; // une frappe plus récente a pris le relais
                 FamilyCardResults.ItemsSource = found;
-                var isDate = System.Text.RegularExpressions.Regex.IsMatch(query, @"^\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}$");
+                var isDate = System.Text.RegularExpressions.Regex.IsMatch(query, @"^(\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}|\d{6}|\d{8})$");
                 FamilyCardStatus.Text = found.Count == 0
                     ? isDate
                         ? $"Aucune personne née le {query} dans la base patients du serveur. La recherche par date de naissance a besoin de la base patients "

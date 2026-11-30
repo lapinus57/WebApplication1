@@ -64,7 +64,7 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
     public static DateTime? ParseDate(string text)
     {
         var t = text.Trim();
-        if (DateTime.TryParseExact(t, new[] { "d/M/yyyy", "dd/MM/yyyy", "d/M/yy", "dd/MM/yy", "ddMMyyyy", "yyyy-MM-dd", "d.M.yyyy", "d-M-yyyy" },
+        if (DateTime.TryParseExact(t, new[] { "d/M/yyyy", "dd/MM/yyyy", "d/M/yy", "dd/MM/yy", "ddMMyyyy", "ddMMyy", "yyyy-MM-dd", "d.M.yyyy", "d-M-yyyy", "d.M.yy", "d-M-yy" },
                 CultureInfo.GetCultureInfo("fr-FR"), DateTimeStyles.None, out var d) && d.Year > 1900)
             return d.Year > DateTime.Today.Year ? d.AddYears(-100) : d.Date;
         return null;
