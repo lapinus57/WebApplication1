@@ -16,7 +16,8 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
     SmsMailServerSettings settings, SmsMailHistoryStore history)
 {
     /// <summary>Jusqu'où chercher les rendez-vous à venir.</summary>
-    public const int HorizonDays = 400;
+    /// <summary>Rendez-vous à venir cherchés sur 3 ans : un délai « 2 » (ans) ou un RDV pris très à l'avance tombe au-delà d'un an.</summary>
+    public const int HorizonDays = 1100;
 
     public async Task<List<FamilyCardCandidate>> SearchAsync(string query, DateTime today)
     {

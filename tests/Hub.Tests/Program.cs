@@ -520,6 +520,10 @@ try
     Check(!partial.Fixed && partial.Found == 1 && partial.Expected == 3
         && !(await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601)).Lines.Single(l => l.PatientId == 601).Fixed,
         "4-8-12 : 3 RDV attendus, 1 seul pris → pas ok");
+    await secretariat.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 888, Cotation = "CS", Delay = "1,5" }, new List<int>());
+    var far = (await secretariat.InvokeAsync<List<EyeChat.SmsMail.DayPostItFixedCheck>>("DayPostItCheckFixed", 888)).Single();
+    Check(far.Fixed && far.NextAppointment?.Date == DateTime.Today.AddDays(700), "RDV fixés ? : un rendez-vous à près de 2 ans est trouvé");
+    await secretariat.InvokeAsync("DayPostItRemovePatient", 888);
     Check(EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("6-1") == 2 && EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("1,5") == 1
         && EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("6-1ok") == 2, "Nombre de RDV attendus d'après le délai");
     await secretariat.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 601, Cotation = "CS", Delay = "1,5", Comment = "revoir FO" }, new List<int>());
@@ -645,13 +649,16 @@ sealed class FakeAgenda : ChatServeur.SmsMail.ISmsMailAgenda
         Id = 4242, Nom = "AGENDA", Prenom = "Serveur", DateRDV = day, HeureRDV = day.AddHours(9.5), Tel1 = "0612345678"
     };
     public Task<List<Client.SmsMail.Models.RdvInfo>> DayAsync(DateTime day) => Task.FromResult(new List<Client.SmsMail.Models.RdvInfo> { Row(day) });
-    public Task<List<Client.SmsMail.Models.RdvInfo>> RangeAsync(DateTime from, DateTime to) => Task.FromResult(new List<Client.SmsMail.Models.RdvInfo>
+    public Task<List<Client.SmsMail.Models.RdvInfo>> RangeAsync(DateTime from, DateTime to) => Task.FromResult(AllRows(from).Where(r => r.HeureRDV.Date <= to.Date).ToList());
+    private static List<Client.SmsMail.Models.RdvInfo> AllRows(DateTime from) => new()
     {
         Row(from.AddDays(2)),
         new() { Id = 602, Nom = "BRUN", Prenom = "Eli", DateRDV = DateTime.Today.AddDays(10), HeureRDV = DateTime.Today.AddDays(10).AddHours(14.5) },
         new() { Id = 601, Nom = "BRUN", Prenom = "Ana", DateRDV = DateTime.Today.AddDays(3), HeureRDV = DateTime.Today.AddDays(3).AddHours(10), Email = "ana@example.fr", Remarque = "Remarque privée" },
         new() { Id = 601, Nom = "BRUN", Prenom = "Ana", DateRDV = DateTime.Today.AddDays(-5), HeureRDV = DateTime.Today.AddDays(-5).AddHours(10) },
-    });
+        // Rendez-vous lointain (plus d'un an) : doit être vu par « RDV fixés ? » s'il est dans la période demandée.
+        new() { Id = 888, Nom = "LOIN", Prenom = "Max", DateRDV = DateTime.Today.AddDays(700), HeureRDV = DateTime.Today.AddDays(700).AddHours(9) },
+    };
     public Task<List<Client.SmsMail.Services.AgendaVisit>> HistoryAsync(DateTime today) => Task.FromResult(new List<Client.SmsMail.Services.AgendaVisit>
         { new() { PatientId = 4242, Date = today.AddYears(-1), RdvTime = today.AddYears(-1).AddHours(9), ArrivalTime = today.AddYears(-1).AddHours(8.9) } });
     public Task<Client.SmsMail.Models.SmsMailPostIts> PostItsAsync(DateTime from, DateTime to) => Task.FromResult(new Client.SmsMail.Models.SmsMailPostIts
