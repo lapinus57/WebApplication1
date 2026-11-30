@@ -14,7 +14,7 @@ namespace ChatServeur
             _logger = logger;
             var dataFolder = Path.Combine(AppContext.BaseDirectory, "data");
             // families.db : réponses aux questions et décisions sur les familles, impossibles à recalculer.
-            _databasePaths = new[] { Path.Combine(dataFolder, "chat.db"), Path.Combine(dataFolder, "eyemail.db"), Path.Combine(dataFolder, "sms-mail-history.db"), Path.Combine(dataFolder, "families.db") };
+            _databasePaths = new[] { Path.Combine(dataFolder, "chat.db"), Path.Combine(dataFolder, "eyemail.db"), Path.Combine(dataFolder, "sms-mail-history.db"), Path.Combine(dataFolder, "families.db"), Path.Combine(dataFolder, "day-postits.db") };
             _backupFolder = Path.Combine(dataFolder, "sauvegardes");
         }
 

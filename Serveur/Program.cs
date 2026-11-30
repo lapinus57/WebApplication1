@@ -145,7 +145,8 @@ builder.Services.AddScoped<ChatServeur.SmsMail.FamilyCardService>();
 builder.Services.AddScoped<ChatServeur.Deployment.DeploymentConfigurationStore>();
 builder.Services.AddScoped<ChatServeur.Deployment.DeploymentEditor>();
 // Post-it de famille du jour (data\day-postits.db) : affiché sur les postes à l'ouverture d'un dossier StudioV.
-builder.Services.AddSingleton(new ChatServeur.Families.DayPostItStore(Path.Combine(dbFolder, "day-postits.db")));
+builder.Services.AddSingleton(new ChatServeur.Families.DayPostItStore(Path.Combine(dbFolder, "day-postits.db"),
+    builder.Configuration.GetValue("DayPostIt:KeepDays", ChatServeur.Families.DayPostItStore.DefaultKeepDays)));
 builder.Services.AddScoped<ChatServeur.SmsMail.DayPostItService>();
 // Familles reconstituées (agenda, photo Vitale, exports des paiements, décisions manuelles) : data/families.db.
 builder.Services.AddSingleton(new ChatServeur.Families.FamilyStore(Path.Combine(dbFolder, "families.db")));

@@ -10,12 +10,15 @@ namespace ChatServeur.Families;
 /// </summary>
 public sealed class DayPostItStore
 {
-    public const int KeepDays = 30;
+    /// <summary>Durée de conservation par défaut (un peu plus d'un an : phase de test) ; réglage « DayPostIt:KeepDays ».</summary>
+    public const int DefaultKeepDays = 400;
+    public int KeepDays { get; }
     private readonly string _connectionString;
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
-    public DayPostItStore(string path)
+    public DayPostItStore(string path, int keepDays = DefaultKeepDays)
     {
+        KeepDays = Math.Max(1, keepDays);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         _connectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
         using var c = Open();

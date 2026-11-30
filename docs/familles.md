@@ -78,7 +78,7 @@ Un seul post-it **par famille et par jour**, gardé par le serveur (`data\day-po
 dans le dossier de chaque membre de la famille, sur tous les postes, et se met à jour sur les autres postes pendant la
 saisie. La croix à côté d'un nom retire la personne de ce post-it (elle aura le sien) : utile si la famille est mal
 regroupée ou si elle est séparée dans la journée (la famille du post-it est figée à la première saisie). Texte effacé :
-post-it supprimé. Les post-it de plus de 30 jours sont effacés.
+post-it supprimé. Les post-it sont gardés 400 jours (un peu plus d'un an), puis effacés ; réglage `DayPostIt:KeepDays` dans `appsettings.json` (nombre de jours). La base `data\day-postits.db` est dans la sauvegarde quotidienne.
 Saisie sur deux postes en même temps : rien n'est écrasé. Le poste qui enregistre en second reçoit le texte de l'autre
 et le fusionne ligne par ligne (ses lignes, puis les nouvelles lignes de l'autre poste à la fin), en l'indiquant. Les post-it de StudioV ne sont jamais touchés.
 
