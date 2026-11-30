@@ -45,7 +45,7 @@ namespace Client
             {
                 presenter.IsAlwaysOnTop = true;
                 presenter.IsMaximizable = false;
-                presenter.IsMinimizable = false;
+                presenter.IsMinimizable = true; // la croix réduit le post-it dans la barre des tâches
             }
             _appWindow.Resize(new Windows.Graphics.SizeInt32(470, 500));
             var area = DisplayArea.GetFromWindowId(id, DisplayAreaFallback.Primary).WorkArea;
@@ -58,8 +58,14 @@ namespace Client
             foreach (var ordo in DayPostItLine.Ordonnances)
                 OrdoShortcuts.Children.Add(Shortcut(ordo, () => OrdoBox.Text = Toggle(OrdoBox.Text, ordo)));
             ApplyMode();
-            // Fermer cache seulement la fenêtre : elle se rouvrira au prochain dossier.
-            _appWindow.Closing += async (_, args) => { args.Cancel = true; await SaveAllAsync(); _appWindow.Hide(); };
+            // La croix réduit le post-it dans la barre des tâches (un clic sur son icône le fait revenir) ; il revient aussi
+            // tout seul au prochain dossier ouvert. Il n'est caché que quand le dossier est fermé dans StudioV.
+            _appWindow.Closing += async (_, args) =>
+            {
+                args.Cancel = true;
+                await SaveAllAsync();
+                if (_appWindow.Presenter is OverlappedPresenter p) p.Minimize();
+            };
             // Relecture de sécurité (avis perdu pendant une coupure réseau…) : seulement la base des post-it, pas Access.
             _refreshTimer = DispatcherQueue.CreateTimer();
             _refreshTimer.Interval = TimeSpan.FromSeconds(15);
@@ -146,13 +152,25 @@ namespace Client
                 }
                 if (_note?.PatientId != patientId) _excluded.Clear();
                 Show(note);
-                _appWindow.Show(false); // au-dessus de StudioV, sans lui prendre le clavier
+                ShowWithoutFocus();
             }
             catch (Exception ex)
             {
                 StatusText.Text = "Post-it indisponible : " + ex.Message;
             }
         }
+
+        /// <summary>Affiche (ou fait revenir s'il était réduit) le post-it au-dessus de StudioV, sans lui prendre le clavier.</summary>
+        private void ShowWithoutFocus()
+        {
+            _appWindow.Show(false);
+            if (_appWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized })
+                ShowWindow(WindowNative.GetWindowHandle(this), SwShowNoActivate);
+        }
+
+        private const int SwShowNoActivate = 4;
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr window, int command);
 
         /// <summary>Dossier fermé dans StudioV : enregistre et cache la fenêtre.</summary>
         public async Task HideForClosedDossierAsync()

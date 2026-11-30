@@ -110,6 +110,9 @@ serveur »).
 champ 1 disparaît ; le champ 2 montre toutes les lignes (celle du dossier ouvert en premier), et la fenêtre ne s'ouvre que
 si la famille a déjà un post-it aujourd'hui. Le même écran active ou désactive le post-it du jour sur le poste.
 
+**Croix de la fenêtre** : le post-it est enregistré et **réduit dans la barre des tâches** (un clic sur son icône le fait
+revenir) ; il revient aussi tout seul au prochain dossier ouvert. Il n'est caché que quand le dossier est fermé dans StudioV.
+
 **Supprimer le post-it** (bas de la fenêtre, après « Êtes-vous sûr ? ») : efface la ligne du jour du patient ouvert et le
 retire du post-it de la famille ; les autres membres gardent le leur. Un post-it qui n'a plus personne disparaît.
 
