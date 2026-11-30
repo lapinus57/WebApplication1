@@ -15,6 +15,7 @@ public static class SecretariatPostes
     private static HashSet<string> _postes = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Mode du post-it du jour choisi pour chaque poste (seulement ceux qui ne sont pas « réglé sur le poste »).</summary>
     private static Dictionary<string, string> _postIt = new(StringComparer.OrdinalIgnoreCase);
+    private static Dictionary<string, string> _hotKeys = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Prévenu quand la liste change (le hub met à jour les postes connectés).</summary>
     public static event Action? Changed;
@@ -38,7 +39,10 @@ public static class SecretariatPostes
             var mode = !string.IsNullOrWhiteSpace(workstationName) && _postIt.TryGetValue(workstationName.Trim(), out var byName) ? byName
                 : !string.IsNullOrWhiteSpace(machineName) && _postIt.TryGetValue(machineName.Trim(), out var byMachine) ? byMachine
                 : EyeChat.SmsMail.DayPostItMode.Local;
-            return new EyeChat.SmsMail.WorkstationPolicy { DayPostIt = mode };
+            var keys = !string.IsNullOrWhiteSpace(workstationName) && _hotKeys.TryGetValue(workstationName.Trim(), out var k1) ? k1
+                : !string.IsNullOrWhiteSpace(machineName) && _hotKeys.TryGetValue(machineName.Trim(), out var k2) ? k2
+                : EyeChat.SmsMail.HotKeysMode.Local;
+            return new EyeChat.SmsMail.WorkstationPolicy { DayPostIt = mode, HotKeys = keys };
         }
     }
 
@@ -47,6 +51,7 @@ public static class SecretariatPostes
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var postIt = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var hotKeys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         try
         {
             if (!string.IsNullOrWhiteSpace(deploymentJson) && JsonNode.Parse(deploymentJson) is JsonObject root
@@ -58,6 +63,8 @@ public static class SecretariatPostes
                     if (flag is JsonValue f && f.TryGetValue<bool>(out var on) && on && Text("Name").Trim().Length > 0) names.Add(Text("Name").Trim());
                     var mode = EyeChat.SmsMail.DayPostItMode.Normalize(Text("DayPostIt"));
                     if (mode != EyeChat.SmsMail.DayPostItMode.Local && Text("Name").Trim().Length > 0) postIt[Text("Name").Trim()] = mode;
+                    var keys = EyeChat.SmsMail.HotKeysMode.Normalize(Text("HotKeys"));
+                    if (keys != EyeChat.SmsMail.HotKeysMode.Local && Text("Name").Trim().Length > 0) hotKeys[Text("Name").Trim()] = keys;
                 }
         }
         catch (JsonException) { }
@@ -65,9 +72,11 @@ public static class SecretariatPostes
         lock (Gate)
         {
             changed = !names.SetEquals(_postes) || postIt.Count != _postIt.Count
-                || postIt.Any(p => !_postIt.TryGetValue(p.Key, out var old) || old != p.Value);
+                || postIt.Any(p => !_postIt.TryGetValue(p.Key, out var old) || old != p.Value)
+                || hotKeys.Count != _hotKeys.Count || hotKeys.Any(p => !_hotKeys.TryGetValue(p.Key, out var old) || old != p.Value);
             _postes = names;
             _postIt = postIt;
+            _hotKeys = hotKeys;
         }
         if (changed) Changed?.Invoke();
     }

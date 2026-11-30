@@ -99,11 +99,11 @@
         {
             <div class="registry-table-wrap">
                 <table class="registry-list">
-                    <thead><tr><th>Poste</th><th>Secrétariat</th><th>Post-it du jour</th>@foreach (var slot in DeploymentWorkstationEdit.Slots) { <th>@DeploymentWorkstationEdit.SlotLabel(slot)</th> }<th></th></tr></thead>
+                    <thead><tr><th>Poste</th><th>Secrétariat</th><th>Post-it du jour</th><th>Raccourcis</th>@foreach (var slot in DeploymentWorkstationEdit.Slots) { <th>@DeploymentWorkstationEdit.SlotLabel(slot)</th> }<th></th></tr></thead>
                     <tbody>
                     @foreach (var w in c.Workstations)
                     {
-                        <tr><td>@w.Name</td><td>@(w.Secretariat ? "reçoit" : "")</td><td>@(string.IsNullOrEmpty(w.DayPostIt) ? "" : EyeChat.SmsMail.DayPostItMode.Label(w.DayPostIt))</td>
+                        <tr><td>@w.Name</td><td>@(w.Secretariat ? "reçoit" : "")</td><td>@(string.IsNullOrEmpty(w.DayPostIt) ? "" : EyeChat.SmsMail.DayPostItMode.Label(w.DayPostIt))</td><td>@(string.IsNullOrEmpty(w.HotKeys) ? "" : EyeChat.SmsMail.HotKeysMode.Label(w.HotKeys))</td>
                         @foreach (var id in new[] { w.ShiftF9Exam, w.CtrlF9Exam, w.ShiftF10Exam, w.CtrlF10Exam, w.ShiftF11Exam, w.CtrlF11Exam, w.ShiftF12Exam, w.CtrlF12Exam })
                         {
                             <td title="@id">@Model.ExamName(id)</td>
@@ -131,7 +131,17 @@
                     }
                     </select>
                 </label>
+                <label>Raccourcis clavier (F5 à F12, Ctrl+E)
+                    <select name="PosteForm.HotKeys">
+                    @foreach (var mode in EyeChat.SmsMail.HotKeysMode.All)
+                    {
+                        <option value="@mode" selected="@(mode == EyeChat.SmsMail.HotKeysMode.Normalize(Model.PosteForm.HotKeys))">@EyeChat.SmsMail.HotKeysMode.Label(mode)</option>
+                    }
+                    </select>
+                </label>
             </div>
+            <p class="registry-help">Raccourcis désactivés : EyeChat n'intercepte plus F5 à F12 ni Ctrl+E, ces touches gardent leur rôle dans StudioV
+                et les autres logiciels.</p>
             <p class="registry-help">Post-it du jour : <em>Saisie</em> pour les postes qui saisissent la ligne du patient (cotation, prochain RDV,
                 ordonnance), <em>Lecture seule</em> pour l'encaissement (seulement le post-it de la famille), <em>Désactivé</em> sans post-it.
                 Appliqué aussitôt aux postes connectés ; « Réglé sur le poste » laisse le choix dans Paramètres → Système du poste.</p>

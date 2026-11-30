@@ -212,8 +212,9 @@ try
     var postePage = await PostConfig("SavePoste", new() { ["PosteForm.Name"] = "Ortho 9", ["PosteForm.Exams[ShiftF9Exam]"] = "0fd57f3d-3e0f-46cf-8800-ff5a5a969449" });
     Check(postePage.Contains("Poste « Ortho 9 » ajouté") && postePage.Contains("2 poste(s)"), "Poste ajouté avec son raccourci");
     await PostConfig("SavePoste", new() { ["PosteOriginal"] = "PC-ACCUEIL", ["PosteForm.Name"] = "PC-ACCUEIL", ["PosteForm.Exams[CtrlF12Exam]"] = "0fd57f3d-3e0f-46cf-8800-ff5a5a969449" });
-    var secPage = await PostConfig("SavePoste", new() { ["PosteForm.Name"] = "Sec 1", ["PosteForm.Secretariat"] = "true", ["PosteForm.DayPostIt"] = "read" });
-    Check(secPage.Contains(">Lecture seule (encaissement)</td>") && ChatServeur.Deployment.SecretariatPostes.PolicyFor("Sec 1", null).DayPostIt == "read",
+    var secPage = await PostConfig("SavePoste", new() { ["PosteForm.Name"] = "Sec 1", ["PosteForm.Secretariat"] = "true", ["PosteForm.DayPostIt"] = "read", ["PosteForm.HotKeys"] = "off" });
+    Check(secPage.Contains(">Lecture seule (encaissement)</td>") && ChatServeur.Deployment.SecretariatPostes.PolicyFor("Sec 1", null).DayPostIt == "read"
+        && ChatServeur.Deployment.SecretariatPostes.PolicyFor("Sec 1", null).HotKeys == "off" && secPage.Contains(">Désactivés</td>"),
         "Post-it du jour réglé par poste");
     Check(secPage.Contains("Messages du Secrétariat reçus sur : <strong>Sec 1</strong>") && secPage.Contains(">reçoit</td>") && ChatServeur.Deployment.SecretariatPostes.Matches("Sec 1", "PC-X")
         && !ChatServeur.Deployment.SecretariatPostes.Matches("Ortho 9", "PC-Y"), "Poste coché « Secrétariat »");

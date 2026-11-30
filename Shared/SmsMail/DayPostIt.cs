@@ -159,5 +159,24 @@ namespace EyeChat.SmsMail
     public sealed class WorkstationPolicy
     {
         public string DayPostIt { get; set; } = DayPostItMode.Local;
+        /// <summary>Raccourcis clavier (F5 à F12, Ctrl+E) : "" réglé sur le poste, "on", "off".</summary>
+        public string HotKeys { get; set; } = HotKeysMode.Local;
+    }
+
+    public static class HotKeysMode
+    {
+        public const string Local = "";
+        public const string On = "on";
+        public const string Off = "off";
+        public static readonly string[] All = { Local, On, Off };
+
+        public static string Normalize(string? mode) => All.Contains((mode ?? "").Trim().ToLowerInvariant()) ? (mode ?? "").Trim().ToLowerInvariant() : Local;
+
+        public static string Label(string? mode) => Normalize(mode) switch
+        {
+            On => "Activés",
+            Off => "Désactivés",
+            _ => "Réglés sur le poste",
+        };
     }
 }

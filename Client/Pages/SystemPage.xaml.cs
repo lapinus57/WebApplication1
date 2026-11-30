@@ -137,6 +137,12 @@ namespace Client.Pages
         /// <summary>Réglages du post-it du jour, propres à ce poste (encaissement : lecture seule).</summary>
         private void LoadDayPostItSettings()
         {
+            HotKeysSwitch.IsOn = Services.HotKeyService.Enabled;
+            if (Services.HotKeyService.ServerMode != EyeChat.SmsMail.HotKeysMode.Local)
+            {
+                HotKeysSwitch.IsEnabled = false;
+                HotKeysSwitch.Header = "Raccourcis clavier : " + EyeChat.SmsMail.HotKeysMode.Label(Services.HotKeyService.ServerMode) + " (réglé par le serveur)";
+            }
             DayPostItSwitch.IsOn = DayPostItWindow.Enabled;
             DayPostItLineSwitch.IsOn = DayPostItWindow.LineEditing;
             DayPostItLineSwitch.IsEnabled = DayPostItSwitch.IsOn;
@@ -147,6 +153,13 @@ namespace Client.Pages
                 DayPostItSwitch.Header = "Post-it du jour : " + EyeChat.SmsMail.DayPostItMode.Label(DayPostItWindow.ServerMode) + " (réglé par le serveur)";
             }
             _dayPostItLoaded = true;
+        }
+
+        private void HotKeys_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_dayPostItLoaded) return;
+            AppSettings.Set(Services.HotKeyService.EnabledKey, HotKeysSwitch.IsOn ? "true" : "false");
+            App.ApplyHotKeys();
         }
 
         private void DayPostIt_Toggled(object sender, RoutedEventArgs e)

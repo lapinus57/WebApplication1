@@ -560,8 +560,9 @@ try
     await doc.InvokeAsync("SendMessage", "Docteur2", "Salle 1", "Secrétariat", "Second patient", "", DateTime.Now);
     Check(await onAg2.Task.WaitAsync(timeout) == "Second patient", "Poste reconnu par son nom Windows");
     // Post-it du jour réglé par poste sur le serveur : envoyé à la connexion et à chaque changement.
-    ChatServeur.Deployment.SecretariatPostes.Load("""{ "Workstations": [ { "Name": "Sec 2", "DayPostIt": "read" }, { "Name": "PC-DOC", "DayPostIt": "edit" } ] }""");
-    Check((await bm.InvokeAsync<EyeChat.SmsMail.WorkstationPolicy>("ReportWorkstation", "Sec 2")).DayPostIt == "read", "Post-it du poste : lecture seule (encaissement)");
+    ChatServeur.Deployment.SecretariatPostes.Load("""{ "Workstations": [ { "Name": "Sec 2", "DayPostIt": "read", "HotKeys": "off" }, { "Name": "PC-DOC", "DayPostIt": "edit" } ] }""");
+    var bmPolicy = await bm.InvokeAsync<EyeChat.SmsMail.WorkstationPolicy>("ReportWorkstation", "Sec 2");
+    Check(bmPolicy.DayPostIt == "read" && bmPolicy.HotKeys == "off", "Poste : post-it en lecture seule, raccourcis désactivés");
     var pushed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
     doc.On<EyeChat.SmsMail.WorkstationPolicy>("WorkstationPolicyChanged", p => pushed.TrySetResult(p.DayPostIt));
     await ChatServeur.ChatHub.PushPoliciesAsync(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<ChatServeur.ChatHub>>().Clients);

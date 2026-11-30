@@ -51,3 +51,10 @@ son poste et devient secrétaire). Un compte du groupe Secrétariat connecté su
 changement s'applique aussitôt aux postes connectés. Le poste est reconnu par son nom de configuration (« Sec 1 », annoncé
 par les postes à jour) ou par le nom Windows de l'ordinateur. Aucun poste coché : comme avant, d'après le groupe
 Secrétariat des utilisateurs.
+
+### Raccourcis clavier
+
+Paramètres → Système → « Raccourcis clavier (F5 à F12, Ctrl+E) » sur le poste, ou Configuration → Postes → « Raccourcis
+clavier » sur le serveur (*Réglés sur le poste*, *Activés*, *Désactivés* ; le réglage du serveur l'emporte et grise
+l'interrupteur du poste). Désactivés, EyeChat n'intercepte plus ces touches : elles gardent leur rôle dans StudioV et les
+autres logiciels. Appliqué aussitôt, sans redémarrer.

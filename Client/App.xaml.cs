@@ -125,14 +125,7 @@ namespace Client
                 ChatService.WorkstationPolicyReceived += ApplyWorkstationPolicy;
                 StartStudioPostIt();
 
-                try
-                {
-                    HotKeys.Start();
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogException("[App] Global keyboard shortcuts could not be initialized", ex, "CLI25");
-                }
+                ApplyHotKeys();
 
                 Logger.Log("[App] Fenêtre principale activée.");
             }
@@ -269,13 +262,33 @@ namespace Client
         /// </summary>
         private bool _dayPostItSubscribed;
 
-        /// <summary>Le serveur décide du post-it de ce poste (Configuration → Postes) : mémorisé et appliqué aussitôt.</summary>
+        /// <summary>Le serveur décide du post-it et des raccourcis de ce poste (Configuration → Postes) : mémorisé et appliqué aussitôt.</summary>
         private void ApplyWorkstationPolicy(EyeChat.SmsMail.WorkstationPolicy policy)
         {
+            var keys = EyeChat.SmsMail.HotKeysMode.Normalize(policy.HotKeys);
+            if (keys != Services.HotKeyService.ServerMode)
+            {
+                AppSettings.Set(Services.HotKeyService.ServerModeKey, keys);
+                ApplyHotKeys();
+            }
             var mode = EyeChat.SmsMail.DayPostItMode.Normalize(policy.DayPostIt);
             if (mode == DayPostItWindow.ServerMode) return;
             AppSettings.Set(DayPostItWindow.ServerModeKey, mode);
             DayPostItSettingsChanged();
+        }
+
+        /// <summary>Active ou coupe les raccourcis clavier globaux selon le réglage (sans redémarrer).</summary>
+        public static void ApplyHotKeys()
+        {
+            try
+            {
+                if (Services.HotKeyService.Enabled) HotKeys.Start();
+                else HotKeys.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogException("[App] Global keyboard shortcuts could not be initialized", ex, "CLI25");
+            }
         }
 
         /// <summary>Réglages du post-it changés dans Paramètres → Système : appliqués sans redémarrer.</summary>

@@ -18,6 +18,7 @@
                                         <ToggleSwitch x:Name="ReminderPageSwitch" Header="Afficher la page de rappel" IsOn="{x:Bind ShowReminderPage, Mode=TwoWay}" Toggled="ReminderPageSwitch_Toggled"/>
                                         <ToggleSwitch x:Name="SlashCommandsSwitch" Header="Afficher la liste des commandes" IsOn="{x:Bind ShowSlashCommands, Mode=TwoWay}" Toggled="SlashCommandsSwitch_Toggled"/>
                                         <ToggleSwitch x:Name="AutoRestartSwitch" Header="Rouvrir automatiquement le client après fermeture" IsOn="{x:Bind AutoRestartOnClose, Mode=TwoWay}" Toggled="AutoRestartSwitch_Toggled"/>
+                                        <ToggleSwitch x:Name="HotKeysSwitch" Header="Raccourcis clavier (F5 à F12, Ctrl+E)" Toggled="HotKeys_Toggled"/>
                                         <ToggleSwitch x:Name="DayPostItSwitch" Header="Post-it du jour (ouvert avec les dossiers StudioV)" Toggled="DayPostIt_Toggled"/>
                                         <ToggleSwitch x:Name="DayPostItLineSwitch" Header="Post-it : saisie de la ligne du patient (cotation, prochain RDV, ordonnance)"
                                                       OffContent="Lecture seule (encaissement : seulement le post-it de la famille)" OnContent="Saisie" Toggled="DayPostIt_Toggled"/>

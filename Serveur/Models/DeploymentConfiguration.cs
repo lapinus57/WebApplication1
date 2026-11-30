@@ -27,5 +27,7 @@ namespace ChatServeur
         public bool Secretariat { get; set; }
         /// <summary>Post-it du jour : "" réglé sur le poste, "off", "edit" (saisie), "read" (lecture seule).</summary>
         public string DayPostIt { get; set; } = string.Empty;
+        /// <summary>Raccourcis clavier : "" réglés sur le poste, "on", "off".</summary>
+        public string HotKeys { get; set; } = string.Empty;
     }
 }
