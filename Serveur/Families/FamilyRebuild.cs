@@ -51,6 +51,9 @@ public sealed class FamilyRebuild(IServiceScopeFactory scopes, FamilyStore store
     public bool NeedsRebuildAtStartup()
         => store.FamilyCount() == 0 || store.Meta("engine_version") != EngineVersion;
 
+    /// <summary>Après un calcul échoué, nouvel essai au bout de ce délai (au lieu d'attendre la nuit).</summary>
+    public static readonly TimeSpan RetryAfterFailure = TimeSpan.FromHours(1);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
@@ -68,8 +71,20 @@ public sealed class FamilyRebuild(IServiceScopeFactory scopes, FamilyStore store
             var now = DateTime.Now;
             var next = now.Date.AddHours(hour);
             if (next <= now) next = next.AddDays(1);
-            await Task.Delay(next - now, stoppingToken);
-            if (Start()) logger.LogInformation("Recalcul nocturne des familles démarré.");
+            // Calcul échoué (Access pas encore réglé, fichier indisponible…) : nouvel essai dans l'heure, sans attendre la nuit.
+            bool failed;
+            lock (_gate) failed = _status.Failed && !_status.Running;
+            var wait = failed && next - now > RetryAfterFailure ? RetryAfterFailure : next - now;
+            await Task.Delay(wait, stoppingToken);
+            if (DateTime.Now >= next)
+            {
+                if (Start()) logger.LogInformation("Recalcul nocturne des familles démarré.");
+            }
+            else
+            {
+                lock (_gate) failed = _status.Failed && !_status.Running;
+                if (failed && Start()) logger.LogInformation("Familles : nouvel essai du calcul après un échec.");
+            }
         }
     }
 
@@ -114,7 +129,11 @@ public sealed class FamilyRebuild(IServiceScopeFactory scopes, FamilyStore store
         catch (Exception ex)
         {
             // Les erreurs d'Access (fichier, droits, pilote, colonne) ne contiennent pas de données patient.
-            var message = $"Calcul échoué : {ex.Message.Trim()} Les familles précédentes sont conservées.";
+            var hint = ex.Message.Contains("cannot find the input table", StringComparison.OrdinalIgnoreCase)
+                ? " La table de l'agenda est introuvable dans la base Access réglée : vérifiez le fichier (administration → Réglages Access)."
+                : ex.Message.Contains("could not find file", StringComparison.OrdinalIgnoreCase) || ex.Message.Contains("introuvable", StringComparison.OrdinalIgnoreCase)
+                    ? " Vérifiez le chemin de la base Access (administration → Réglages Access)." : "";
+            var message = $"Calcul échoué : {ex.Message.Trim()}{hint} Les familles précédentes sont conservées ; nouvel essai dans l'heure.";
             logger.LogError("SER30: Recalcul des familles échoué ({Type}) : {Message}", ex.GetType().Name, ex.Message);
             store.SetMeta("last_run_message", message);
             lock (_gate) _status = _status with { Running = false, Failed = true, Message = message };

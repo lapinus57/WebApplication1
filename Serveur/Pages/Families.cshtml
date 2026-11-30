@@ -18,7 +18,7 @@
     <section class="registry-card registry-import">
         <div><strong>@Model.FamilyCount.ToString("N0", fr) famille(s), dont @Model.ToReviewCount.ToString("N0", fr) à vérifier</strong>
             <p>Dernier calcul : @Model.LastRun — @Model.LastRunMessage</p>
-            <p class="registry-help">Recalcul automatique chaque nuit à @Model.NightlyHour h (réglage <code>Families:NightlyHour</code>). @Model.DecisionCount décision(s) prise(s) à la main, appliquée(s) à chaque calcul.</p></div>
+            <p class="registry-help">Recalcul automatique chaque nuit à @Model.NightlyHour h (réglage <code>Families:NightlyHour</code>) ; après un échec, nouvel essai toutes les heures. @Model.DecisionCount décision(s) prise(s) à la main, appliquée(s) à chaque calcul.</p></div>
         <form method="post" asp-page-handler="Rebuild"><button type="submit" disabled="@Model.RebuildStatus.Running">Recalculer maintenant</button></form>
         @if (Model.RebuildStatus.Running) { <form method="post" asp-page-handler="Cancel"><button class="secondary" type="submit">Interrompre</button></form> }
         <p id="registry-progress" class="@(Model.RebuildStatus.Failed ? "registry-error" : "")" data-running="@((Model.WatchRebuild || Model.RebuildStatus.Running) ? "true" : "false")" role="status">@Model.RebuildStatus.Message</p>
