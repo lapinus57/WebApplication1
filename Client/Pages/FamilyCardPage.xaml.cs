@@ -94,7 +94,13 @@ namespace Client.Pages
                 var found = await Server().InvokeAsync<List<FamilyCardCandidate>>("FamilyCardSearch", query);
                 if (FamilyCardSearchBox.Text.Trim() != query) return; // une frappe plus récente a pris le relais
                 FamilyCardResults.ItemsSource = found;
-                FamilyCardStatus.Text = found.Count == 0 ? "Personne trouvée. (La recherche utilise la base patients du serveur : pensez à l'importer dans l'administration → Base patients.)"
+                var isDate = System.Text.RegularExpressions.Regex.IsMatch(query, @"^\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}$");
+                FamilyCardStatus.Text = found.Count == 0
+                    ? isDate
+                        ? $"Aucune personne née le {query} dans la base patients du serveur. La recherche par date de naissance a besoin de la base patients "
+                          + "(administration du serveur → Base patients) ; sinon, tapez le nom."
+                        : "Aucune personne trouvée. (La recherche utilise la base patients du serveur, ou à défaut les rendez-vous à venir : "
+                          + "pensez à importer la base dans l'administration → Base patients.)"
                     : found.Count == 1 ? "Choisissez la personne pour créer la fiche." : $"{found.Count} personnes trouvées : choisissez la bonne.";
                 if (found.Count == 1) FamilyCardResults.SelectedIndex = 0;
             }

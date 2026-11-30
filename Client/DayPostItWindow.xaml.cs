@@ -332,6 +332,7 @@ namespace Client
             var dialog = new ContentDialog
             {
                 XamlRoot = Root.XamlRoot,
+                RequestedTheme = ElementTheme.Light,
                 Title = "Supprimer le post-it de " + name + " ?",
                 Content = "Êtes-vous sûr ? Sa ligne d'aujourd'hui est effacée et il quitte le post-it de la famille. "
                     + "Les autres membres gardent le leur. Cette action ne peut pas être annulée.",
