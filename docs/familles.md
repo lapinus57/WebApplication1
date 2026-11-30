@@ -110,7 +110,7 @@ serveur »).
 champ 1 disparaît ; le champ 2 montre toutes les lignes (celle du dossier ouvert en premier), et la fenêtre ne s'ouvre que
 si la famille a déjà un post-it aujourd'hui. Le même écran active ou désactive le post-it du jour sur le poste.
 
-**Supprimer ce patient** (bas de la fenêtre, après « Êtes-vous sûr ? ») : efface la ligne du jour du patient ouvert et le
+**Supprimer le post-it** (bas de la fenêtre, après « Êtes-vous sûr ? ») : efface la ligne du jour du patient ouvert et le
 retire du post-it de la famille ; les autres membres gardent le leur. Un post-it qui n'a plus personne disparaît.
 
 **+ personne** : propose les patients qui ont rendez-vous aujourd'hui, pour regrouper dans ce post-it des personnes sans

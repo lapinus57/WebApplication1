@@ -65,7 +65,7 @@
                     ToolTipService.ToolTip="Le serveur cherche le prochain RDV de chacun dans l'agenda et met « ok » s'il est pris" />
             <Button x:Name="FamilyCardButton" Content="Fiche RDV" Click="FamilyCard_Click"
                     ToolTipService.ToolTip="Fiche des rendez-vous à venir de la famille (imprimer ou envoyer par mail)" />
-            <Button x:Name="RemovePatientButton" Content="Supprimer ce patient" Click="RemovePatient_Click" Foreground="#B42318"
+            <Button x:Name="RemovePatientButton" Content="Supprimer le post-it" Click="RemovePatient_Click" Foreground="#B42318"
                     ToolTipService.ToolTip="Supprime le post-it du jour de ce patient seulement (sa ligne) ; la famille garde le sien" />
         </StackPanel>
         <TextBlock x:Name="StatusText" Grid.Row="4" Foreground="#5A5A5A" FontSize="11" TextWrapping="Wrap" />
