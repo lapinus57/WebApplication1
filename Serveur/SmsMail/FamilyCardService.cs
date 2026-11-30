@@ -39,7 +39,7 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
 
         // Base patients vide (import pas encore fait) : patients ayant un RDV à venir, par leur nom.
         if (found.Count == 0 && !birth.HasValue && !await patients.Patients.AnyAsync())
-            foreach (var r in (await agenda.RangeAsync(today, today.AddDays(HorizonDays)))
+            foreach (var r in (await FutureAgenda.RangeAsync(agenda, today))
                          .Where(r => r.Id > 0 && words.All(w => EyeMailColumns.SearchText(r.Nom, r.Prenom, r.NomJeuneFille).Contains(w)))
                          .GroupBy(r => r.Id).Select(g => g.First()).Take(40))
                 found.Add(new FamilyCardCandidate
@@ -79,7 +79,7 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
         var stored = membership != null ? families.Families(number: membership.FamilyNumber).FirstOrDefault() : null;
         var codes = ids.Select(i => i.ToString(CultureInfo.InvariantCulture)).ToList();
         var known = await patients.Patients.AsNoTracking().Where(p => codes.Contains(p.AccessPatientId)).ToListAsync();
-        var rdvs = (await agenda.RangeAsync(today, today.AddDays(HorizonDays))).Where(r => ids.Contains(r.Id) && r.HeureRDV >= DateTime.Now.AddMinutes(-30)).ToList();
+        var rdvs = (await FutureAgenda.RangeAsync(agenda, today)).Where(r => ids.Contains(r.Id) && r.HeureRDV >= DateTime.Now.AddMinutes(-30)).ToList();
 
         string NameOf(int id)
         {

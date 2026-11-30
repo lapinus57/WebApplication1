@@ -117,12 +117,31 @@ namespace Client.Pages
         public async Task LoadFamilyCardAsync(int patientId)
         {
             FamilyCardPrintButton.IsEnabled = FamilyCardMailButton.IsEnabled = false;
-            FamilyCardStatus.Text = "Création de la fiche…";
+            FamilyCardStatus.Text = "Création de la fiche : lecture des rendez-vous à venir sur le serveur…";
             try
             {
-                _familyCard = await Server().InvokeAsync<FamilyCard>("FamilyCardGet", patientId);
+                // Limite de temps : la page ne reste plus bloquée si le serveur ou Access ne répond pas.
+                using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(90)))
+                {
+                    try { _familyCard = await Server().InvokeAsync<FamilyCard>("FamilyCardGet", patientId, limit.Token); }
+                    catch (OperationCanceledException)
+                    {
+                        FamilyCardStatus.Text = "Le serveur n'a pas répondu en 90 secondes (lecture de l'agenda Access). Réessayez ; si cela se reproduit, "
+                            + "vérifiez l'accès du serveur à l'agenda (administration → Réglages Access).";
+                        return;
+                    }
+                }
                 _familyCardExcluded.Clear();
-                await FamilyCardPreview.EnsureCoreWebView2Async();
+                FamilyCardStatus.Text = "Création de la fiche : préparation de l'aperçu…";
+                // L'aperçu (WebView2) peut ne pas démarrer, par exemple si un ancien EyeChat tourne encore en arrière-plan.
+                var preview = FamilyCardPreview.EnsureCoreWebView2Async().AsTask();
+                if (await Task.WhenAny(preview, Task.Delay(TimeSpan.FromSeconds(20))) != preview)
+                {
+                    FamilyCardStatus.Text = "L'aperçu de la fiche ne démarre pas sur ce poste (composant WebView2). Fermez complètement EyeChat "
+                        + "(icône près de l'horloge, ou gestionnaire des tâches) puis rouvrez-le.";
+                    return;
+                }
+                await preview;
                 FamilyCardEmailBox.ItemsSource = _familyCard.Emails;
                 FamilyCardEmailBox.Text = _familyCard.Emails.FirstOrDefault() ?? "";
                 ShowFamilyCardMembers();

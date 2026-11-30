@@ -134,7 +134,7 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
         var candidates = note.Lines.Where(l => DayPostItLine.CanBeFixed(l.Delay)).ToList();
         var checks = new List<DayPostItFixedCheck>();
         if (candidates.Count == 0) return (checks, new());
-        var future = await agenda.RangeAsync(day.Date.AddDays(1), day.Date.AddDays(FamilyCardService.HorizonDays));
+        var future = await FutureAgenda.RangeAsync(agenda, day.Date);
         foreach (var line in candidates)
         {
             // Un rendez-vous par jour au plus (deux examens le même jour comptent pour un).
