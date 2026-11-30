@@ -547,21 +547,6 @@ app.MapGet("/api/configuration", async (ChatDbContext db) =>
     return Results.Content(config.DeploymentConfigurationJson, "application/json");
 });
 app.MapHub<ChatHub>("/chatHub");
-// Secrétariat par poste (Configuration → Postes) : liste lue au démarrage, appliquée aux postes connectés à chaque changement.
-// Les utilisateurs de la configuration absents des comptes du serveur (configuration importée avant) sont ajoutés.
-using (var scope = app.Services.CreateScope())
-{
-    var deploymentJson = (await scope.ServiceProvider.GetRequiredService<ChatDbContext>().ServerConfigs.AsNoTracking()
-        .SingleOrDefaultAsync())?.DeploymentConfigurationJson;
-    ChatServeur.Deployment.SecretariatPostes.Load(deploymentJson);
-    try
-    {
-        if (await scope.ServiceProvider.GetRequiredService<ChatServeur.Deployment.DeploymentConfigurationStore>().LoadAsync() is { } deployment)
-            await ChatServeur.Deployment.KnownUsersSync.SyncAsync(scope.ServiceProvider.GetRequiredService<ChatDbContext>(),
-                deployment.Users.Select(u => (u.Username, u.DisplayName, u.Avatar, u.IsSecretariat)), missingOnly: true);
-    }
-    catch (Exception ex) { app.Logger.LogWarning(ex, "Comptes de la configuration complète non ajoutés au démarrage."); }
-}
 // Utilisateurs de la configuration complète enregistrés depuis l'administration : listes du hub et postes à jour.
 ChatServeur.Deployment.KnownUsersSync.Synced += (users, secretariat) =>
 {
@@ -569,12 +554,29 @@ ChatServeur.Deployment.KnownUsersSync.Synced += (users, secretariat) =>
     if (list != null)
         _ = app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<ChatHub>>().Clients.All.SendAsync("UserListUpdated", list);
 };
+// Secrétariat par poste, post-it et raccourcis par poste (Configuration → Postes) : appliqués aux postes connectés à chaque changement.
 ChatServeur.Deployment.SecretariatPostes.Changed += () =>
 {
     var hub = app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<ChatHub>>();
     _ = ChatHub.ReapplySecretariatAsync(hub.Groups);
     _ = ChatHub.PushPoliciesAsync(hub.Clients);
 };
+// Une fois le serveur démarré (jamais pendant le démarrage : une erreur ici ne doit pas l'empêcher de démarrer) :
+// réglages des postes lus, et utilisateurs de la configuration absents des comptes ajoutés.
+app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(async () =>
+{
+    try
+    {
+        using var scope = app.Services.CreateScope();
+        var deploymentJson = (await scope.ServiceProvider.GetRequiredService<ChatDbContext>().ServerConfigs.AsNoTracking()
+            .SingleOrDefaultAsync())?.DeploymentConfigurationJson;
+        ChatServeur.Deployment.SecretariatPostes.Load(deploymentJson);
+        if (await scope.ServiceProvider.GetRequiredService<ChatServeur.Deployment.DeploymentConfigurationStore>().LoadAsync() is { } deployment)
+            await ChatServeur.Deployment.KnownUsersSync.SyncAsync(scope.ServiceProvider.GetRequiredService<ChatDbContext>(),
+                deployment.Users.Select(u => (u.Username, u.DisplayName, u.Avatar, u.IsSecretariat)), missingOnly: true);
+    }
+    catch (Exception ex) { app.Logger.LogWarning(ex, "Configuration des postes non relue au démarrage."); }
+}));
 
 app.Run();
 

@@ -58,15 +58,42 @@ namespace Client.Pages
             RefreshFamilyCardPreview();
         }
 
+        /// <summary>
+        /// Démarrage de l'aperçu (WebView2), une seule fois pour la page : deux démarrages en même temps provoquent
+        /// « Une méthode a été appelée à un moment inattendu ». Les demandes suivantes attendent le même démarrage ;
+        /// en cas d'échec, le prochain essai repart de zéro.
+        /// </summary>
+        private Task? _previewStart;
+
+        private async Task<bool> PreviewReadyAsync(TimeSpan wait)
+        {
+            if (FamilyCardPreview.CoreWebView2 != null) return true;
+            var start = _previewStart ??= FamilyCardPreview.EnsureCoreWebView2Async().AsTask();
+            if (await Task.WhenAny(start, Task.Delay(wait)) != start) return false; // toujours en cours : on le réutilisera
+            try { await start; }
+            catch (Exception) { _previewStart = null; return false; }
+            return FamilyCardPreview.CoreWebView2 != null;
+        }
+
+        /// <summary>Aperçu lent à démarrer : la fiche s'y affiche dès qu'il est prêt.</summary>
+        private async Task ShowPreviewWhenReadyAsync()
+        {
+            if (await PreviewReadyAsync(TimeSpan.FromMinutes(2))) RefreshFamilyCardPreview();
+        }
+
         private void RefreshFamilyCardPreview()
         {
             var card = VisibleFamilyCard;
             if (card == null) return;
-            FamilyCardPreview.NavigateToString(FamilyCardDocument.Html(card));
+            var hasPreview = FamilyCardPreview.CoreWebView2 != null;
+            if (hasPreview) FamilyCardPreview.NavigateToString(FamilyCardDocument.Html(card));
             var any = card.Members.Count > 0;
-            FamilyCardPrintButton.IsEnabled = FamilyCardMailButton.IsEnabled = any;
-            FamilyCardStatus.Text = any ? $"{card.Members.Count} personne(s), {card.Appointments.Count} rendez-vous à venir."
-                : "Toutes les personnes sont décochées : cochez au moins une personne.";
+            FamilyCardMailButton.IsEnabled = any;
+            FamilyCardPrintButton.IsEnabled = any && hasPreview; // l'impression passe par l'aperçu
+            FamilyCardStatus.Text = !any ? "Toutes les personnes sont décochées : cochez au moins une personne."
+                : $"{card.Members.Count} personne(s), {card.Appointments.Count} rendez-vous à venir."
+                  + (hasPreview ? "" : " Aperçu indisponible sur ce poste : l'envoi par mail fonctionne ; pour imprimer, fermez complètement "
+                     + "EyeChat (icône près de l'horloge ou gestionnaire des tâches) puis rouvrez-le.");
         }
 
         private async void FamilyCardSearch_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
@@ -133,15 +160,9 @@ namespace Client.Pages
                 }
                 _familyCardExcluded.Clear();
                 FamilyCardStatus.Text = "Création de la fiche : préparation de l'aperçu…";
-                // L'aperçu (WebView2) peut ne pas démarrer, par exemple si un ancien EyeChat tourne encore en arrière-plan.
-                var preview = FamilyCardPreview.EnsureCoreWebView2Async().AsTask();
-                if (await Task.WhenAny(preview, Task.Delay(TimeSpan.FromSeconds(20))) != preview)
-                {
-                    FamilyCardStatus.Text = "L'aperçu de la fiche ne démarre pas sur ce poste (composant WebView2). Fermez complètement EyeChat "
-                        + "(icône près de l'horloge, ou gestionnaire des tâches) puis rouvrez-le.";
-                    return;
-                }
-                await preview;
+                // L'aperçu (WebView2) peut ne pas démarrer, par exemple si un ancien EyeChat tourne encore en arrière-plan :
+                // la fiche reste utilisable (personnes, envoi par mail), seule l'impression attend l'aperçu.
+                if (!await PreviewReadyAsync(TimeSpan.FromSeconds(20))) _ = ShowPreviewWhenReadyAsync();
                 FamilyCardEmailBox.ItemsSource = _familyCard.Emails;
                 FamilyCardEmailBox.Text = _familyCard.Emails.FirstOrDefault() ?? "";
                 ShowFamilyCardMembers();
