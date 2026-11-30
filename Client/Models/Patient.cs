@@ -38,6 +38,8 @@ namespace Client.Models
 
         public string HoldTimeFormatted => HoldTime.ToString("HH:mm");
         public string? PickUpTimeFormatted => PickUpTime?.ToString("HH:mm");
+        /// <summary>Étiquette d'un patient coché : heure de création → heure où il a été coché (« 15:30 → 16:00 »).</summary>
+        public string TakenTimesFormatted => PickUpTime.HasValue ? $"{HoldTimeFormatted} → {PickUpTimeFormatted}" : HoldTimeFormatted;
         public string TimeSinceHoldTimeFormatted
         {
             get

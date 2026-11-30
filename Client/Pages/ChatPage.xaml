@@ -324,8 +324,9 @@
                         <TextBlock Text="{x:Bind FirstName}" />
                     </StackPanel>
 
+                    <!-- Heure de création → heure où le patient a été coché -->
                     <TextBlock Grid.Row="0" Grid.Column="1"
-                               Text="{x:Bind PickUpTimeFormatted}"
+                               Text="{x:Bind TakenTimesFormatted}"
                                HorizontalAlignment="Right"/>
                 </Grid>
             </Border>

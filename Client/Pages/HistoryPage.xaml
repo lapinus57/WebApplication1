@@ -96,7 +96,7 @@
                         <TextBlock Text="{x:Bind LastName}" Margin="4,0"/>
                         <TextBlock Text="{x:Bind FirstName}" />
                     </StackPanel>
-                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{x:Bind PickUpTimeFormatted}" HorizontalAlignment="Right"/>
+                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{x:Bind TakenTimesFormatted}" HorizontalAlignment="Right"/>
                 </Grid>
             </Border>
         </DataTemplate>
@@ -185,7 +185,7 @@
                         <TextBlock Text="{x:Bind LastName}" Margin="4,0"/>
                         <TextBlock Text="{x:Bind FirstName}" />
                     </StackPanel>
-                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{x:Bind PickUpTimeFormatted}" HorizontalAlignment="Right"/>
+                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{x:Bind TakenTimesFormatted}" HorizontalAlignment="Right"/>
                 </Grid>
             </Border>
         </DataTemplate>
