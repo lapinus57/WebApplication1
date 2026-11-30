@@ -231,8 +231,6 @@ namespace Client
             Set(OrdoBox, mine?.Ordo ?? "");
             Set(CommentBox, mine?.Comment ?? "");
             if (FixedBox.IsChecked != (mine?.Fixed == true)) FixedBox.IsChecked = mine?.Fixed == true;
-            // Heure où « ok » a été coché (à la main ou par « RDV fixés ? »).
-            FixedBox.Content = mine is { Fixed: true, FixedAt: DateTime okAt } ? $"ok {okAt:HH:mm}" : "ok";
             FixedBox.IsEnabled = DayPostItLine.CanBeFixed(DelayBox.Text);
             _lineDirty = false;
             _loading = false;
@@ -277,11 +275,7 @@ namespace Client
         };
 
         private void Line_TextChanged(object sender, TextChangedEventArgs e) => OnLineChanged();
-        private void Line_Toggled(object sender, RoutedEventArgs e)
-        {
-            if (!_loading) FixedBox.Content = FixedBox.IsChecked == true ? $"ok {DateTime.Now:HH:mm}" : "ok";
-            OnLineChanged();
-        }
+        private void Line_Toggled(object sender, RoutedEventArgs e) => OnLineChanged();
 
         private async void OnLineChanged()
         {
@@ -289,7 +283,7 @@ namespace Client
             // « 2 » : on ne fixe pas le RDV, pas de « ok ».
             var canFix = DayPostItLine.CanBeFixed(DelayBox.Text);
             FixedBox.IsEnabled = canFix;
-            if (!canFix && FixedBox.IsChecked == true) { _loading = true; FixedBox.IsChecked = false; FixedBox.Content = "ok"; _loading = false; }
+            if (!canFix && FixedBox.IsChecked == true) { _loading = true; FixedBox.IsChecked = false; _loading = false; }
             _lineDirty = true;
             StatusText.Text = "Modification… " + CurrentLine().Display().Replace("\n", " / ").Trim();
             _linePause?.Cancel();

@@ -52,8 +52,6 @@ namespace EyeChat.SmsMail
         public string Comment { get; set; } = string.Empty;
         public string UpdatedBy { get; set; } = string.Empty;
         public DateTime? UpdatedAt { get; set; }
-        /// <summary>Heure où « ok » (RDV fixé) a été coché, à la main ou par « RDV fixés ? ».</summary>
-        public DateTime? FixedAt { get; set; }
 
         /// <summary>Raccourcis proposés ; le délai et l'ordonnance restent en saisie libre.</summary>
         public static readonly string[] CommonCotations = { "CS", "OR", "CV", "V3F" };
@@ -82,9 +80,7 @@ namespace EyeChat.SmsMail
         {
             var delay = Delay.Trim();
             if (delay.EndsWith("ok", StringComparison.OrdinalIgnoreCase)) delay = delay[..^2].Trim();
-            var ok = Fixed && CanBeFixed(delay);
-            var parts = new[] { Name, Cotation.Trim(), delay.Length > 0 ? delay + (ok ? "ok" : "") : "", Ordo.Trim(),
-                ok && FixedAt.HasValue ? "(" + FixedAt.Value.ToString("HH:mm") + ")" : "" };
+            var parts = new[] { Name, Cotation.Trim(), delay.Length > 0 ? delay + (Fixed && CanBeFixed(delay) ? "ok" : "") : "", Ordo.Trim() };
             var text = string.Join(" ", parts.Where(p => p.Length > 0));
             // Le commentaire va sur une deuxième ligne, sous celle du patient.
             return Comment.Trim().Length > 0 ? (text + "\n" + Comment.Trim()).Trim() : text;
