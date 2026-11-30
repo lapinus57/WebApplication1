@@ -42,6 +42,17 @@ public sealed class DayPostItStore
             add.CommandText = "ALTER TABLE day_postit ADD COLUMN revision INTEGER NOT NULL DEFAULT 1";
             add.ExecuteNonQuery();
         }
+        foreach (var (column, definition) in new[] { ("fixed_utc", "TEXT NOT NULL DEFAULT ''") })
+        {
+            using var has = c.CreateCommand();
+            has.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('day_postit_line') WHERE name = '{column}'";
+            if (Convert.ToInt32(has.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+            {
+                using var add = c.CreateCommand();
+                add.CommandText = $"ALTER TABLE day_postit_line ADD COLUMN {column} {definition}";
+                add.ExecuteNonQuery();
+            }
+        }
         using var comment = c.CreateCommand();
         comment.CommandText = "SELECT COUNT(*) FROM pragma_table_info('day_postit_line') WHERE name = 'comment'";
         if (Convert.ToInt32(comment.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
@@ -91,7 +102,7 @@ public sealed class DayPostItStore
         var lines = new List<DayPostItLine>();
         if (ids.Count == 0) return lines;
         using var cmd = c.CreateCommand();
-        cmd.CommandText = $"SELECT patient_id, name, cotation, delay, fixed, ordo, updated_by, updated_utc, comment FROM day_postit_line WHERE day = $d AND patient_id IN ({string.Join(",", ids)})";
+        cmd.CommandText = $"SELECT patient_id, name, cotation, delay, fixed, ordo, updated_by, updated_utc, comment, fixed_utc FROM day_postit_line WHERE day = $d AND patient_id IN ({string.Join(",", ids)})";
         cmd.Parameters.AddWithValue("$d", D(day));
         using var r = cmd.ExecuteReader();
         while (r.Read())
@@ -99,6 +110,7 @@ public sealed class DayPostItStore
             {
                 PatientId = r.GetInt32(0), Name = r.GetString(1), Cotation = r.GetString(2), Delay = r.GetString(3), Fixed = r.GetInt32(4) == 1,
                 Ordo = r.GetString(5), UpdatedBy = r.GetString(6), Comment = r.GetString(8),
+                FixedAt = r.GetInt32(4) == 1 && DateTime.TryParse(r.GetString(9), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var f) ? f.ToLocalTime() : null,
                 UpdatedAt = DateTime.TryParse(r.GetString(7), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var u) ? u.ToLocalTime() : null,
             });
         return lines;
@@ -183,9 +195,11 @@ public sealed class DayPostItStore
                 else
                 {
                     cmd.CommandText = """
-                        INSERT INTO day_postit_line(day, patient_id, name, cotation, delay, fixed, ordo, updated_by, updated_utc, comment)
-                            VALUES($d, $p, $n, $c, $delay, $fixed, $o, $by, $u, $comment)
+                        INSERT INTO day_postit_line(day, patient_id, name, cotation, delay, fixed, ordo, updated_by, updated_utc, comment, fixed_utc)
+                            VALUES($d, $p, $n, $c, $delay, $fixed, $o, $by, $u, $comment, CASE WHEN $fixed = 1 THEN $u ELSE '' END)
                         ON CONFLICT(day, patient_id) DO UPDATE SET name = excluded.name, cotation = excluded.cotation, delay = excluded.delay,
+                            -- Heure où « ok » a été coché : gardée tant qu'il reste coché, effacée s'il est décoché.
+                            fixed_utc = CASE WHEN excluded.fixed = 0 THEN '' WHEN day_postit_line.fixed = 1 AND day_postit_line.fixed_utc <> '' THEN day_postit_line.fixed_utc ELSE excluded.updated_utc END,
                             fixed = excluded.fixed, ordo = excluded.ordo, updated_by = excluded.updated_by, updated_utc = excluded.updated_utc,
                             comment = excluded.comment
                         """;
@@ -309,7 +323,8 @@ public sealed class DayPostItStore
             foreach (var id in patients.Distinct())
             {
                 using var cmd = c.CreateCommand();
-                cmd.CommandText = "UPDATE day_postit_line SET fixed = 1 WHERE day = $d AND patient_id = $p AND trim(delay) <> '' AND trim(delay) <> '2'";
+                cmd.CommandText = "UPDATE day_postit_line SET fixed_utc = CASE WHEN fixed = 1 AND fixed_utc <> '' THEN fixed_utc ELSE $now END, fixed = 1 WHERE day = $d AND patient_id = $p AND trim(delay) <> '' AND trim(delay) <> '2'";
+                cmd.Parameters.AddWithValue("$now", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
                 cmd.Parameters.AddWithValue("$d", D(day)); cmd.Parameters.AddWithValue("$p", id);
                 cmd.ExecuteNonQuery();
             }

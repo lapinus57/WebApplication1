@@ -514,7 +514,18 @@ try
     Check(fixedChecks.Single().PatientId == 601 && fixedChecks[0].Fixed && fixedChecks[0].NextAppointment?.Date == DateTime.Today.AddDays(3),
         "RDV fixés ? : seul le délai fixable est vérifié, RDV trouvé dans l'agenda");
     var afterCheck = await oldPc.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601);
-    Check(EyeChat.SmsMail.DayPostItLine.FamilyText(afterCheck.Lines.OrderBy(l => l.PatientId)) == "Ana BRUN CS 1,5ok GOU\n*****************************\nEli BRUN OR 2",
+    var okLine = afterCheck.Lines.Single(l => l.PatientId == 601);
+    Check(okLine.FixedAt is { } okAt && (DateTime.Now - okAt).TotalMinutes < 2
+        && EyeChat.SmsMail.DayPostItLine.FamilyText(afterCheck.Lines.OrderBy(l => l.PatientId)) == $"Ana BRUN CS 1,5ok GOU ({okAt:HH:mm})\n*****************************\nEli BRUN OR 2",
+        "« ok » horodaté : heure où le RDV a été trouvé fixé");
+    await Task.Delay(1100);
+    await oldPc.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 601, Cotation = "CS V3F", Delay = "1,5", Ordo = "GOU", Fixed = true }, new List<int>());
+    Check((await oldPc.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601)).Lines.Single(l => l.PatientId == 601).FixedAt == okLine.FixedAt,
+        "Ligne modifiée, « ok » toujours coché : l'heure ne change pas");
+    await oldPc.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 601, Cotation = "CS", Delay = "1,5", Ordo = "GOU", Fixed = false }, new List<int>());
+    Check((await oldPc.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601)).Lines.Single(l => l.PatientId == 601).FixedAt == null, "« ok » décoché : plus d'heure");
+    await oldPc.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 601, Cotation = "CS", Delay = "1,5", Ordo = "GOU", Fixed = true }, new List<int>());
+    Check(EyeChat.SmsMail.DayPostItLine.FamilyText(afterCheck.Lines.OrderBy(l => l.PatientId)).StartsWith("Ana BRUN CS 1,5ok GOU"),
         "Post-it de famille : « 1,5ok » après vérification, lignes séparées par des étoiles");
     await secretariat.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 601, Cotation = "CS", Delay = "4-8-12" }, new List<int>());
     var partial = (await secretariat.InvokeAsync<List<EyeChat.SmsMail.DayPostItFixedCheck>>("DayPostItCheckFixed", 601)).Single();

@@ -91,7 +91,8 @@ Chaque patient a sa ligne dans le post-it de la famille (« sous post-it ») :
   ajoute, un second retire), **prochain RDV** (libre ; raccourcis
   1, 1,5, 2, 6-1, 4-8-12), case **ok** (RDV fixé), **ordonnance** (libre ; raccourcis LUN, LEN, GOU), puis un **commentaire** libre, affiché sur une deuxième ligne sous
   celle du patient. « 2 » n'est jamais
-  suivi de « ok » : ce rendez-vous-là n'est pas fixé. Enregistré pendant la saisie ; deux postes sur deux membres ne se
+  suivi de « ok » : ce rendez-vous-là n'est pas fixé. L'heure où « ok » a été coché (à la main ou par « RDV fixés ? ») s'affiche à côté de
+  la case et au bout de la ligne : « Bernard DUPONT OR 6-1ok GOU (16:32) » ; elle reste tant que « ok » est coché. Enregistré pendant la saisie ; deux postes sur deux membres ne se
   gênent pas (chacun n'écrit que sa ligne) ;
 - **champ 2, la famille** : les lignes déjà saisies des autres membres, séparées par des étoiles comme sur StudioV
   (« Bernard DUPONT OR 6-1ok GOU »), ceux qui viennent aujourd'hui sans ligne (« À saisir »), puis une note libre.
