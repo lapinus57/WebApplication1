@@ -25,7 +25,12 @@
         <!-- Champ 1 : la ligne du patient ouvert. -->
         <Border x:Name="LinePanel" Grid.Row="1" Background="#FFFDE0" BorderBrush="#E3D37A" BorderThickness="1" CornerRadius="4" Padding="8,6,8,6">
             <StackPanel Spacing="4">
-                <TextBlock x:Name="PatientName" FontSize="15" FontWeight="Bold" Foreground="Black" />
+                <Grid>
+                    <TextBlock x:Name="PatientName" FontSize="15" FontWeight="Bold" Foreground="Black" VerticalAlignment="Center" />
+                    <Button x:Name="EndCorrectionButton" Content="Terminer" HorizontalAlignment="Right" Padding="10,2,10,2" FontSize="12"
+                            Visibility="Collapsed" Click="EndCorrection_Click"
+                            ToolTipService.ToolTip="Correction enregistrée : revenir au post-it" />
+                </Grid>
                 <Grid ColumnSpacing="6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="80" />
@@ -33,11 +38,11 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <TextBox x:Name="CotationBox" Header="Cotation" PlaceholderText="CS, OR…" TextChanged="Line_TextChanged" />
-                    <TextBox x:Name="DelayBox" Grid.Column="1" Header="Prochain RDV" PlaceholderText="6-1…" TextChanged="Line_TextChanged" />
+                    <TextBox x:Name="CotationBox" Header="Cotation" TextChanged="Line_TextChanged" />
+                    <TextBox x:Name="DelayBox" Grid.Column="1" Header="Prochain RDV" TextChanged="Line_TextChanged" />
                     <CheckBox x:Name="FixedBox" Grid.Column="2" Content="ok" VerticalAlignment="Bottom" MinWidth="0"
                               ToolTipService.ToolTip="RDV fixé (impossible avec « 2 » : ce RDV-là n'est pas fixé)" Checked="Line_Toggled" Unchecked="Line_Toggled" />
-                    <TextBox x:Name="OrdoBox" Grid.Column="3" Header="Ordonnance" PlaceholderText="LUN, LEN, GOU…" TextChanged="Line_TextChanged" />
+                    <TextBox x:Name="OrdoBox" Grid.Column="3" Header="Ordonnance" TextChanged="Line_TextChanged" />
                 </Grid>
                 <StackPanel x:Name="CotationShortcuts" Orientation="Horizontal" Spacing="3" />
                 <StackPanel Orientation="Horizontal" Spacing="4">
@@ -45,17 +50,17 @@
                     <Border Width="10" />
                     <StackPanel x:Name="OrdoShortcuts" Orientation="Horizontal" Spacing="3" />
                 </StackPanel>
-                <TextBox x:Name="CommentBox" PlaceholderText="Commentaire (affiché sous la ligne)…" TextWrapping="Wrap" AcceptsReturn="True" MaxLength="300" TextChanged="Line_TextChanged" />
+                <TextBox x:Name="CommentBox" Header="Commentaire" TextWrapping="Wrap" AcceptsReturn="True" MaxLength="300" TextChanged="Line_TextChanged" />
             </StackPanel>
         </Border>
 
         <!-- Champ 2 : le post-it de la famille (lignes des autres membres) et une note libre. -->
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="4">
-                <TextBlock x:Name="FamilyLines" FontSize="15" FontWeight="SemiBold" Foreground="Black" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                <TextBox x:Name="NoteText" AcceptsReturn="True" TextWrapping="Wrap" FontSize="14"
+                <!-- Une ligne par patient, chacune avec « Corriger » (les secrétaires corrigent sans ouvrir le dossier). -->
+                <StackPanel x:Name="FamilyLinesPanel" Spacing="2" />
+                <TextBox x:Name="NoteText" Header="Note pour la famille" AcceptsReturn="True" TextWrapping="Wrap" FontSize="14"
                          Background="Transparent" BorderThickness="0" Foreground="Black"
-                         PlaceholderText="Note libre pour la famille…"
                          TextChanged="NoteText_TextChanged" LostFocus="NoteText_LostFocus" />
             </StackPanel>
         </ScrollViewer>

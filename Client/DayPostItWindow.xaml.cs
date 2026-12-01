@@ -118,8 +118,34 @@ namespace Client
         /// <summary>Applique le réglage du poste : champ 1 visible ou non (le champ 2 montre alors toutes les lignes).</summary>
         public void ApplyMode()
         {
-            LinePanel.Visibility = LineEditing ? Visibility.Visible : Visibility.Collapsed;
+            LinePanel.Visibility = LineEditing || _correcting != null ? Visibility.Visible : Visibility.Collapsed;
             ShowFamilyLines();
+        }
+
+        /// <summary>
+        /// Patient dont on corrige la ligne avec « Corriger » (autre membre, ou poste en lecture seule) ; null : la ligne du
+        /// dossier ouvert (postes en saisie).
+        /// </summary>
+        private int? _correcting;
+        private int EditedPatientId => _correcting ?? _note!.PatientId;
+
+        private async void Correct_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button { Tag: int patient } || _note == null) return;
+            await SaveLineNowAsync();
+            _correcting = patient == _note.PatientId && LineEditing ? null : patient;
+            Services.Telemetry.Usage("postit.corriger", LineEditing ? "poste en saisie" : "poste en lecture seule");
+            Show(_note);
+            CotationBox.Focus(FocusState.Programmatic);
+        }
+
+        private async void EndCorrection_Click(object sender, RoutedEventArgs e)
+        {
+            await SaveLineNowAsync();
+            _correcting = null;
+            if (_note == null) return;
+            try { Show(await Server().InvokeAsync<DayPostIt>("DayPostItGet", _note.PatientId)); }
+            catch (Exception) { Show(_note); }
         }
 
         private static HubConnection Server() => App.ChatService.GetSmsMailHistoryConnection();
@@ -149,7 +175,7 @@ namespace Client
                     if (_appWindow.IsVisible && _note?.PatientId != patientId) _appWindow.Hide();
                     return;
                 }
-                if (_note?.PatientId != patientId) _excluded.Clear();
+                if (_note?.PatientId != patientId) { _excluded.Clear(); _correcting = null; }
                 Show(note);
                 ShowWithoutFocus();
             }
@@ -222,9 +248,15 @@ namespace Client
             _note = note;
             Set(NoteText, note.Text);
             _dirty = false;
-            var mine = note.Lines.FirstOrDefault(l => l.PatientId == note.PatientId);
-            var me = note.Members.FirstOrDefault(m => m.PatientId == note.PatientId);
-            PatientName.Text = mine?.Name ?? me?.Name ?? "";
+            // Correction d'une personne qui n'est plus dans ce post-it : on revient au dossier ouvert.
+            if (_correcting is int c && note.Members.All(m => m.PatientId != c)) _correcting = null;
+            var edited = _correcting ?? note.PatientId;
+            var mine = note.Lines.FirstOrDefault(l => l.PatientId == edited);
+            var me = note.Members.FirstOrDefault(m => m.PatientId == edited);
+            var name = mine?.Name ?? me?.Name ?? "";
+            PatientName.Text = _correcting != null ? "Correction : " + name : name;
+            EndCorrectionButton.Visibility = _correcting != null ? Visibility.Visible : Visibility.Collapsed;
+            LinePanel.Visibility = LineEditing || _correcting != null ? Visibility.Visible : Visibility.Collapsed;
             Set(CotationBox, mine?.Cotation ?? "");
             Set(DelayBox, mine?.Delay ?? "");
             Set(OrdoBox, mine?.Ordo ?? "");
@@ -253,21 +285,44 @@ namespace Client
         private void ShowFamilyLines()
         {
             if (_note == null) return;
-            // Poste en lecture seule : le champ 1 est caché, toutes les lignes sont dans le champ 2.
-            var editing = LineEditing;
-            var others = _note.Lines.Where(l => !editing || l.PatientId != _note.PatientId)
+            FamilyLinesPanel.Children.Clear();
+            // La ligne en cours de saisie (champ 1) n'est pas répétée ; poste en lecture seule sans correction : toutes les lignes.
+            var editingPanel = LineEditing || _correcting != null;
+            var edited = _correcting ?? _note.PatientId;
+            var lines = _note.Lines.Where(l => !l.IsEmpty && (!editingPanel || l.PatientId != edited))
                 .OrderBy(l => l.PatientId == _note.PatientId ? 0 : 1).ToList();
-            var text = DayPostItLine.FamilyText(others);
-            var waiting = _note.Members.Where(m => (!editing || m.PatientId != _note.PatientId) && m.AppointmentTime.HasValue && others.All(l => l.PatientId != m.PatientId))
+            for (var i = 0; i < lines.Count; i++)
+            {
+                if (i > 0) FamilyLinesPanel.Children.Add(new TextBlock { Text = "*****************************", Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Black), FontSize = 12 });
+                var row = new Grid { ColumnSpacing = 6 };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.Children.Add(new TextBlock
+                {
+                    Text = lines[i].Display(), FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
+                    Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Black), IsTextSelectionEnabled = true,
+                });
+                var fix = new Button { Content = "Corriger", FontSize = 11, Padding = new Thickness(8, 1, 8, 1), VerticalAlignment = VerticalAlignment.Top, Tag = lines[i].PatientId };
+                ToolTipService.SetToolTip(fix, "Corriger la ligne de cette personne (sans ouvrir son dossier)");
+                fix.Click += Correct_Click;
+                Grid.SetColumn(fix, 1);
+                row.Children.Add(fix);
+                FamilyLinesPanel.Children.Add(row);
+            }
+            var waiting = _note.Members.Where(m => (!editingPanel || m.PatientId != edited) && m.AppointmentTime.HasValue && lines.All(l => l.PatientId != m.PatientId))
                 .Select(m => m.Name).ToList();
-            if (waiting.Count > 0) text += (text.Length > 0 ? "\n" : "") + "À saisir : " + string.Join(", ", waiting);
-            FamilyLines.Text = text;
-            FamilyLines.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (waiting.Count > 0)
+                FamilyLinesPanel.Children.Add(new TextBlock
+                {
+                    Text = "À saisir : " + string.Join(", ", waiting), FontSize = 14, TextWrapping = TextWrapping.Wrap,
+                    Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Black),
+                });
+            FamilyLinesPanel.Visibility = FamilyLinesPanel.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private DayPostItLine CurrentLine() => new()
         {
-            PatientId = _note!.PatientId,
+            PatientId = EditedPatientId,
             Cotation = CotationBox.Text,
             Delay = DelayBox.Text,
             Fixed = FixedBox.IsChecked == true && DayPostItLine.CanBeFixed(DelayBox.Text),
@@ -360,7 +415,7 @@ namespace Client
         {
             if (_note == null) return;
             var note = _note;
-            var name = PatientName.Text.Length > 0 ? PatientName.Text : "ce patient";
+            var name = note.Members.FirstOrDefault(m => m.PatientId == note.PatientId)?.Name is { Length: > 0 } n ? n : "ce patient";
             var dialog = new ContentDialog
             {
                 XamlRoot = Root.XamlRoot,

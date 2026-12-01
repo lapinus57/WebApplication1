@@ -106,6 +106,10 @@ poste* (par défaut), *Désactivé*, *Saisie* (ligne du patient) ou *Lecture seu
 connexion et aussitôt à chaque changement ; ses interrupteurs de Paramètres → Système sont alors grisés (« réglé par le
 serveur »).
 
+**Corriger une ligne** : chaque ligne du post-it de la famille a un bouton **Corriger**. Il ouvre la ligne de cette personne
+dans le champ du haut (« Correction : Prénom NOM »), modifiable même sur un poste en lecture seule (secrétariat) et sans
+ouvrir son dossier ; **Terminer** enregistre et revient au post-it.
+
 **Postes d'encaissement** : Paramètres → Système → « Post-it : saisie de la ligne du patient » sur *Lecture seule*. Le
 champ 1 disparaît ; le champ 2 montre toutes les lignes (celle du dossier ouvert en premier), et la fenêtre ne s'ouvre que
 si la famille a déjà un post-it aujourd'hui. Le même écran active ou désactive le post-it du jour sur le poste.
