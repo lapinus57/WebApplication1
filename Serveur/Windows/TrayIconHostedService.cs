@@ -69,19 +69,27 @@ public sealed class TrayIconHostedService : IHostedService, IDisposable
         }
 
         var completion = new TaskCompletionSource();
-        _uiContext.Post(_ =>
+        _uiStopped = true; // plus aucun message vers la boucle de l'icône après sa fermeture
+        try
         {
-            try
+            _uiContext.Post(_ =>
             {
-                _trayContext.Dispose();
-                Application.ExitThread();
-                completion.TrySetResult();
-            }
-            catch (Exception ex)
-            {
-                completion.TrySetException(ex);
-            }
-        }, null);
+                try
+                {
+                    _trayContext.Dispose();
+                    Application.ExitThread();
+                    completion.TrySetResult();
+                }
+                catch (Exception ex)
+                {
+                    completion.TrySetException(ex);
+                }
+            }, null);
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or System.ComponentModel.InvalidAsynchronousStateException or InvalidOperationException)
+        {
+            completion.TrySetResult();
+        }
 
         return completion.Task;
     }
@@ -91,9 +99,12 @@ public sealed class TrayIconHostedService : IHostedService, IDisposable
         AppDomain.CurrentDomain.UnhandledException -= OnUnhandledException;
         TaskScheduler.UnobservedTaskException -= OnUnobservedTaskException;
 
-        if (_trayContext is not null)
+        // Déjà fermée par StopAsync : rien à envoyer (la boucle n'existe plus, Post lèverait ObjectDisposedException).
+        if (_trayContext is not null && !_uiStopped)
         {
-            _uiContext?.Post(_ => _trayContext?.Dispose(), null);
+            _uiStopped = true;
+            try { _uiContext?.Post(_ => _trayContext?.Dispose(), null); }
+            catch (Exception ex) when (ex is ObjectDisposedException or System.ComponentModel.InvalidAsynchronousStateException or InvalidOperationException) { }
         }
 
         if (_uiThread is not null && _uiThread.IsAlive)
@@ -138,14 +149,30 @@ public sealed class TrayIconHostedService : IHostedService, IDisposable
         PostToUi(() => _trayContext?.SetStatus(status));
     }
 
+    /// <summary>La boucle de l'icône est fermée (arrêt) : plus rien ne doit lui être envoyé.</summary>
+    private volatile bool _uiStopped;
+
     private void PostToUi(Action action)
     {
-        if (_uiContext is null)
+        if (_uiContext is null || _uiStopped)
         {
             return;
         }
 
-        _uiContext.Post(_ =>
+        try
+        {
+            PostCore(action);
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or System.ComponentModel.InvalidAsynchronousStateException or InvalidOperationException)
+        {
+            // Boucle de l'icône déjà fermée pendant l'arrêt : rien à afficher.
+            _uiStopped = true;
+        }
+    }
+
+    private void PostCore(Action action)
+    {
+        _uiContext!.Post(_ =>
         {
             try
             {

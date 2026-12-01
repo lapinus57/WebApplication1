@@ -592,6 +592,8 @@ app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(async () =>
     catch (Exception ex) { app.Logger.LogWarning(ex, "Configuration des postes non relue au démarrage."); }
 }));
 
+// À partir de l'arrêt (icône, service), une erreur n'est plus présentée comme un échec de démarrage.
+app.Lifetime.ApplicationStopping.Register(() => ChatServeur.Startup.StartupFailure.ShuttingDown = true);
 app.Run();
 
 
