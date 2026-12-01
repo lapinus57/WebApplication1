@@ -29,6 +29,40 @@
         }
     </section>
 
+    <section class="registry-card" id="serveur">
+        <h2>Mettre à jour le serveur</h2>
+        <p>Version installée : <strong>@(Model.Server.CurrentVersion.Length > 0 ? Model.Server.CurrentVersion : "—")</strong>
+            @if (Model.Server.CurrentBuilt is { } built) { <span>(compilée le @built.ToString("dd/MM/yyyy HH:mm"))</span> }
+            · fonctionne @(Model.Server.RunsAsService ? "en service Windows" : "comme application")</p>
+        <p class="registry-help">Indiquez le dossier de la nouvelle publication du serveur (par exemple <code>publishserveur</code>), puis vérifiez-le.
+            La mise à jour sauvegarde l'installation (<code>data\sauvegardes\serveur-…</code>), arrête le serveur, copie les nouveaux fichiers en
+            <strong>conservant le dossier data, appsettings.json et le certificat</strong>, puis relance le serveur ; si la copie échoue, l'ancienne
+            version est remise. Le serveur est indisponible une à deux minutes : les postes se reconnectent tout seuls.</p>
+        @if (Model.ServerError.Length > 0) { <div class="registry-error" role="alert">@Model.ServerError</div> }
+        @if (Model.ServerUpdating)
+        {
+            <div class="registry-notice" role="status">Mise à jour lancée. Le serveur redémarre : rechargez cette page dans une à deux minutes pour voir le compte rendu.</div>
+        }
+        else
+        {
+            <form method="post" class="registry-filters">
+                <label>Dossier de la nouvelle publication<input asp-for="ServerFolder" placeholder="C:\Users\…\publishserveur" maxlength="400" /></label>
+                <button class="secondary" type="submit" asp-page-handler="CheckServer">Vérifier</button>
+                <button type="submit" asp-page-handler="UpdateServer" disabled="@(Model.ServerCheck is not { Ok: true })"
+                        onclick="return confirm('Mettre à jour le serveur maintenant ? Il sera indisponible une à deux minutes.')">Mettre à jour maintenant</button>
+            </form>
+            @if (Model.ServerCheck is { } check)
+            {
+                <div class="@(check.Ok ? "registry-notice" : "registry-error")" role="status">@check.Message</div>
+            }
+        }
+        @{ var lastLog = Model.Server.LastLog(); }
+        @if (lastLog.Length > 0)
+        {
+            <details><summary>Compte rendu de la dernière mise à jour</summary><pre class="registry-log">@lastLog</pre></details>
+        }
+    </section>
+
     <section class="registry-card">
         <h2>Postes (@Model.Entries.Count)</h2>
         <p>Version la plus récente connue : <strong>@(Model.Info.LatestVersion.Length > 0 ? Model.Info.LatestVersion : "—")</strong>

@@ -422,6 +422,9 @@ namespace Client.Services
         /// <summary>Un post-it du jour a été modifié sur un autre poste (patients concernés).</summary>
         public event Action<List<int>>? DayPostItChanged;
 
+        /// <summary>Les avatars ont été remis par défaut depuis l'administration du serveur.</summary>
+        public event Action? AvatarsReset;
+
         /// <summary>Réglages de ce poste décidés par le serveur (post-it du jour), à la connexion et à chaque changement.</summary>
         public event Action<EyeChat.SmsMail.WorkstationPolicy>? WorkstationPolicyReceived;
 
@@ -540,6 +543,12 @@ namespace Client.Services
 
             connection.On<EyeChat.ClientUpdate.ClientUpdateInfo>("ClientUpdateAvailable", info => _ = CheckUpdateAsync(info));
             connection.On<List<int>>("DayPostItChanged", ids => Dispatcher?.TryEnqueue(() => DayPostItChanged?.Invoke(ids)));
+            // Avatars remis à zéro depuis l'administration : ce poste reprend l'avatar par défaut.
+            connection.On<string>("AvatarsReset", avatar => Dispatcher?.TryEnqueue(() =>
+            {
+                AppSettings.Set("Avatar", string.IsNullOrWhiteSpace(avatar) ? UserInfo.DefaultAvatar : avatar);
+                AvatarsReset?.Invoke();
+            }));
             connection.On<EyeChat.SmsMail.WorkstationPolicy>("WorkstationPolicyChanged", policy => Dispatcher?.TryEnqueue(() => WorkstationPolicyReceived?.Invoke(policy)));
 
             connection.On<UserInfo>("UserConnected", user =>

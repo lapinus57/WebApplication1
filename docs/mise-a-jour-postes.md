@@ -58,3 +58,23 @@ Paramètres → Système → « Raccourcis clavier (F5 à F12, Ctrl+E) » sur le
 clavier » sur le serveur (*Réglés sur le poste*, *Activés*, *Désactivés* ; le réglage du serveur l'emporte et grise
 l'interrupteur du poste). Désactivés, EyeChat n'intercepte plus ces touches : elles gardent leur rôle dans StudioV et les
 autres logiciels. Appliqué aussitôt, sans redémarrer.
+
+## Mettre à jour le serveur depuis l'administration
+
+Page **Postes** → « Mettre à jour le serveur » : indiquez le dossier de la nouvelle publication (par exemple `publishserveur`,
+chemin complet), **Vérifier** (bonne application, version, date), puis **Mettre à jour maintenant**. Le serveur :
+
+1. sauvegarde l'installation actuelle dans `data\sauvegardes\serveur-AAAAMMJJ-HHMMSS` (les 3 dernières sont gardées) ;
+2. s'arrête (service Windows : une tâche planifiée à usage unique, compte SYSTEM, l'arrête et le relance ; serveur lancé
+   comme application : un script attend sa fermeture puis le relance) ;
+3. copie la publication en **conservant le dossier `data`, `appsettings*.json` et le certificat (`*.pfx`)** ;
+4. redémarre ; si la copie échoue, l'ancienne version est remise.
+
+Le serveur est indisponible une à deux minutes ; les postes se reconnectent seuls. Le compte rendu (`data\maj\maj-serveur.log`)
+s'affiche sur la page Postes. Le compte du serveur doit pouvoir lire le dossier de publication et écrire dans l'installation.
+
+## Avatars
+
+État du serveur → Gestion des utilisateurs → **Réinitialiser les avatars** : avatar par défaut pour tous les utilisateurs (pas
+« A Tous » ni « Secrétariat »), sur le serveur, dans les messages déjà envoyés et dans les réglages de chaque utilisateur. Les
+postes connectés l'affichent tout de suite, les autres à leur prochaine connexion.

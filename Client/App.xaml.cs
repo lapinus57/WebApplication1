@@ -1136,8 +1136,14 @@ namespace Client
                 var json = await ChatService.GetUserSettingsAsync(App.UserName);
                 if (!string.IsNullOrWhiteSpace(json))
                 {
+                    var avatarBefore = AppSettings.Get("Avatar", UserInfo.DefaultAvatar);
                     AppSettings.Import(json);
                     ApplySavedAppearance(root);
+                    // Le poste s'est annoncé avec son ancien avatar ; si les réglages du serveur en donnent un autre (avatars remis à
+                    // zéro, ou changés sur un autre poste), on le renvoie pour que tous les postes voient le bon.
+                    var avatarAfter = AppSettings.Get("Avatar", UserInfo.DefaultAvatar);
+                    if (!string.Equals(avatarBefore, avatarAfter, StringComparison.Ordinal))
+                        await ChatService.UpdateAvatarAsync(avatarAfter);
                 }
                 else
                 {

@@ -83,6 +83,41 @@ public class IndexModel : PageModel
         return Redirect(Url.Page("/Index") + "#users");
     }
 
+    /// <summary>
+    /// Avatar par défaut pour tous les utilisateurs (pas « A Tous » ni « Secrétariat ») : comptes, messages déjà envoyés et
+    /// réglages des utilisateurs gardés par le serveur. Les postes connectés sont prévenus ; les autres reprennent l'avatar du
+    /// serveur à leur prochaine connexion.
+    /// </summary>
+    public async Task<IActionResult> OnPostResetAvatarsAsync()
+    {
+        const string defaultAvatar = "ms-appx:///Assets/utilisateur.png";
+        static bool Protected(string name) => string.Equals(name, "A Tous", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "Secrétariat", StringComparison.OrdinalIgnoreCase);
+        var users = (await _db.KnownUsers.ToListAsync()).Where(u => !Protected(u.Username)).ToList();
+        var names = users.Select(u => u.Username).ToList();
+        foreach (var user in users) user.Avatar = defaultAvatar;
+        foreach (var setting in await _db.UserSettings.Where(s => names.Contains(s.Username)).ToListAsync())
+        {
+            try
+            {
+                if (System.Text.Json.Nodes.JsonNode.Parse(string.IsNullOrWhiteSpace(setting.SettingsJson) ? "{}" : setting.SettingsJson) is System.Text.Json.Nodes.JsonObject json)
+                {
+                    json["Avatar"] = defaultAvatar;
+                    setting.SettingsJson = json.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+                }
+            }
+            catch (System.Text.Json.JsonException) { }
+        }
+        await _db.SaveChangesAsync();
+        await _db.Messages.Where(m => names.Contains(m.Sender)).ExecuteUpdateAsync(s => s.SetProperty(m => m.Avatar, defaultAvatar));
+        IReadOnlyList<UserInfo>? list = null;
+        foreach (var user in users) list = ChatHub.ApplyAdministrativeUserUpdate(user) ?? list;
+        if (list is not null) await _hubContext.Clients.All.SendAsync("UserListUpdated", list);
+        await _hubContext.Clients.All.SendAsync("AvatarsReset", defaultAvatar);
+        SuccessMessage = $"Avatar par défaut remis pour {users.Count} utilisateur(s) ; les postes connectés l'affichent tout de suite.";
+        return Redirect(Url.Page("/Index") + "#users");
+    }
+
     /// <summary>Supprime un compte (essai, ancien utilisateur) : pas s'il est connecté. Ses messages restent dans l'historique.</summary>
     public async Task<IActionResult> OnPostDeleteUserAsync(int id)
     {

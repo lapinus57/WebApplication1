@@ -284,6 +284,10 @@
         <div class="panel-heading">
             <div><p class="eyebrow">Administration</p><h2>Gestion des utilisateurs</h2></div>
             <span class="panel-total">@Model.ManagedUsers.Count utilisateur(s)</span>
+            <form method="post" asp-page-handler="ResetAvatars"
+                  onsubmit="return confirm('Remettre l’avatar par défaut à tous les utilisateurs ? (« A Tous » et « Secrétariat » ne changent pas)')">
+                <button type="submit" class="danger-button" title="Avatar par défaut pour tous les utilisateurs, sur le serveur et les postes ; « A Tous » et « Secrétariat » ne changent pas">Réinitialiser les avatars</button>
+            </form>
         </div>
         @if (Model.ManagedUsers.Count == 0)
         {

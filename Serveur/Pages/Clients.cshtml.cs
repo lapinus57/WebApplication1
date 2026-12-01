@@ -8,8 +8,45 @@ namespace Serveur.Pages;
 
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class ClientsModel(ClientVersionRegistry registry, IConfiguration configuration) : PageModel
+public sealed class ClientsModel(ClientVersionRegistry registry, IConfiguration configuration, ServerSelfUpdate serverUpdate,
+    IHostApplicationLifetime lifetime, ILogger<ClientsModel> logger) : PageModel
 {
+    /// <summary>Dossier de la nouvelle publication du serveur (mise à jour depuis cette page).</summary>
+    [BindProperty] public string ServerFolder { get; set; } = "";
+    public ServerSelfUpdate Server => serverUpdate;
+    public ServerUpdateCheck? ServerCheck { get; private set; }
+    public string ServerError { get; private set; } = "";
+    public bool ServerUpdating { get; private set; }
+
+    /// <summary>Vérifie le dossier de publication avant la mise à jour.</summary>
+    public IActionResult OnPostCheckServer()
+    {
+        NoCache();
+        ServerCheck = serverUpdate.Check(ServerFolder);
+        Load();
+        return Page();
+    }
+
+    /// <summary>Met à jour le serveur : sauvegarde, arrêt, copie (data, appsettings.json et certificat conservés), redémarrage.</summary>
+    public IActionResult OnPostUpdateServer()
+    {
+        NoCache();
+        try
+        {
+            var stopSelf = serverUpdate.Start(ServerFolder);
+            logger.LogWarning("Mise à jour du serveur lancée par {User} depuis {Folder}.", User.Identity?.Name, ServerFolder);
+            ServerUpdating = true;
+            // Serveur lancé comme application : il se ferme pour que le script copie les fichiers puis le relance.
+            if (stopSelf) _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(2)); lifetime.StopApplication(); });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            ServerError = "Mise à jour impossible : " + ex.Message;
+        }
+        Load();
+        return Page();
+    }
+
     [BindProperty] public string UpdateFolder { get; set; } = "";
     public IReadOnlyList<ClientVersionEntry> Entries { get; private set; } = Array.Empty<ClientVersionEntry>();
     public ClientUpdateInfo Info { get; private set; } = new();

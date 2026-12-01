@@ -147,6 +147,9 @@ try
     registry.Record("PC-ACCUEIL", "Accueil", "0.1.34.0", DateTime.UtcNow);
     registry.Record("PC-DOCTEUR", "Docteur", "0.1.38.0", DateTime.UtcNow);
     builder.Services.AddSingleton(registry);
+    var serverInstall = Path.Combine(folder, "installation");
+    Directory.CreateDirectory(serverInstall);
+    builder.Services.AddSingleton(new ChatServeur.ClientUpdate.ServerSelfUpdate(serverInstall, false, "ChatServeur"));
     Microsoft.AspNetCore.DataProtection.DataProtectionBuilderExtensions.SetApplicationName(builder.Services.AddDataProtection(), "EyeChat.Tests");
     builder.Services.AddSingleton<ChatServeur.SmsMail.ISmsMailAgenda, PageAgenda>();
     builder.Services.AddSingleton(sp => new ChatServeur.SmsMail.SmsMailServerSettings(
@@ -314,6 +317,27 @@ try
     Check(download.Content.Headers.ContentDisposition?.FileName?.Contains("journal-anonymise") == true && logText.Contains("Réponse : Oui") && !logText.Contains("FICTIVE") && !logText.Contains("RUE DES TESTS"),
         "Page : journal anonymisé téléchargé, sans nom ni adresse");
     var clients = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Clients"));
+    // Mise à jour du serveur : vérification du dossier de publication (la mise à jour elle-même ne tourne que sous Windows).
+    Check(clients.Contains("Mettre à jour le serveur") && clients.Contains("comme application"), "Page Postes : bloc de mise à jour du serveur");
+    var publish = Path.Combine(folder, "publishserveur");
+    Directory.CreateDirectory(publish);
+    async Task<string> CheckServer(string path)
+    {
+        var form = new FormUrlEncodedContent(new Dictionary<string, string>
+            { ["__RequestVerificationToken"] = Token(System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Clients"))), ["ServerFolder"] = path });
+        return System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/Clients?handler=CheckServer", form)).Content.ReadAsStringAsync());
+    }
+    Check((await CheckServer("")).Contains("Indiquez le dossier") && (await CheckServer("relatif\\dossier")).Contains("chemin complet")
+        && (await CheckServer(Path.Combine(folder, "absent"))).Contains("ne trouve pas ce dossier")
+        && (await CheckServer(serverInstall)).Contains("déjà installé")
+        && (await CheckServer(publish)).Contains("pas une publication du serveur"), "Dossier de publication refusé : vide, relatif, absent, installation, sans le serveur");
+    var mainDll = typeof(ChatServeur.ClientUpdate.ServerSelfUpdate).Assembly.Location;
+    File.Copy(mainDll, Path.Combine(publish, Path.GetFileName(mainDll)));
+    var okCheck = await CheckServer(publish);
+    Check(okCheck.Contains("Publication trouvée : version") && !System.Text.RegularExpressions.Regex.IsMatch(okCheck, "name=\"handler\"[^>]*UpdateServer[^>]*disabled")
+        && okCheck.Contains("Mettre à jour maintenant"), "Publication du serveur reconnue : mise à jour proposée");
+    Check(ChatServeur.ClientUpdate.ServerSelfUpdate.Script.Contains("$PreservedFileNames = @('appsettings.json'")
+        && ChatServeur.ClientUpdate.ServerSelfUpdate.Script.Contains("-ieq 'data'"), "Script : data et appsettings.json conservés");
     Check(clients.Contains("Versions des postes") && clients.Contains("PC-ACCUEIL") && clients.Contains("à mettre à jour") && clients.Contains("0.1.38.0 </strong>") == false
         && clients.Contains("(sur PC-DOCTEUR)"), "Page Postes : versions et postes à mettre à jour");
     var folderForm = new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = Token(clients), ["UpdateFolder"] = @"\\NAS\uptEye" });

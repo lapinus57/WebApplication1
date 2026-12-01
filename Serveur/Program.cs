@@ -143,6 +143,9 @@ builder.Services.AddSingleton<ChatServeur.SmsMail.SmsMailDelivery>();
 builder.Services.AddScoped<ChatServeur.SmsMail.ISmsMailAgenda, ChatServeur.SmsMail.SmsMailAccessAgenda>();
 builder.Services.AddScoped<ChatServeur.SmsMail.FamilyCardService>();
 builder.Services.AddScoped<ChatServeur.Deployment.DeploymentConfigurationStore>();
+// Mise à jour du serveur depuis l'administration (page Postes) : service Windows « ChatServeur » ou application.
+builder.Services.AddSingleton(new ChatServeur.ClientUpdate.ServerSelfUpdate(AppContext.BaseDirectory,
+    OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService(), "ChatServeur"));
 builder.Services.AddScoped<ChatServeur.Deployment.DeploymentEditor>();
 // Post-it de famille du jour (data\day-postits.db) : affiché sur les postes à l'ouverture d'un dossier StudioV.
 builder.Services.AddSingleton(new ChatServeur.Families.DayPostItStore(Path.Combine(dbFolder, "day-postits.db"),
