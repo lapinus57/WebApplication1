@@ -333,6 +333,9 @@ try
         && (await CheckServer(publish)).Contains("pas une publication du serveur"), "Dossier de publication refusé : vide, relatif, absent, installation, sans le serveur");
     var mainDll = typeof(ChatServeur.ClientUpdate.ServerSelfUpdate).Assembly.Location;
     File.Copy(mainDll, Path.Combine(publish, Path.GetFileName(mainDll)));
+    // Sous Windows, la publication doit aussi contenir le programme (Serveur.exe ; ici celui du test).
+    if (OperatingSystem.IsWindows() && Environment.ProcessPath is { } exe && File.Exists(exe))
+        File.Copy(exe, Path.Combine(publish, Path.GetFileName(exe)), overwrite: true);
     var okCheck = await CheckServer(publish);
     Check(okCheck.Contains("Publication trouvée : version") && !System.Text.RegularExpressions.Regex.IsMatch(okCheck, "name=\"handler\"[^>]*UpdateServer[^>]*disabled")
         && okCheck.Contains("Mettre à jour maintenant"), "Publication du serveur reconnue : mise à jour proposée");
