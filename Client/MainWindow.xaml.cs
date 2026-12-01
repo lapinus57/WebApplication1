@@ -84,6 +84,7 @@ namespace Client
             if (args.SelectedItem is NavigationViewItem item)
             {
                 var tag = item.Tag?.ToString();
+                if (!string.IsNullOrEmpty(tag)) Client.Services.Telemetry.Usage("page", tag);
                 Type? pageType = tag switch
                 {
                     "ChatPage" => typeof(Pages.ChatPage),

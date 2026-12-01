@@ -123,6 +123,7 @@ namespace Client
                 m_window.Activate();
                 _ = RegisterForceCloseJumpListItemAsync();
                 ChatService.WorkstationPolicyReceived += ApplyWorkstationPolicy;
+                Services.Telemetry.Usage("poste.demarrage", Services.SignalRService.CurrentVersion());
                 StartStudioPostIt();
 
                 ApplyHotKeys();
@@ -323,6 +324,7 @@ namespace Client
                 // Simple ouverture de dossier : elle ne s'ouvre que si la famille a déjà un post-it aujourd'hui.
                 _studioWatcher.PatientOpened += (patient, consultation) => m_window?.DispatcherQueue.TryEnqueue(async () =>
                 {
+                    var opened = System.Diagnostics.Stopwatch.StartNew();
                     long.TryParse(AppSettings.Get("StudioMaxConsult", "0"), out var maxSeen);
                     var (isNew, max) = Client.SmsMail.Services.StudioIni.NewConsultation(consultation, maxSeen);
                     if (max != maxSeen) AppSettings.Set("StudioMaxConsult", max.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -351,11 +353,14 @@ namespace Client
                     var consultationToday = ficheDate.HasValue ? ficheDate.Value.Date == DateTime.Today : isNew || reopened;
                     if (consultationToday) _todayDossiers.Add(patient);
                     // Pourquoi le post-it s'ouvre ou non (sans nom de patient) : utile si StudioV change ses titres.
-                    Logger.Log($"[PostIt] Dossier ouvert : date des onglets {(ficheDate.HasValue ? (ficheDate.Value.Date == DateTime.Today ? "aujourd'hui" : "autre jour") : "introuvable")}, "
+                    var reason = $"date des onglets {(ficheDate.HasValue ? (ficheDate.Value.Date == DateTime.Today ? "aujourd'hui" : "autre jour") : "introuvable")}, "
                         + $"nouvelle consultation {(isNew ? "oui" : "non")}, déjà ouvert aujourd'hui {(reopened ? "oui" : "non")} → "
-                        + (consultationToday && DayPostItWindow.LineEditing ? "post-it ouvert" : "post-it seulement s'il existe déjà"));
+                        + (consultationToday && DayPostItWindow.LineEditing ? "post-it ouvert" : "post-it seulement s'il existe déjà");
+                    Logger.Log("[PostIt] Dossier ouvert : " + reason);
+                    Services.Telemetry.Decision("postit.ouverture", reason);
                     // Poste en lecture seule (encaissement) : seulement un post-it déjà saisi.
                     await _dayPostIt.ShowForAsync(patient, onlyIfExists: !consultationToday || !DayPostItWindow.LineEditing, prefetched: note);
+                    Services.Telemetry.Timing("postit.affichage", opened.Elapsed, ficheDate.HasValue ? "date trouvée" : "sans date");
                 });
                 if (!_dayPostItSubscribed)
                 {

@@ -622,6 +622,7 @@ namespace Client.Services
                 }
                 else if (vkCode == VK_F5 || vkCode == VK_F6 || vkCode == VK_F7 || vkCode == VK_F8)
                 {
+                    Telemetry.Usage("raccourci", "F" + (vkCode - VK_F5 + 5));
 
                     var title = GetActiveWindowTitle();
                     string suffix = string.Empty;
@@ -664,6 +665,7 @@ namespace Client.Services
                 {
                     bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
                     bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+                    if (ctrl || shift) Telemetry.Usage("raccourci", (ctrl ? "Ctrl+" : "Maj+") + "F" + (vkCode - VK_F9 + 9));
                     if (ctrl || shift)
                     {
                         string prefix = ctrl ? "Ctrl" : "Shift";

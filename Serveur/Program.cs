@@ -143,6 +143,13 @@ builder.Services.AddSingleton<ChatServeur.SmsMail.SmsMailDelivery>();
 builder.Services.AddScoped<ChatServeur.SmsMail.ISmsMailAgenda, ChatServeur.SmsMail.SmsMailAccessAgenda>();
 builder.Services.AddScoped<ChatServeur.SmsMail.FamilyCardService>();
 builder.Services.AddScoped<ChatServeur.Deployment.DeploymentConfigurationStore>();
+// Diagnostic : télémétrie anonyme des postes et du serveur (data\telemetry.db, 30 jours) et vérifications (page Diagnostic).
+var telemetryStore = new ChatServeur.Diagnostics.TelemetryStore(Path.Combine(dbFolder, "telemetry.db"));
+builder.Services.AddSingleton(telemetryStore);
+ChatServeur.Diagnostics.ServerTelemetry.Store = telemetryStore;
+builder.Services.AddSingleton(new ChatServeur.Diagnostics.ServerFacts(DateTime.UtcNow, administrationCertificate?.NotAfter,
+    OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService(), stationAccess.RequiresStationKey, stationAccess.UsesLegacyApplicationPassword));
+builder.Services.AddScoped<ChatServeur.Diagnostics.DiagnosticChecks>();
 // Mise à jour du serveur depuis l'administration (page Postes) : service Windows « ChatServeur » ou application.
 builder.Services.AddSingleton(new ChatServeur.ClientUpdate.ServerSelfUpdate(AppContext.BaseDirectory,
     OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService(), "ChatServeur"));
@@ -207,6 +214,7 @@ app.Use(async (context, next) =>
         context.Request.Path.StartsWithSegments("/Configuration") ||
         context.Request.Path.StartsWithSegments("/SmsMail") ||
         context.Request.Path.StartsWithSegments("/FicheRdv") ||
+        context.Request.Path.StartsWithSegments("/Diagnostic") ||
         context.Request.Path.StartsWithSegments("/Login") ||
         context.Request.Path.StartsWithSegments("/Logout");
     if (!useDevelopmentHttp && !context.Request.IsHttps && isAdministrationPage)

@@ -333,6 +333,15 @@ namespace ChatServeur
             await Clients.Others.SendAsync("DayPostItChanged", patients);
         }
 
+        /// <summary>Télémétrie anonyme du poste (erreurs, temps, décisions, usage), gardée 30 jours pour le diagnostic.</summary>
+        public async Task ReportTelemetry(string version, List<EyeChat.Telemetry.TelemetryEvent> events)
+        {
+            var store = Context.GetHttpContext()?.RequestServices.GetService<ChatServeur.Diagnostics.TelemetryStore>();
+            if (store == null || events is not { Count: > 0 }) return;
+            var machine = TryGetCaller(out var caller) && caller.MachineName.Length > 0 ? caller.MachineName : "(poste non identifié)";
+            await store.RecordAsync(machine, version ?? "", events.Take(500));
+        }
+
         /// <summary>Supprime le post-it du jour de ce patient seulement (sa ligne ; il quitte le post-it de la famille).</summary>
         public async Task DayPostItRemovePatient(int patientId)
         {

@@ -120,6 +120,8 @@ public sealed class FamilyRebuild(IServiceScopeFactory scopes, FamilyStore store
             store.SetMeta("last_run_message", message);
             store.SetMeta("engine_version", EngineVersion);
             logger.LogInformation("Familles : {Message}", message);
+            ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Timing, "familles.calcul",
+                $"{result.Families.Count} familles", (DateTime.UtcNow - (_status.StartedUtc ?? DateTime.UtcNow)).TotalMilliseconds);
             lock (_gate) _status = new(false, message, false, _status.StartedUtc);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -135,6 +137,7 @@ public sealed class FamilyRebuild(IServiceScopeFactory scopes, FamilyStore store
                     ? " Vérifiez le chemin de la base Access (administration → Réglages Access)." : "";
             var message = $"Calcul échoué : {ex.Message.Trim()}{hint} Les familles précédentes sont conservées ; nouvel essai dans l'heure.";
             logger.LogError("SER30: Recalcul des familles échoué ({Type}) : {Message}", ex.GetType().Name, ex.Message);
+            ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Error, "familles.calcul", EyeChat.Telemetry.TelemetryScrub.Error(ex));
             store.SetMeta("last_run_message", message);
             lock (_gate) _status = _status with { Running = false, Failed = true, Message = message };
         }

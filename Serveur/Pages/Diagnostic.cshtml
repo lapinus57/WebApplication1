@@ -1,0 +1,130 @@
+@page
+@model Serveur.Pages.DiagnosticModel
+@using ChatServeur.Diagnostics
+@using EyeChat.Telemetry
+@{
+    ViewData["Title"] = "Diagnostic";
+    var errors = Model.Summary.Where(s => s.Kind == TelemetryKinds.Error).ToList();
+    var timings = Model.Summary.Where(s => s.Kind == TelemetryKinds.Timing).OrderByDescending(s => s.SlowestMs).ToList();
+    var decisions = Model.Summary.Where(s => s.Kind == TelemetryKinds.Decision).OrderBy(s => s.Name).ThenByDescending(s => s.Count).ToList();
+    var usage = Model.Summary.Where(s => s.Kind == TelemetryKinds.Usage).OrderByDescending(s => s.Count).ToList();
+}
+<link rel="stylesheet" href="~/css/patient-registry.css" asp-append-version="true" />
+<section class="registry">
+    <header class="registry-heading">
+        <div><p class="registry-eyebrow">ADMINISTRATION · DIAGNOSTIC</p><h1>Diagnostic</h1>
+            <p>Vérification complète du serveur, puis ce que les postes et le serveur ont signalé pendant l'utilisation : erreurs,
+               opérations lentes, décisions automatiques (post-it…) et fonctions utilisées. Tout est anonyme (aucun nom, téléphone,
+               mail ni numéro de patient) et reste sur ce serveur 30 jours.</p></div>
+        <form method="get" class="registry-filters">
+            <label>Période<select name="Days" onchange="this.form.submit()">
+                @foreach (var d in new[] { 1, 7, 30 }) { <option value="@d" selected="@(Model.Days == d)">@(d == 1 ? "24 heures" : d + " jours")</option> }
+            </select></label>
+            <a class="registry-action" href="?handler=Export&days=@Model.Days">Exporter (CSV anonyme)</a>
+        </form>
+    </header>
+
+    <section class="registry-card">
+        <h2>Vérification du serveur</h2>
+        <div class="registry-table-wrap">
+            <table class="registry-list">
+                <thead><tr><th>Domaine</th><th>Point vérifié</th><th>État</th><th>Détail</th></tr></thead>
+                <tbody>
+                @foreach (var c in Model.Checks.OrderBy(c => c.Level == CheckLevel.Error ? 0 : c.Level == CheckLevel.Warning ? 1 : 2))
+                {
+                    <tr><td>@c.Area</td><td><strong>@c.Name</strong></td>
+                        <td><span class="registry-state @Serveur.Pages.DiagnosticModel.Css(c.Level)">@Serveur.Pages.DiagnosticModel.Label(c.Level)</span></td>
+                        <td>@c.Detail @if (c.Advice.Length > 0) { <small>→ @c.Advice</small> }</td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="registry-card">
+        <h2>Postes qui envoient leur diagnostic</h2>
+        @if (Model.Sources.Count == 0) { <p>Rien pour l'instant : les postes envoient leur diagnostic à partir de cette version, toutes les minutes.</p> }
+        else
+        {
+            <table class="registry-list">
+                <thead><tr><th>Poste</th><th>Version</th><th>Dernier envoi</th><th>Erreurs</th></tr></thead>
+                <tbody>
+                @foreach (var s in Model.Sources)
+                {
+                    <tr><td><strong>@s.Machine</strong></td><td>@s.Version</td><td>@s.LastUtc.ToLocalTime().ToString("dd/MM HH:mm")</td><td>@s.Errors</td></tr>
+                }
+                </tbody>
+            </table>
+        }
+    </section>
+
+    <section class="registry-card">
+        <h2>Erreurs (@errors.Sum(e => e.Count))</h2>
+        @if (errors.Count == 0) { <p>Aucune erreur signalée sur la période.</p> }
+        else
+        {
+            <table class="registry-list">
+                <thead><tr><th>Où</th><th>Erreur</th><th>Nombre</th><th>Postes</th><th>Dernière</th></tr></thead>
+                <tbody>
+                @foreach (var e in errors.Take(50))
+                {
+                    <tr><td><strong>@e.Name</strong></td><td>@e.Detail</td><td>@e.Count</td><td>@e.Postes</td><td>@e.LastUtc.ToLocalTime().ToString("dd/MM HH:mm")</td></tr>
+                }
+                </tbody>
+            </table>
+        }
+    </section>
+
+    <section class="registry-card">
+        <h2>Temps de réponse</h2>
+        <p class="registry-help">Médiane (moitié des cas plus rapides) et cas le plus lent. Les appels au serveur ne sont notés qu'au-delà de 2 s.</p>
+        @if (timings.Count == 0) { <p>Pas encore de mesure.</p> }
+        else
+        {
+            <table class="registry-list">
+                <thead><tr><th>Opération</th><th>Mesures</th><th>Médiane</th><th>Plus lent</th></tr></thead>
+                <tbody>
+                @foreach (var t in timings)
+                {
+                    <tr><td><strong>@t.Name</strong></td><td>@t.Count</td><td>@Serveur.Pages.DiagnosticModel.Ms(t.MedianMs)</td><td>@Serveur.Pages.DiagnosticModel.Ms(t.SlowestMs)</td></tr>
+                }
+                </tbody>
+            </table>
+        }
+    </section>
+
+    <section class="registry-card">
+        <h2>Décisions automatiques</h2>
+        <p class="registry-help">Par exemple, pour chaque dossier ouvert dans StudioV : pourquoi le post-it s'est ouvert ou non.</p>
+        @if (decisions.Count == 0) { <p>Pas encore de décision notée.</p> }
+        else
+        {
+            <table class="registry-list">
+                <thead><tr><th>Décision</th><th>Raison</th><th>Nombre</th><th>Postes</th></tr></thead>
+                <tbody>
+                @foreach (var d in decisions)
+                {
+                    <tr><td><strong>@d.Name</strong></td><td>@d.Detail</td><td>@d.Count</td><td>@d.Postes</td></tr>
+                }
+                </tbody>
+            </table>
+        }
+    </section>
+
+    <section class="registry-card">
+        <h2>Fonctions utilisées</h2>
+        @if (usage.Count == 0) { <p>Pas encore d'utilisation notée.</p> }
+        else
+        {
+            <table class="registry-list">
+                <thead><tr><th>Fonction</th><th>Précision</th><th>Nombre</th><th>Postes</th></tr></thead>
+                <tbody>
+                @foreach (var u in usage.Take(60))
+                {
+                    <tr><td><strong>@u.Name</strong></td><td>@u.Detail</td><td>@u.Count</td><td>@u.Postes</td></tr>
+                }
+                </tbody>
+            </table>
+        }
+    </section>
+</section>

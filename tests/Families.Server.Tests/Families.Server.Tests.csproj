@@ -21,9 +21,12 @@
     <Compile Include="../../Serveur/Pages/Configuration.cshtml.cs" Link="Pages/Configuration.cshtml.cs" />
     <Content Include="../../Serveur/Pages/Configuration.cshtml" Link="Pages/Configuration.cshtml" />
     <Compile Include="../../Serveur/Deployment/*.cs" LinkBase="Deployment" />
+    <Compile Include="../../Serveur/Diagnostics/*.cs" LinkBase="Diagnostics" />
     <Compile Include="../../Serveur/Pages/SmsMail.cshtml.cs" Link="Pages/SmsMail.cshtml.cs" />
     <Content Include="../../Serveur/Pages/SmsMail.cshtml" Link="Pages/SmsMail.cshtml" />
     <Compile Include="../../Serveur/Pages/FicheRdv.cshtml.cs" Link="Pages/FicheRdv.cshtml.cs" />
+    <Compile Include="../../Serveur/Pages/Diagnostic.cshtml.cs" Link="Pages/Diagnostic.cshtml.cs" />
+    <Content Include="../../Serveur/Pages/Diagnostic.cshtml" Link="Pages/Diagnostic.cshtml" />
     <Content Include="../../Serveur/Pages/FicheRdv.cshtml" Link="Pages/FicheRdv.cshtml" />
     <Compile Include="../../Serveur/SmsMail/SmsMailServerSettings.cs" Link="ServerSmsMail/SmsMailServerSettings.cs" />
     <Compile Include="../../Serveur/SmsMail/SmsMailDelivery.cs" Link="ServerSmsMail/SmsMailDelivery.cs" />

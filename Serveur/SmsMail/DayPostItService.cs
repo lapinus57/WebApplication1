@@ -34,8 +34,17 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
     private static async Task<List<RdvInfo>> ReadAsync(ISmsMailAgenda source, DateTime day, bool keepOnError = false)
     {
         List<RdvInfo>? rows;
-        try { rows = await source.DayAsync(day); }
-        catch (Exception) { rows = null; } // Access indisponible : le post-it reste utilisable, sans les heures.
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            rows = await source.DayAsync(day);
+            ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Timing, "access.agenda-du-jour", "", watch.Elapsed.TotalMilliseconds);
+        }
+        catch (Exception ex)
+        {
+            rows = null; // Access indisponible : le post-it reste utilisable, sans les heures.
+            ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Error, "access.agenda-du-jour", EyeChat.Telemetry.TelemetryScrub.Error(ex));
+        }
         lock (CacheGate)
         {
             // Échec d'un rafraîchissement : la lecture précédente reste servie (nouvel essai dans une minute).

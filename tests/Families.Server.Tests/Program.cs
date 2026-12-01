@@ -157,6 +157,9 @@ try
     builder.Services.AddDbContext<ChatServeur.ChatDbContext>(o => Microsoft.EntityFrameworkCore.SqliteDbContextOptionsBuilderExtensions.UseSqlite(o, $"Data Source={Path.Combine(folder, "chat.db")}"));
     builder.Services.AddScoped<ChatServeur.Deployment.DeploymentConfigurationStore>();
     builder.Services.AddScoped<ChatServeur.Deployment.DeploymentEditor>();
+    builder.Services.AddSingleton(new ChatServeur.Diagnostics.TelemetryStore(Path.Combine(folder, "telemetry.db")));
+    builder.Services.AddSingleton(new ChatServeur.Diagnostics.ServerFacts(DateTime.UtcNow.AddHours(-3), DateTime.Now.AddDays(10), false, false, true));
+    builder.Services.AddScoped<ChatServeur.Diagnostics.DiagnosticChecks>();
     var app = builder.Build();
     using (var scope = app.Services.CreateScope())
         scope.ServiceProvider.GetRequiredService<ChatServeur.ChatDbContext>().Database.EnsureCreated();
@@ -250,6 +253,14 @@ try
             && chat.GroupMemberships.Any(m => m.Username == "Dr Martin" && m.GroupName == "Secrétariat"),
             "Démarrage : seuls les comptes absents sont ajoutés, les autres ne bougent pas");
     }
+    // Page Diagnostic : vérification complète et télémétrie.
+    var diag = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Diagnostic"));
+    Check(diag.Contains("Vérification du serveur") && diag.Contains("Clé de poste (StationKey)") && diag.Contains("tout appareil du réseau")
+        && diag.Contains("Mot de passe par défaut") && diag.Contains("Renouveler le certificat") && diag.Contains("Lecture de l'agenda du jour")
+        && diag.Contains("Copie hors du serveur"), "Diagnostic : sécurité, certificat, agenda et sauvegardes vérifiés");
+    var csvResponse = await http.GetAsync("/Diagnostic?handler=Export&days=7");
+    Check(csvResponse.Content.Headers.ContentDisposition?.FileName?.Contains("eyechat-diagnostic") == true
+        && (await csvResponse.Content.ReadAsStringAsync()).Contains("type;nom;precision"), "Diagnostic : export CSV anonyme");
     var setupExportForm = new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = Token0(await http.GetStringAsync("/Configuration")) });
     var exportedSetup = await http.PostAsync("/Configuration?handler=Export", setupExportForm);
     var exportedJson = await exportedSetup.Content.ReadAsStringAsync();

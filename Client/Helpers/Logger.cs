@@ -84,6 +84,9 @@ namespace Client.Helpers
             builder.AppendLine(header);
             builder.AppendLine(exception.ToString());
             Log(builder.ToString());
+            // Diagnostic anonyme : chaque erreur journalisée remonte aussi à la page Diagnostic du serveur.
+            Client.Services.Telemetry.Error(string.IsNullOrWhiteSpace(errorCode) ? "poste.erreur" : "poste." + errorCode,
+                EyeChat.Telemetry.TelemetryScrub.Clean(context, 80) + " : " + EyeChat.Telemetry.TelemetryScrub.Error(exception));
         }
     }
 }

@@ -1,0 +1,45 @@
+using System.Text;
+using ChatServeur.Diagnostics;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+
+namespace Serveur.Pages;
+
+/// <summary>Vérification complète du serveur et résumé de la télémétrie anonyme des postes et du serveur.</summary>
+[Authorize]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+public sealed class DiagnosticModel(DiagnosticChecks checks, TelemetryStore telemetry) : PageModel
+{
+    [BindProperty(SupportsGet = true)] public int Days { get; set; } = 7;
+    public List<DiagnosticCheck> Checks { get; private set; } = new();
+    public List<TelemetrySummary> Summary { get; private set; } = new();
+    public List<TelemetrySource> Sources { get; private set; } = new();
+
+    public async Task OnGetAsync()
+    {
+        Days = Math.Clamp(Days, 1, TelemetryStore.KeepDays);
+        Checks = await checks.RunAsync();
+        Summary = telemetry.Summary(Days);
+        Sources = telemetry.Sources(Days);
+    }
+
+    /// <summary>Résumé anonyme (CSV) à transmettre pour améliorer le logiciel : ni nom de patient ni nom de poste.</summary>
+    public IActionResult OnGetExport(int days = 30)
+    {
+        var csv = telemetry.ExportCsv(Math.Clamp(days, 1, TelemetryStore.KeepDays));
+        return File(new UTF8Encoding(true).GetBytes(csv), "text/csv", $"eyechat-diagnostic-{DateTime.Now:yyyy-MM-dd}.csv");
+    }
+
+    public static string Css(CheckLevel level) => level switch
+    {
+        CheckLevel.Ok => "diag-ok", CheckLevel.Warning => "diag-warn", CheckLevel.Error => "diag-error", _ => "diag-info",
+    };
+
+    public static string Label(CheckLevel level) => level switch
+    {
+        CheckLevel.Ok => "OK", CheckLevel.Warning => "À surveiller", CheckLevel.Error => "À corriger", _ => "Info",
+    };
+
+    public static string Ms(double? ms) => ms is not double v ? "" : v >= 1000 ? $"{v / 1000:0.0} s" : $"{v:0} ms";
+}

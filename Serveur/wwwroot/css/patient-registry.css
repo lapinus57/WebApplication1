@@ -71,3 +71,4 @@
 .fiche-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}.fiche-preview{position:sticky;top:16px}.fiche-preview iframe{width:100%;aspect-ratio:210/297;border:1px solid #dce3ed;border-radius:8px;background:#fff}@media(max-width:1100px){.fiche-layout{grid-template-columns:1fr}.fiche-preview{position:static}}
 .registry-log{white-space:pre-wrap;font-size:.82rem;background:#f5f7fa;border-radius:8px;padding:12px;max-height:320px;overflow:auto}
 .registry-log{white-space:pre-wrap;font-size:.82rem;background:#f5f7fa;border-radius:8px;padding:12px;max-height:320px;overflow:auto}
+.diag-ok{background:#e8f3ed;color:#286844}.diag-warn{background:#fff0cf;color:#865500}.diag-error{background:#fff0ee;color:#963c35}.diag-info{background:#eef1f5;color:#52647a}

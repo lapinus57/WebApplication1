@@ -41,6 +41,8 @@ try
     builder.Services.AddScoped<ChatServeur.SmsMail.FamilyCardService>();
     builder.Services.AddSingleton(new ChatServeur.Families.DayPostItStore(Path.Combine(folder, "day-postits.db")));
     builder.Services.AddScoped<ChatServeur.SmsMail.DayPostItService>();
+    var telemetry = new ChatServeur.Diagnostics.TelemetryStore(Path.Combine(folder, "telemetry.db"));
+    builder.Services.AddSingleton(telemetry);
     // Réponses des patients : service externe et envoi de mail simulés (aucun appel réseau réel).
     var relay = new FakeRelay();
     var mailer = new FakeMailer();
@@ -564,6 +566,25 @@ try
     Check(DateTime.UtcNow - started < TimeSpan.FromSeconds(2), "Lecture longue de l'agenda : les autres postes ne sont pas bloqués");
     Check((await slowCard).Members.Count == 2, "La fiche longue aboutit");
     FakeAgenda.Delay = TimeSpan.Zero;
+
+    // 16. Télémétrie anonyme : événements des postes nettoyés, erreurs du hub notées.
+    await secretariat.InvokeAsync("ReportTelemetry", "0.1.42.0", new List<EyeChat.Telemetry.TelemetryEvent>
+    {
+        new() { Kind = "decision", Name = "postit.ouverture", Detail = "date des onglets introuvable → post-it ouvert" },
+        new() { Kind = "timing", Name = "fiche.creation", DurationMs = 850 },
+        new() { Kind = "error", Name = "poste.CLI14", Detail = "Erreur pour ana@example.fr au 06 12 34 56 78, patient 601234" },
+        new() { Kind = "inconnu", Name = "ignoré" },
+    });
+    try { await secretariat.InvokeAsync("DayPostItGet", 0); } catch (HubException) { }
+    await Task.Delay(500);
+    var summary = telemetry.Summary(1);
+    var leaked = string.Join("|", summary.Select(s => s.Detail));
+    Check(summary.Any(s => s.Name == "postit.ouverture" && s.Kind == "decision") && summary.Any(s => s.Name == "fiche.creation" && s.MedianMs == 850)
+        && summary.All(s => s.Name != "ignoré"), "Télémétrie : événements du poste enregistrés, type inconnu ignoré");
+    Check(!leaked.Contains("ana@example.fr") && !leaked.Contains("06 12 34 56 78") && !leaked.Contains("601234") && leaked.Contains("[mail]"),
+        "Télémétrie : ni mail, ni téléphone, ni numéro de patient");
+    Check(summary.Any(s => s.Kind == "error" && s.Name == "hub.DayPostItGet" && s.Detail.Contains("Patient inconnu")), "Télémétrie : erreur d'un appel au serveur notée");
+    Check(telemetry.Sources(1).Any(s => s.Version == "0.1.42.0") && !telemetry.ExportCsv(1).Contains("PC-"), "Télémétrie : poste et version ; export sans nom de poste");
 
     // 14. Secrétariat par poste : le poste « Sec 2 » est coché ; BM s'y connecte (AG absente) et reçoit les messages du Secrétariat.
     var ag = await Connect(); var bm = await Connect(); var doc = await Connect();

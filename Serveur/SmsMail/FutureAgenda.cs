@@ -20,7 +20,9 @@ public static class FutureAgenda
         try
         {
             if (_cache is { } c && c.From == from && DateTime.UtcNow - c.ReadAt < KeepFor) return c.Rows;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             var rows = await agenda.RangeAsync(from, from.AddDays(FamilyCardService.HorizonDays));
+            ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Timing, "access.agenda-3-ans", "", watch.Elapsed.TotalMilliseconds);
             _cache = (from, DateTime.UtcNow, rows);
             return rows;
         }

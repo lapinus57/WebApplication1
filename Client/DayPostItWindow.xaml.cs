@@ -303,7 +303,7 @@ namespace Client
             _saving++;
             try
             {
-                try { await Server().InvokeAsync("DayPostItSaveLine", line, _excluded.ToList()); }
+                try { await Server().InvokeAsync("DayPostItSaveLine", line, _excluded.ToList()); Services.Telemetry.Usage("postit.ligne"); }
                 finally { _saving--; }
                 if (!ReferenceEquals(_note, note)) return;
                 StatusText.Text = line.IsEmpty ? "Ligne effacée." : $"Enregistré à {DateTime.Now:HH:mm} : {line.Display().Replace("\n", " / ").Trim()}";
@@ -333,6 +333,8 @@ namespace Client
             if (_note == null) return;
             CheckFixedButton.IsEnabled = false;
             StatusText.Text = "Recherche des prochains rendez-vous dans l'agenda…";
+            Services.Telemetry.Usage("postit.rdv-fixes");
+            using var measure = Services.Telemetry.Measure("postit.rdv-fixes");
             try
             {
                 await SaveAllAsync();
@@ -368,6 +370,7 @@ namespace Client
                 DefaultButton = ContentDialogButton.Close,
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            Services.Telemetry.Usage("postit.supprimer");
             try
             {
                 // Rien ne doit être réenregistré pour ce patient après la suppression.
@@ -386,6 +389,7 @@ namespace Client
         private async void FamilyCard_Click(object sender, RoutedEventArgs e)
         {
             if (_note == null || App.MainWindow is not MainWindow main) return;
+            Services.Telemetry.Usage("postit.fiche-rdv");
             try { await main.ShowFamilyCardAsync(_note.PatientId); }
             catch (Exception ex) { StatusText.Text = "Fiche impossible : " + ex.Message; }
         }
@@ -396,6 +400,7 @@ namespace Client
             if (_note == null || sender is not Button button) return;
             try
             {
+                Services.Telemetry.Usage("postit.plus-personne");
                 var people = await Server().InvokeAsync<List<DayPostItMember>>("DayPostItTodayPatients");
                 people = people.Where(p => _note.Members.All(m => m.PatientId != p.PatientId)).ToList();
                 var flyout = new MenuFlyout();

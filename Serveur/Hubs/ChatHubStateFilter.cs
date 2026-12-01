@@ -58,11 +58,44 @@ namespace ChatServeur
             nameof(ChatHub.SmsMailAgendaPostIts),
             nameof(ChatHub.SmsMailFamilies),
             nameof(ChatHub.SmsMailBalance),
+            nameof(ChatHub.ReportTelemetry),
         };
 
         internal static bool IsSlowExternal(string methodName) => SlowExternalMethods.Contains(methodName);
 
+        /// <summary>Au-delà de cette durée, un appel au serveur est noté comme lent dans la télémétrie.</summary>
+        internal static readonly TimeSpan SlowCall = TimeSpan.FromSeconds(2);
+
         public async ValueTask<object?> InvokeMethodAsync(
+            HubInvocationContext invocationContext,
+            Func<HubInvocationContext, ValueTask<object?>> next)
+        {
+            // Diagnostic : appels lents et erreurs inattendues de chaque méthode (sans les données échangées).
+            var telemetry = invocationContext.ServiceProvider.GetService(typeof(ChatServeur.Diagnostics.TelemetryStore)) as ChatServeur.Diagnostics.TelemetryStore;
+            if (telemetry == null || invocationContext.HubMethodName == nameof(ChatHub.ReportTelemetry))
+                return await InvokeGuardedAsync(invocationContext, next);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var result = await InvokeGuardedAsync(invocationContext, next);
+                if (watch.Elapsed > SlowCall)
+                    telemetry.Server(EyeChat.Telemetry.TelemetryKinds.Timing, "hub." + invocationContext.HubMethodName, "", watch.Elapsed.TotalMilliseconds);
+                return result;
+            }
+            catch (HubException ex)
+            {
+                // Erreur prévue, expliquée au poste (réglage manquant, Access indisponible…).
+                telemetry.Server(EyeChat.Telemetry.TelemetryKinds.Error, "hub." + invocationContext.HubMethodName, EyeChat.Telemetry.TelemetryScrub.Clean(ex.Message), watch.Elapsed.TotalMilliseconds);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                telemetry.Server(EyeChat.Telemetry.TelemetryKinds.Error, "hub." + invocationContext.HubMethodName, "inattendue : " + EyeChat.Telemetry.TelemetryScrub.Error(ex), watch.Elapsed.TotalMilliseconds);
+                throw;
+            }
+        }
+
+        private async ValueTask<object?> InvokeGuardedAsync(
             HubInvocationContext invocationContext,
             Func<HubInvocationContext, ValueTask<object?>> next)
         {

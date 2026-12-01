@@ -118,7 +118,9 @@ namespace Client.Pages
             if (query.Length < 2) { FamilyCardResults.ItemsSource = null; FamilyCardStatus.Text = ""; return; }
             try
             {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
                 var found = await Server().InvokeAsync<List<FamilyCardCandidate>>("FamilyCardSearch", query);
+                Services.Telemetry.Timing("fiche.recherche", watch.Elapsed, found.Count == 0 ? "aucun résultat" : "résultats");
                 if (FamilyCardSearchBox.Text.Trim() != query) return; // une frappe plus récente a pris le relais
                 FamilyCardResults.ItemsSource = found;
                 var isDate = System.Text.RegularExpressions.Regex.IsMatch(query, @"^(\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}|\d{6}|\d{8})$");
@@ -149,6 +151,7 @@ namespace Client.Pages
             {
                 // Limite de temps : la page ne reste plus bloquée si le serveur ou Access ne répond pas.
                 using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(90)))
+                using (Services.Telemetry.Measure("fiche.creation"))
                 {
                     try { _familyCard = await Server().InvokeAsync<FamilyCard>("FamilyCardGet", patientId, limit.Token); }
                     catch (OperationCanceledException)
@@ -162,7 +165,11 @@ namespace Client.Pages
                 FamilyCardStatus.Text = "Création de la fiche : préparation de l'aperçu…";
                 // L'aperçu (WebView2) peut ne pas démarrer, par exemple si un ancien EyeChat tourne encore en arrière-plan :
                 // la fiche reste utilisable (personnes, envoi par mail), seule l'impression attend l'aperçu.
-                if (!await PreviewReadyAsync(TimeSpan.FromSeconds(20))) _ = ShowPreviewWhenReadyAsync();
+                if (!await PreviewReadyAsync(TimeSpan.FromSeconds(20)))
+                {
+                    Services.Telemetry.Error("fiche.apercu", "aperçu WebView2 non démarré en 20 s");
+                    _ = ShowPreviewWhenReadyAsync();
+                }
                 FamilyCardEmailBox.ItemsSource = _familyCard.Emails;
                 FamilyCardEmailBox.Text = _familyCard.Emails.FirstOrDefault() ?? "";
                 ShowFamilyCardMembers();
