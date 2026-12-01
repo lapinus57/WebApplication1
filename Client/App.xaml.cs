@@ -123,7 +123,7 @@ namespace Client
                 m_window.Activate();
                 _ = RegisterForceCloseJumpListItemAsync();
                 ChatService.WorkstationPolicyReceived += ApplyWorkstationPolicy;
-                Services.Telemetry.Usage("poste.demarrage", Services.SignalRService.CurrentVersion());
+                Services.Telemetry.Usage("poste.demarrage");
                 StartStudioPostIt();
 
                 ApplyHotKeys();
@@ -358,6 +358,7 @@ namespace Client
                         + (consultationToday && DayPostItWindow.LineEditing ? "post-it ouvert" : "post-it seulement s'il existe déjà");
                     Logger.Log("[PostIt] Dossier ouvert : " + reason);
                     Services.Telemetry.Decision("postit.ouverture", reason);
+                    if (!ficheDate.HasValue && _studioWatcher != null) Services.Telemetry.Decision("postit.onglets", _studioWatcher.LastScan);
                     // Poste en lecture seule (encaissement) : seulement un post-it déjà saisi.
                     await _dayPostIt.ShowForAsync(patient, onlyIfExists: !consultationToday || !DayPostItWindow.LineEditing, prefetched: note);
                     Services.Telemetry.Timing("postit.affichage", opened.Elapsed, ficheDate.HasValue ? "date trouvée" : "sans date");

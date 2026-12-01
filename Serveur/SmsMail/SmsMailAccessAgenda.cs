@@ -20,6 +20,8 @@ public sealed class SmsMailAccessAgenda(FoAccessReader access, ChatDbContext db)
 
     public async Task<List<RdvInfo>> DayAsync(DateTime day) => await AppointmentLoader.LoadAsync(await SourceAsync(), day);
     public async Task<List<RdvInfo>> RangeAsync(DateTime from, DateTime to) => await AppointmentLoader.LoadRangeAsync(await SourceAsync(), from, to);
+    public async Task<List<RdvInfo>> RangeForPatientsAsync(DateTime from, DateTime to, IReadOnlyCollection<int> patients)
+        => await AppointmentLoader.LoadRangeForPatientsAsync(await SourceAsync(), from, to, patients);
     public async Task<List<AgendaVisit>> HistoryAsync(DateTime today) => AppointmentLoader.Flatten(await AppointmentLoader.LoadHistoryAsync(await SourceAsync(), today));
 
     public async Task<SmsMailPostIts> PostItsAsync(DateTime from, DateTime to)

@@ -108,25 +108,40 @@ namespace Client.Services
         {
             try
             {
-                DateTime? found = null;
+                // Toutes les fenêtres du programme StudioV (la fiche peut être une fenêtre séparée), et leurs éléments internes.
+                var studioProcesses = new System.Collections.Generic.HashSet<uint>();
                 EnumWindows((handle, _) =>
                 {
-                    if (!IsWindowVisible(handle) || !Title(handle).Contains("StudioVision", StringComparison.OrdinalIgnoreCase)) return true;
-                    EnumChildWindows(handle, (child, _) =>
-                    {
-                        if (IsWindowVisible(child) && Client.SmsMail.Services.StudioIni.ConsultationDate(Title(child)) is DateTime date)
-                        {
-                            found = date;
-                            return false;
-                        }
-                        return true;
-                    }, IntPtr.Zero);
+                    if (IsWindowVisible(handle) && Title(handle).Contains("StudioVision", StringComparison.OrdinalIgnoreCase)
+                        && GetWindowThreadProcessId(handle, out var pid) != 0) studioProcesses.Add(pid);
+                    return true;
+                }, IntPtr.Zero);
+                int windows = 0, children = 0, withText = 0;
+                DateTime? found = null;
+                bool Check(IntPtr handle)
+                {
+                    var text = ChildText(handle);
+                    if (text.Length > 0) withText++;
+                    if (Client.SmsMail.Services.StudioIni.ConsultationDate(text) is DateTime date) { found = date; return false; }
+                    return true;
+                }
+                EnumWindows((handle, _) =>
+                {
+                    if (!IsWindowVisible(handle) || GetWindowThreadProcessId(handle, out var pid) == 0 || !studioProcesses.Contains(pid)) return true;
+                    windows++;
+                    if (!Check(handle)) return false;
+                    EnumChildWindows(handle, (child, _) => { if (!IsWindowVisible(child)) return true; children++; return Check(child); }, IntPtr.Zero);
                     return found == null;
                 }, IntPtr.Zero);
+                // Pour le diagnostic : combien de fenêtres et de textes lus (jamais les textes eux-mêmes, qui contiennent des noms).
+                LastScan = $"fenêtres StudioV {windows}, éléments {children}, textes lus {withText}";
                 return found;
             }
             catch (Exception) { return null; }
         }
+
+        /// <summary>Résumé anonyme de la dernière recherche de la date (nombre de fenêtres et de textes lus).</summary>
+        public string LastScan { get; private set; } = "";
 
         private static string Title(IntPtr handle)
         {
@@ -135,6 +150,31 @@ namespace Client.Services
             var text = new System.Text.StringBuilder(length + 1);
             GetWindowText(handle, text, text.Capacity);
             return text.ToString();
+        }
+
+        /// <summary>
+        /// Texte d'une fenêtre ou d'un élément d'une autre application. GetWindowText ne lit pas le texte des éléments internes
+        /// d'une autre application (seulement les vraies barres de titre) : on envoie WM_GETTEXT, avec un délai maximal pour ne
+        /// jamais bloquer si StudioV ne répond pas.
+        /// </summary>
+        private static string ChildText(IntPtr handle)
+        {
+            const uint WM_GETTEXT = 0x000D, WM_GETTEXTLENGTH = 0x000E, SMTO_ABORTIFHUNG = 0x0002;
+            try
+            {
+                if (SendMessageTimeout(handle, WM_GETTEXTLENGTH, IntPtr.Zero, IntPtr.Zero, SMTO_ABORTIFHUNG, 200, out var len) != IntPtr.Zero)
+                {
+                    var length = (int)len.ToInt64();
+                    if (length > 0 && length <= 1000)
+                    {
+                        var buffer = new System.Text.StringBuilder(length + 1);
+                        if (SendMessageTimeoutText(handle, WM_GETTEXT, (IntPtr)(length + 1), buffer, SMTO_ABORTIFHUNG, 200, out _) != IntPtr.Zero)
+                            return buffer.ToString();
+                    }
+                }
+            }
+            catch (Exception) { }
+            return Title(handle);
         }
 
         /// <summary>Date de la fiche ouverte dans StudioV d'après le titre de sa fenêtre, ou null (pas de fiche, pas de date).</summary>
@@ -164,6 +204,11 @@ namespace Client.Services
         [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameter);
         [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr handle);
         [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr parameter);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+        private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern IntPtr SendMessageTimeoutText(IntPtr window, uint message, IntPtr wParam, System.Text.StringBuilder text, uint flags, uint timeout, out IntPtr result);
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
         private static extern int GetWindowText(IntPtr handle, System.Text.StringBuilder text, int maxCount);
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]

@@ -16,8 +16,11 @@ namespace Client.SmsMail.Services
 
         /// <param name="tables">Table names of the Access file.</param>
         /// <param name="columns">Returns the column names of one table.</param>
+        /// <param name="onlyPatients">Seulement ces patients (fiche RDV, « RDV fixés ? ») : la lecture est bien plus rapide qu'une période
+        /// entière de l'agenda. <paramref name="quotedPatients"/> : numéros entre apostrophes (champ texte dans Access).</param>
         public static string BuildDay(string appointmentsTable, string dateColumn, string timeColumn,
-            IReadOnlyCollection<string> tables, Func<string, IReadOnlyCollection<string>> columns)
+            IReadOnlyCollection<string> tables, Func<string, IReadOnlyCollection<string>> columns,
+            IReadOnlyCollection<int>? onlyPatients = null, bool quotedPatients = false)
         {
             var table = Find(tables, appointmentsTable)
                 ?? throw new InvalidOperationException($"Table des rendez-vous « {appointmentsTable} » introuvable dans la base Access. Vérifiez Paramètres → Recherche RDV.");
@@ -36,7 +39,10 @@ namespace Client.SmsMail.Services
             var select = $"SELECT r.*, r.{Q(rdvKey)} AS Code, r.{Q(date)} AS EyeChatDate, r.{Q(time)} AS EyeChatTime"
                 + (join && email != null ? $", p.{Q(email)} AS PatientEmail" : "");
             var from = join ? $" FROM {Q(table)} r INNER JOIN {Q(patients!)} p ON r.{Q(rdvKey)} = p.{Q(patientKey!)}" : $" FROM {Q(table)} r";
-            return select + from + $" WHERE r.{Q(date)} >= ? AND r.{Q(date)} < ? ORDER BY r.{Q(time)}";
+            var only = onlyPatients is { Count: > 0 }
+                ? $" AND r.{Q(rdvKey)} IN ({string.Join(",", onlyPatients.Distinct().Select(p => quotedPatients ? $"'{p.ToString(System.Globalization.CultureInfo.InvariantCulture)}'" : p.ToString(System.Globalization.CultureInfo.InvariantCulture)))})"
+                : "";
+            return select + from + $" WHERE r.{Q(date)} >= ? AND r.{Q(date)} < ?{only} ORDER BY r.{Q(time)}";
         }
 
         public static string BuildHistory(string appointmentsTable, string dateColumn,

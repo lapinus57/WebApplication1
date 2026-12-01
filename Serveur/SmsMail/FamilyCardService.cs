@@ -79,7 +79,11 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
         var stored = membership != null ? families.Families(number: membership.FamilyNumber).FirstOrDefault() : null;
         var codes = ids.Select(i => i.ToString(CultureInfo.InvariantCulture)).ToList();
         var known = await patients.Patients.AsNoTracking().Where(p => codes.Contains(p.AccessPatientId)).ToListAsync();
-        var rdvs = (await FutureAgenda.RangeAsync(agenda, today)).Where(r => ids.Contains(r.Id) && r.HeureRDV.Date > today.Date).ToList();
+        // Seulement les rendez-vous de la famille : Access ne lit que leurs lignes (au lieu de 3 ans de tout l'agenda).
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var rdvs = (await agenda.RangeForPatientsAsync(today.Date.AddDays(1), today.Date.AddDays(HorizonDays), ids))
+            .Where(r => ids.Contains(r.Id) && r.HeureRDV.Date > today.Date).ToList();
+        ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Timing, "access.rdv-famille", "", watch.Elapsed.TotalMilliseconds);
         // Rendez-vous du jour exclus : la fiche annonce les prochains (elle est remise après la consultation du jour).
 
         string NameOf(int id)

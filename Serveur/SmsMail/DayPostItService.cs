@@ -167,7 +167,11 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
         var candidates = note.Lines.Where(l => DayPostItLine.CanBeFixed(l.Delay)).ToList();
         var checks = new List<DayPostItFixedCheck>();
         if (candidates.Count == 0) return (checks, new());
-        var future = await FutureAgenda.RangeAsync(agenda, day.Date);
+        // Seulement les rendez-vous des patients à vérifier : Access ne lit que leurs lignes.
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var future = await agenda.RangeForPatientsAsync(day.Date.AddDays(1), day.Date.AddDays(FamilyCardService.HorizonDays),
+            candidates.Select(l => l.PatientId).Distinct().ToList());
+        ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Timing, "access.rdv-famille", "", watch.Elapsed.TotalMilliseconds);
         foreach (var line in candidates)
         {
             // Un rendez-vous par jour au plus (deux examens le même jour comptent pour un).

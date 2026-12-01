@@ -49,12 +49,29 @@ namespace Client.SmsMail.Services
         });
 
         // Appointments of a whole period (from and to included), read in one query.
-        public static Task<List<RdvInfo>> LoadRangeAsync(AgendaSource config, DateTime from, DateTime to) => Task.Run(() =>
+        public static Task<List<RdvInfo>> LoadRangeAsync(AgendaSource config, DateTime from, DateTime to) => Task.Run(() => ReadRange(config, from, to, null, false));
+
+        /// <summary>
+        /// Rendez-vous de quelques patients seulement sur une période (fiche RDV, « RDV fixés ? ») : Access ne lit que leurs lignes.
+        /// Le numéro du patient est un nombre ou un texte selon la base : on essaie l'un puis l'autre, puis toute la période.
+        /// </summary>
+        public static Task<List<RdvInfo>> LoadRangeForPatientsAsync(AgendaSource config, DateTime from, DateTime to, IReadOnlyCollection<int> patients) => Task.Run(() =>
+        {
+            if (patients.Count == 0) return new List<RdvInfo>();
+            try { return ReadRange(config, from, to, patients, false); }
+            catch (OleDbException)
+            {
+                try { return ReadRange(config, from, to, patients, true); }
+                catch (OleDbException) { return ReadRange(config, from, to, null, false).Where(r => patients.Contains(r.Id)).ToList(); }
+            }
+        });
+
+        private static List<RdvInfo> ReadRange(AgendaSource config, DateTime from, DateTime to, IReadOnlyCollection<int>? patients, bool quoted)
         {
             using var connection = Open(config);
             using var command = connection.CreateCommand();
             command.CommandText = AppointmentQuery.BuildDay(config.TableName, config.DateColumn, config.TimeColumn,
-                Tables(connection), table => Columns(connection, table));
+                Tables(connection), table => Columns(connection, table), patients, quoted);
             command.Parameters.Add("?", OleDbType.Date).Value = from.Date;
             command.Parameters.Add("?", OleDbType.Date).Value = to.Date.AddDays(1);
             using var reader = command.ExecuteReader();
@@ -70,7 +87,7 @@ namespace Client.SmsMail.Services
                 }
             }
             return EyeEmailRecordMapper.ConsolidateDuplicateAppointments(result);
-        });
+        }
 
         public static Task<Dictionary<int, List<(DateTime Date, DateTime? RdvTime, DateTime? ArrivalTime)>>> LoadHistoryAsync(
             AgendaSource config, DateTime today) => Task.Run(() =>

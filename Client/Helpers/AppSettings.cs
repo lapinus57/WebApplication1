@@ -195,6 +195,8 @@ namespace Client.Helpers
             }
         }
 
+        private static readonly object SaveGate = new();
+
         private static void Save()
         {
             try
@@ -206,15 +208,30 @@ namespace Client.Helpers
                 }
 
                 Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
-                var json = JsonSerializer.Serialize(_settings, new JsonSerializerOptions
+                string json;
+                lock (SaveGate)
                 {
-                    WriteIndented = true
-                });
-                File.WriteAllText(filePath, json);
+                    json = JsonSerializer.Serialize(_settings, new JsonSerializerOptions { WriteIndented = true });
+                    // Fichier temporaire puis remplacement d'un coup (jamais à moitié écrit) ; si le fichier est tenu un instant
+                    // par un autre programme (antivirus, sauvegarde, autre partie d'EyeChat), on réessaie.
+                    var temporary = filePath + ".tmp";
+                    for (var attempt = 1; ; attempt++)
+                    {
+                        try
+                        {
+                            File.WriteAllText(temporary, json);
+                            File.Move(temporary, filePath, overwrite: true);
+                            break;
+                        }
+                        catch (IOException) when (attempt < 6)
+                        {
+                            System.Threading.Thread.Sleep(80 * attempt);
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
-                Logger.LogException("[AppSettings] Sauvegarde échouée", ex);
                 Logger.LogException("[AppSettings] Save failed", ex, "CLI10");
             }
         }

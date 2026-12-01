@@ -10,6 +10,9 @@ public interface ISmsMailAgenda
 {
     Task<List<RdvInfo>> DayAsync(DateTime day);
     Task<List<RdvInfo>> RangeAsync(DateTime from, DateTime to);
+    /// <summary>Rendez-vous de ces patients seulement (bien plus rapide qu'une période entière).</summary>
+    async Task<List<RdvInfo>> RangeForPatientsAsync(DateTime from, DateTime to, IReadOnlyCollection<int> patients)
+        => (await RangeAsync(from, to)).Where(r => patients.Contains(r.Id)).ToList();
     Task<List<AgendaVisit>> HistoryAsync(DateTime today);
     Task<SmsMailPostIts> PostItsAsync(DateTime from, DateTime to);
 }

@@ -16,6 +16,11 @@ static class AppointmentQueryChecks
         Check(sql.Contains("p.[E-mail] AS PatientEmail") && !sql.Contains("p.Email"), "Patient email uses the real field name E-mail");
         Check(sql.Contains("INNER JOIN [Patients] p ON r.[Code Patient] = p.[Code Patient]"), "Join keeps the real table and key names");
         Check(AppointmentQuery.BuildDay("ag_rdv", "date", "heure", tables, t => Columns(t, "Email")).Contains("p.[Email] AS PatientEmail"), "Names are matched without case");
+        var family = AppointmentQuery.BuildDay("Ag_rdv", "Date", "Heure", tables, t => Columns(t, "E-mail"), new[] { 601, 602, 601 });
+        Check(family.Contains(" AND r.[Code Patient] IN (601,602) ORDER BY") || System.Text.RegularExpressions.Regex.IsMatch(family, @" AND r\.\[[^\]]+\] IN \(601,602\) ORDER BY"),
+            "Only the family's patients are read (numeric key)");
+        Check(System.Text.RegularExpressions.Regex.IsMatch(AppointmentQuery.BuildDay("Ag_rdv", "Date", "Heure", tables, t => Columns(t, "E-mail"), new[] { 601 }, quotedPatients: true),
+            @" IN \('601'\) ORDER BY"), "Text patient key: quoted numbers");
 
         var noEmail = AppointmentQuery.BuildDay("Ag_rdv", "Date", "Heure", tables, t => Columns(t, "Téléphone"));
         Check(!noEmail.Contains("PatientEmail") && noEmail.Contains("INNER JOIN"), "Missing email field is left out instead of failing");
