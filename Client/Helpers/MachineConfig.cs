@@ -9,6 +9,25 @@ namespace Client.Helpers
     public class MachineConfig
     {
         public string RoomName { get; set; } = string.Empty;
+
+        // Réglages du poste (pas de l'utilisateur) : raccourcis clavier et post-it du jour. Le serveur peut les imposer
+        // (Configuration → Postes) ; ils ne changent pas quand on change d'utilisateur et ne sont pas recopiés depuis le serveur.
+        public bool HotKeysEnabled { get; set; } = true;
+        public string HotKeysServerMode { get; set; } = string.Empty;
+        public bool DayPostItEnabled { get; set; } = true;
+        public bool DayPostItLineEditing { get; set; } = true;
+        public string DayPostItServerMode { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Modifie et enregistre la configuration du poste. Seul moyen de changer les réglages raccourcis et post-it :
+        /// <see cref="Save"/> les reprend toujours du fichier, pour qu'un écran ouvert avant ne les remette pas à l'ancienne valeur.
+        /// </summary>
+        public static void Update(Action<MachineConfig> change)
+        {
+            var config = Load();
+            change(config);
+            Write(config);
+        }
         public string WorkstationName { get; set; } = string.Empty;
         public string DefaultUser { get; set; } = string.Empty;
         public string LastUser { get; set; } = string.Empty;
@@ -141,6 +160,18 @@ namespace Client.Helpers
         }
 
         public static void Save(MachineConfig config)
+        {
+            // Réglages raccourcis et post-it : ceux du fichier (modifiés seulement par Update).
+            var disk = Load();
+            config.HotKeysEnabled = disk.HotKeysEnabled;
+            config.HotKeysServerMode = disk.HotKeysServerMode;
+            config.DayPostItEnabled = disk.DayPostItEnabled;
+            config.DayPostItLineEditing = disk.DayPostItLineEditing;
+            config.DayPostItServerMode = disk.DayPostItServerMode;
+            Write(config);
+        }
+
+        private static void Write(MachineConfig config)
         {
             try
             {

@@ -275,12 +275,12 @@ namespace Client
             var keys = EyeChat.SmsMail.HotKeysMode.Normalize(policy.HotKeys);
             if (keys != Services.HotKeyService.ServerMode)
             {
-                AppSettings.Set(Services.HotKeyService.ServerModeKey, keys);
+                MachineConfig.Update(c => c.HotKeysServerMode = keys);
                 ApplyHotKeys();
             }
             var mode = EyeChat.SmsMail.DayPostItMode.Normalize(policy.DayPostIt);
             if (mode == DayPostItWindow.ServerMode) return;
-            AppSettings.Set(DayPostItWindow.ServerModeKey, mode);
+            MachineConfig.Update(c => c.DayPostItServerMode = mode);
             DayPostItSettingsChanged();
         }
 

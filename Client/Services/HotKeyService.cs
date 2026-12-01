@@ -560,17 +560,18 @@ namespace Client.Services
         }
 
 
-        public const string EnabledKey = "HotKeysEnabled";
         /// <summary>Mode choisi pour ce poste sur le serveur (Configuration → Postes) ; vide : réglé sur le poste.</summary>
-        public const string ServerModeKey = "HotKeysServerMode";
-        public static string ServerMode => EyeChat.SmsMail.HotKeysMode.Normalize(Client.Helpers.AppSettings.Get(ServerModeKey, ""));
+        public static string ServerMode => EyeChat.SmsMail.HotKeysMode.Normalize(Client.Helpers.MachineConfig.Load().HotKeysServerMode);
 
-        /// <summary>Raccourcis clavier actifs sur ce poste (réglage du serveur, sinon celui de Paramètres → Système).</summary>
+        /// <summary>
+        /// Raccourcis clavier actifs sur ce poste (réglage du serveur, sinon celui de Paramètres → Système). Réglage du poste,
+        /// pas de l'utilisateur : il ne change pas avec l'utilisateur connecté.
+        /// </summary>
         public static bool Enabled => ServerMode switch
         {
             EyeChat.SmsMail.HotKeysMode.On => true,
             EyeChat.SmsMail.HotKeysMode.Off => false,
-            _ => !string.Equals(Client.Helpers.AppSettings.Get(EnabledKey, "true"), "false", StringComparison.OrdinalIgnoreCase),
+            _ => Client.Helpers.MachineConfig.Load().HotKeysEnabled,
         };
 
         public bool IsRunning => _hookID != IntPtr.Zero;

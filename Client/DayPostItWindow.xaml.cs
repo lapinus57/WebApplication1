@@ -96,16 +96,15 @@ namespace Client
 
         public int? PatientId => _note?.PatientId;
 
-        public const string LineEditingKey = "DayPostItLineEditing";
         /// <summary>Mode choisi pour ce poste sur le serveur (Configuration → Postes) ; vide : réglé sur le poste.</summary>
-        public const string ServerModeKey = "DayPostItServerMode";
-        public static string ServerMode => DayPostItMode.Normalize(Client.Helpers.AppSettings.Get(ServerModeKey, ""));
+        public static string ServerMode => DayPostItMode.Normalize(Client.Helpers.MachineConfig.Load().DayPostItServerMode);
 
+        // Réglages du poste (configuration de la machine), pas de l'utilisateur connecté.
         public static bool Enabled => ServerMode switch
         {
             DayPostItMode.Off => false,
             DayPostItMode.Edit or DayPostItMode.Read => true,
-            _ => !string.Equals(Client.Helpers.AppSettings.Get("DayPostItEnabled", "true"), "false", StringComparison.OrdinalIgnoreCase),
+            _ => Client.Helpers.MachineConfig.Load().DayPostItEnabled,
         };
 
         /// <summary>Saisie de la ligne du patient sur ce poste ; désactivée (encaissement) : seulement le post-it de la famille.</summary>
@@ -113,7 +112,7 @@ namespace Client
         {
             DayPostItMode.Edit => true,
             DayPostItMode.Read => false,
-            _ => !string.Equals(Client.Helpers.AppSettings.Get(LineEditingKey, "true"), "false", StringComparison.OrdinalIgnoreCase),
+            _ => Client.Helpers.MachineConfig.Load().DayPostItLineEditing,
         };
 
         /// <summary>Applique le réglage du poste : champ 1 visible ou non (le champ 2 montre alors toutes les lignes).</summary>

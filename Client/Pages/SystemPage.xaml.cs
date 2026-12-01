@@ -158,15 +158,17 @@ namespace Client.Pages
         private void HotKeys_Toggled(object sender, RoutedEventArgs e)
         {
             if (!_dayPostItLoaded) return;
-            AppSettings.Set(Services.HotKeyService.EnabledKey, HotKeysSwitch.IsOn ? "true" : "false");
+            var on = HotKeysSwitch.IsOn;
+            MachineConfig.Update(c => c.HotKeysEnabled = on);
             App.ApplyHotKeys();
         }
 
         private void DayPostIt_Toggled(object sender, RoutedEventArgs e)
         {
             if (!_dayPostItLoaded) return;
-            AppSettings.Set("DayPostItEnabled", DayPostItSwitch.IsOn ? "true" : "false");
-            AppSettings.Set(DayPostItWindow.LineEditingKey, DayPostItLineSwitch.IsOn ? "true" : "false");
+            var enabled = DayPostItSwitch.IsOn;
+            var editing = DayPostItLineSwitch.IsOn;
+            MachineConfig.Update(c => { c.DayPostItEnabled = enabled; c.DayPostItLineEditing = editing; });
             DayPostItLineSwitch.IsEnabled = DayPostItSwitch.IsOn;
             App.DayPostItSettingsChanged();
         }
