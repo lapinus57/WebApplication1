@@ -231,6 +231,8 @@ namespace Client
             Set(CommentBox, mine?.Comment ?? "");
             if (FixedBox.IsChecked != (mine?.Fixed == true)) FixedBox.IsChecked = mine?.Fixed == true;
             FixedBox.IsEnabled = DayPostItLine.CanBeFixed(DelayBox.Text);
+            _shownNote = NoteText.Text;
+            _shownLine = LineKey();
             _lineDirty = false;
             _loading = false;
             ShowFamilyLines();
@@ -278,7 +280,7 @@ namespace Client
 
         private async void OnLineChanged()
         {
-            if (_loading || _note == null) return;
+            if (_loading || _note == null || LineKey() == _shownLine) return;
             // « 2 » : on ne fixe pas le RDV, pas de « ok ».
             var canFix = DayPostItLine.CanBeFixed(DelayBox.Text);
             FixedBox.IsEnabled = canFix;
@@ -298,6 +300,7 @@ namespace Client
             _linePause?.Cancel();
             var note = _note;
             var line = CurrentLine();
+            var sentKey = LineKey();
             _lineDirty = false;
             _saving++;
             try
@@ -305,6 +308,7 @@ namespace Client
                 try { await Server().InvokeAsync("DayPostItSaveLine", line, _excluded.ToList()); Services.Telemetry.Usage("postit.ligne"); }
                 finally { _saving--; }
                 if (!ReferenceEquals(_note, note)) return;
+                _shownLine = sentKey; // ce qui est maintenant sur le serveur
                 StatusText.Text = line.IsEmpty ? "Ligne effacée." : $"Enregistré à {DateTime.Now:HH:mm} : {line.Display().Replace("\n", " / ").Trim()}";
                 if (_refreshPending && !Busy) { await RefreshAsync(); return; }
                 if (!note.UpdatedAt.HasValue && !line.IsEmpty)
@@ -471,9 +475,17 @@ namespace Client
             catch (Exception ex) { StatusText.Text = "Retrait impossible : " + ex.Message; }
         }
 
+        /// <summary>Note et ligne telles qu'affichées depuis le serveur : un changement fait par le programme n'est pas une saisie.</summary>
+        private string _shownNote = "";
+        private string _shownLine = "";
+
+        private string LineKey() => string.Join("\u0001", CotationBox.Text, DelayBox.Text, FixedBox.IsChecked == true, OrdoBox.Text, CommentBox.Text);
+
         private async void NoteText_TextChanged(object sender, TextChangedEventArgs e)
         {
-            if (_loading || _note == null) return;
+            // WinUI signale le changement un instant après que le programme a rempli la note : sans saisie réelle, rien à enregistrer
+            // (sinon une note vide partait au serveur et le post-it était effacé).
+            if (_loading || _note == null || NoteText.Text == _shownNote) return;
             _dirty = true;
             StatusText.Text = "Modification…";
             _savePause?.Cancel();
@@ -522,6 +534,7 @@ namespace Client
                     }
                 }
                 _dirty = typedMeanwhile;
+                if (ReferenceEquals(_note, note)) _shownNote = text; // ce qui est maintenant sur le serveur
                 if (_refreshPending && !Busy && ReferenceEquals(_note, note)) _ = RefreshAsync();
                 StatusText.Text = merged ? $"Fusionné avec la saisie de {otherAuthor} (ajoutée à la fin) et enregistré à {DateTime.Now:HH:mm}."
                     : string.IsNullOrWhiteSpace(text) ? "Post-it effacé." : $"Enregistré à {DateTime.Now:HH:mm}, visible pour toute la famille sur tous les postes.";

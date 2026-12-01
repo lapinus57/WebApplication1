@@ -390,7 +390,17 @@ public sealed class DayPostItStore
                 using (var r = list.ExecuteReader()) while (r.Read()) members.Add(r.GetInt32(0));
                 using var cmd = c.CreateCommand();
                 cmd.Transaction = t;
-                if (string.IsNullOrWhiteSpace(text))
+                // Note vidée : le post-it n'est supprimé que s'il n'a plus rien d'autre (aucune ligne de patient). Avec des lignes,
+                // une note vide est normale : on vide seulement la note.
+                bool hasLines;
+                using (var lines = c.CreateCommand())
+                {
+                    lines.Transaction = t;
+                    lines.CommandText = "SELECT COUNT(*) FROM day_postit_line l JOIN day_postit_member m ON m.day = l.day AND m.patient_id = l.patient_id WHERE m.postit = $id";
+                    lines.Parameters.AddWithValue("$id", existing);
+                    hasLines = Convert.ToInt32(lines.ExecuteScalar(), CultureInfo.InvariantCulture) > 0;
+                }
+                if (string.IsNullOrWhiteSpace(text) && !hasLines)
                     cmd.CommandText = "DELETE FROM day_postit_member WHERE postit = $id; DELETE FROM day_postit WHERE id = $id;";
                 else
                 {

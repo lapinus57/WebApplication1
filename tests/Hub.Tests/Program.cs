@@ -505,6 +505,15 @@ try
     Check((await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 602)).Members.Single().PatientId == 602
         && (await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601)).Text == "", "Membre retiré avant la première saisie : pas dans le post-it");
 
+    // 12 bis. Note vidée alors que le post-it a des lignes : seule la note est vidée, le post-it reste (la croix l'effaçait).
+    await secretariat.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 900, Cotation = "CS" }, new List<int>());
+    var withLine = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 900);
+    var emptied = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostItSaveResult>("DayPostItSave", 900, "", "#FFF8B0", new List<int>(), withLine.Revision);
+    var stillThere = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 900);
+    Check(emptied.Saved && stillThere.UpdatedAt.HasValue && stillThere.Lines.Single().Cotation == "CS" && stillThere.Text == "",
+        "Note vide sur un post-it avec des lignes : le post-it et ses lignes restent");
+    await secretariat.InvokeAsync("DayPostItRemovePatient", 900);
+
     // 13. Une ligne par patient : « Ana CS 6-1 GOU », « Eli OR 2 » ; « RDV fixés ? » met ok où l'agenda a un RDV (jamais après 2).
     await secretariat.InvokeAsync("DayPostItDetach", 602);
     await secretariat.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 601, Cotation = "CS", Delay = "1,5", Ordo = "GOU", Fixed = false }, new List<int>());
