@@ -261,6 +261,12 @@ namespace Client
         /// Désactivable (réglage « DayPostItEnabled » = false) ; chemin du fichier : réglage « StudioIniPath ».
         /// </summary>
         private bool _dayPostItSubscribed;
+        /// <summary>
+        /// Dossiers ouverts aujourd'hui sur ce poste pour une consultation du jour : rouverts le même jour, ils rouvrent leur
+        /// post-it (même vide), alors que leur numéro de consultation n'est plus « nouveau ».
+        /// </summary>
+        private readonly HashSet<int> _todayDossiers = new();
+        private DateTime _todayDossiersDay;
 
         /// <summary>Le serveur décide du post-it et des raccourcis de ce poste (Configuration → Postes) : mémorisé et appliqué aussitôt.</summary>
         private void ApplyWorkstationPolicy(EyeChat.SmsMail.WorkstationPolicy policy)
@@ -340,7 +346,14 @@ namespace Client
                         if (ficheDate != null || (note.IsCompletedSuccessfully && note.Result?.UpdatedAt.HasValue == true)) break;
                         await Task.Delay(100);
                     }
-                    var consultationToday = ficheDate.HasValue ? ficheDate.Value.Date == DateTime.Today : isNew;
+                    if (_todayDossiersDay != DateTime.Today) { _todayDossiers.Clear(); _todayDossiersDay = DateTime.Today; }
+                    var reopened = _todayDossiers.Contains(patient);
+                    var consultationToday = ficheDate.HasValue ? ficheDate.Value.Date == DateTime.Today : isNew || reopened;
+                    if (consultationToday) _todayDossiers.Add(patient);
+                    // Pourquoi le post-it s'ouvre ou non (sans nom de patient) : utile si StudioV change ses titres.
+                    Logger.Log($"[PostIt] Dossier ouvert : date des onglets {(ficheDate.HasValue ? (ficheDate.Value.Date == DateTime.Today ? "aujourd'hui" : "autre jour") : "introuvable")}, "
+                        + $"nouvelle consultation {(isNew ? "oui" : "non")}, déjà ouvert aujourd'hui {(reopened ? "oui" : "non")} → "
+                        + (consultationToday && DayPostItWindow.LineEditing ? "post-it ouvert" : "post-it seulement s'il existe déjà"));
                     // Poste en lecture seule (encaissement) : seulement un post-it déjà saisi.
                     await _dayPostIt.ShowForAsync(patient, onlyIfExists: !consultationToday || !DayPostItWindow.LineEditing, prefetched: note);
                 });
