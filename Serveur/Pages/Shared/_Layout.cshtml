@@ -10,61 +10,74 @@
     <title>@ViewData["Title"] - EyeChat</title>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
-<body>
-    @if (!(ViewData["HideChrome"] as bool? ?? false))
+@{
+    var hideChrome = ViewData["HideChrome"] as bool? ?? false;
+    var signedIn = User.Identity?.IsAuthenticated == true;
+    var currentPage = ViewContext.RouteData.Values["page"] as string ?? "";
+    string Active(string page) => string.Equals(currentPage, page, StringComparison.OrdinalIgnoreCase) ? "is-active" : "";
+    string? Current(string page) => string.Equals(currentPage, page, StringComparison.OrdinalIgnoreCase) ? "page" : null;
+}
+<body class="@(hideChrome ? "" : signedIn ? "has-sidebar" : "")">
+    @if (hideChrome)
     {
-        var currentPage = ViewContext.RouteData.Values["page"] as string ?? "";
-        string Active(string page) => string.Equals(currentPage, page, StringComparison.OrdinalIgnoreCase) ? "is-active" : "";
-    <header class="topbar">
-        <div class="shell topbar-content">
-            <a class="brand" asp-page="/Index" aria-label="EyeChat - État du serveur">
-                <span class="brand-mark" aria-hidden="true">E</span>
-                <span><strong>EyeChat</strong><small>Administration serveur</small></span>
-            </a>
-            <div class="topbar-actions">
-                <div class="topbar-state"><span></span><em>Service démarré</em></div>
-                @if (User.Identity?.IsAuthenticated == true)
-                {
-                    <span class="admin-name">@User.Identity.Name</span>
-                    <form method="post" asp-page="/Logout"><button class="logout-button" type="submit">Déconnexion</button></form>
-                }
+        <main role="main">@RenderBody()</main>
+    }
+    else if (!signedIn)
+    {
+        <header class="topbar">
+            <div class="shell topbar-content">
+                <a class="brand" asp-page="/Index"><span class="brand-mark" aria-hidden="true">E</span>
+                    <span><strong>EyeChat</strong><small>Administration serveur</small></span></a>
+            </div>
+        </header>
+        <main class="shell" role="main">@RenderBody()</main>
+    }
+    else
+    {
+        <div class="admin-shell">
+            <aside class="sidebar">
+                <div class="sidebar-head">
+                    <a class="brand" asp-page="/Index" aria-label="EyeChat - Accueil de l'administration">
+                        <span class="brand-mark" aria-hidden="true">E</span>
+                        <span><strong>EyeChat</strong><small>Administration</small></span>
+                    </a>
+                    <!-- Petit écran : le menu se replie derrière ce bouton (sans script). -->
+                    <input type="checkbox" id="sidebar-toggle" class="sidebar-toggle" aria-label="Afficher le menu" />
+                    <label for="sidebar-toggle" class="sidebar-toggle-button" aria-hidden="true">Menu</label>
+                </div>
+                <nav class="sidebar-nav" aria-label="Administration">
+                    <a class="@Active("/Index")" aria-current="@Current("/Index")" asp-page="/Index"><span class="nav-icon" aria-hidden="true">⌂</span>Accueil</a>
+                    <p class="sidebar-group">Patients</p>
+                    <a class="@Active("/Fundus")" aria-current="@Current("/Fundus")" asp-page="/Fundus"><span class="nav-icon" aria-hidden="true">◎</span>Préparation FO</a>
+                    <a class="@Active("/PatientRegistry")" aria-current="@Current("/PatientRegistry")" asp-page="/PatientRegistry"><span class="nav-icon" aria-hidden="true">✚</span>Diabète / HTO</a>
+                    <a class="@Active("/EyeMail")" aria-current="@Current("/EyeMail")" asp-page="/EyeMail"><span class="nav-icon" aria-hidden="true">▤</span>Base patients</a>
+                    <a class="@Active("/Families")" aria-current="@Current("/Families")" asp-page="/Families"><span class="nav-icon" aria-hidden="true">⌘</span>Familles</a>
+                    <p class="sidebar-group">Rappels</p>
+                    <a class="@Active("/SmsMail")" aria-current="@Current("/SmsMail")" asp-page="/SmsMail"><span class="nav-icon" aria-hidden="true">✉</span>SMS et mail</a>
+                    <a class="@Active("/FicheRdv")" aria-current="@Current("/FicheRdv")" asp-page="/FicheRdv"><span class="nav-icon" aria-hidden="true">▦</span>Fiche RDV</a>
+                    <a class="@Active("/Replies")" aria-current="@Current("/Replies")" asp-page="/Replies"><span class="nav-icon" aria-hidden="true">↩</span>Réponses</a>
+                    <p class="sidebar-group">Système</p>
+                    <a class="@Active("/Clients")" aria-current="@Current("/Clients")" asp-page="/Clients"><span class="nav-icon" aria-hidden="true">▣</span>Postes et mises à jour</a>
+                    <a class="@Active("/Configuration")" aria-current="@Current("/Configuration")" asp-page="/Configuration"><span class="nav-icon" aria-hidden="true">☰</span>Configuration</a>
+                    <a class="@Active("/AccessSettings")" aria-current="@Current("/AccessSettings")" asp-page="/AccessSettings"><span class="nav-icon" aria-hidden="true">⛁</span>Réglages Access</a>
+                    <a class="@Active("/Diagnostic")" aria-current="@Current("/Diagnostic")" asp-page="/Diagnostic"><span class="nav-icon" aria-hidden="true">✓</span>Diagnostic</a>
+                </nav>
+                <div class="sidebar-foot">
+                    <div class="topbar-state"><span></span><em>Service démarré</em></div>
+                    <div class="sidebar-user">
+                        <span class="admin-name">@User.Identity!.Name</span>
+                        <form method="post" asp-page="/Logout"><button class="logout-button" type="submit">Déconnexion</button></form>
+                    </div>
+                </div>
+            </aside>
+            <div class="admin-main">
+                <main class="admin-content" role="main">@RenderBody()</main>
+                <footer class="footer">
+                    <span>EyeChat Server</span>
+                    <span>Interface disponible sur le réseau local</span>
+                </footer>
             </div>
         </div>
-    </header>
-    @if (User.Identity?.IsAuthenticated == true)
-    {
-    <nav class="admin-nav" aria-label="Administration">
-        <div class="shell admin-nav-links">
-            <a class="@Active("/Index")" asp-page="/Index">Accueil</a>
-            <span class="admin-nav-group">Patients</span>
-            <a class="@Active("/Fundus")" asp-page="/Fundus">Préparation FO</a>
-            <a class="@Active("/PatientRegistry")" asp-page="/PatientRegistry">Diabète / HTO</a>
-            <a class="@Active("/EyeMail")" asp-page="/EyeMail">Base patients</a>
-            <a class="@Active("/Families")" asp-page="/Families">Familles</a>
-            <span class="admin-nav-group">Rappels</span>
-            <a class="@Active("/SmsMail")" asp-page="/SmsMail">SMS et mail</a>
-            <a class="@Active("/FicheRdv")" asp-page="/FicheRdv">Fiche RDV</a>
-            <a class="@Active("/Replies")" asp-page="/Replies">Réponses</a>
-            <span class="admin-nav-group">Système</span>
-            <a class="@Active("/Clients")" asp-page="/Clients">Postes</a>
-            <a class="@Active("/Configuration")" asp-page="/Configuration">Configuration</a>
-            <a class="@Active("/Diagnostic")" asp-page="/Diagnostic">Diagnostic</a>
-            <a class="@Active("/AccessSettings")" asp-page="/AccessSettings">Réglages Access</a>
-        </div>
-    </nav>
-    }
-    }
-
-    <main class="@((ViewData["HideChrome"] as bool? ?? false) ? "" : "shell")" role="main">
-        @RenderBody()
-    </main>
-
-    @if (!(ViewData["HideChrome"] as bool? ?? false))
-    {
-    <footer class="shell footer">
-        <span>EyeChat Server</span>
-        <span>Interface disponible sur le réseau local</span>
-    </footer>
     }
 
     @await RenderSectionAsync("Scripts", required: false)

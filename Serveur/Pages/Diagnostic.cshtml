@@ -27,7 +27,7 @@
     <section class="registry-card">
         <h2>Vérification du serveur</h2>
         <div class="registry-table-wrap">
-            <table class="registry-list">
+            <table class="registry-list stack-on-phone">
                 <thead><tr><th>Domaine</th><th>Point vérifié</th><th>État</th><th>Détail</th></tr></thead>
                 <tbody>
                 @foreach (var c in Model.Checks.OrderBy(c => c.Level == CheckLevel.Error ? 0 : c.Level == CheckLevel.Warning ? 1 : 2))
