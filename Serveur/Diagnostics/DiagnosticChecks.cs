@@ -25,6 +25,13 @@ public sealed class DiagnosticChecks(IServiceProvider services, ServerFacts fact
 {
     private static string DataFolder => Path.Combine(AppContext.BaseDirectory, "data");
 
+    /// <summary>Date de la publication installée (le numéro de version du serveur n'est pas renseigné).</summary>
+    private static DateTime Built()
+    {
+        var dll = typeof(DiagnosticChecks).Assembly.Location;
+        return dll.Length > 0 && File.Exists(dll) ? File.GetLastWriteTime(dll) : DateTime.Now;
+    }
+
     public async Task<List<DiagnosticCheck>> RunAsync()
     {
         var checks = new List<DiagnosticCheck>();
@@ -33,7 +40,7 @@ public sealed class DiagnosticChecks(IServiceProvider services, ServerFacts fact
         // Serveur
         var uptime = DateTime.UtcNow - facts.StartedUtc;
         Add("Serveur", "Fonctionnement", CheckLevel.Info,
-            $"{(facts.RunsAsService ? "Service Windows" : "Application")} · version {typeof(DiagnosticChecks).Assembly.GetName().Version} · démarré il y a "
+            $"{(facts.RunsAsService ? "Service Windows" : "Application")} · publication du {Built():dd/MM/yyyy HH:mm} · démarré il y a "
             + (uptime.TotalDays >= 1 ? $"{(int)uptime.TotalDays} j {uptime.Hours} h" : $"{(int)uptime.TotalHours} h {uptime.Minutes} min"));
         try
         {
