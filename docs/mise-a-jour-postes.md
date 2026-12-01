@@ -78,3 +78,13 @@ s'affiche sur la page Postes. Le compte du serveur doit pouvoir lire le dossier 
 État du serveur → Gestion des utilisateurs → **Réinitialiser les avatars** : avatar par défaut pour tous les utilisateurs (pas
 « A Tous » ni « Secrétariat »), sur le serveur, dans les messages déjà envoyés et dans les réglages de chaque utilisateur. Les
 postes connectés l'affichent tout de suite, les autres à leur prochaine connexion.
+
+## Quand les postes voient-ils une nouvelle version ?
+
+- à leur connexion au serveur ;
+- dès qu'un poste a installé une version plus récente (les autres sont prévenus) ;
+- **dans les 5 minutes** qui suivent le dépôt d'un paquet plus récent dans le dossier des mises à jour, si le compte du
+  serveur voit ce dossier ;
+- sinon, au plus tard **30 minutes** après le dépôt : chaque poste revérifie lui-même le dossier.
+
+Le bandeau n'est affiché qu'une fois par nouvelle version.

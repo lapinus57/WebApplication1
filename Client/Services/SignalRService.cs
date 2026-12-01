@@ -451,7 +451,14 @@ namespace Client.Services
             try
             {
                 var info = await connection.InvokeAsync<EyeChat.ClientUpdate.ClientUpdateInfo>("ReportClientVersion", CurrentVersion(), Environment.MachineName);
+                _lastUpdateInfo = info;
                 await CheckUpdateAsync(info);
+                // Le poste revérifie lui-même le dossier des mises à jour toutes les 30 minutes (paquet déposé pendant la journée,
+                // même si le serveur ne voit pas le partage réseau).
+                _updateRecheck ??= new System.Threading.Timer(_ =>
+                {
+                    if (_lastUpdateInfo is { } last) _ = CheckUpdateSafeAsync(last);
+                }, null, TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(30));
             }
             catch (Exception ex)
             {
@@ -460,13 +467,27 @@ namespace Client.Services
             }
         }
 
+        private EyeChat.ClientUpdate.ClientUpdateInfo? _lastUpdateInfo;
+        private System.Threading.Timer? _updateRecheck;
+        /// <summary>Version déjà annoncée par le bandeau : il n'est pas réaffiché à chaque vérification.</summary>
+        private string _notifiedVersion = "";
+
+        private async Task CheckUpdateSafeAsync(EyeChat.ClientUpdate.ClientUpdateInfo info)
+        {
+            try { await CheckUpdateAsync(info); }
+            catch (Exception ex) { Logger.LogException("[SignalRService] Vérification périodique de version", ex); }
+        }
+
         /// <summary>Compare la version de ce poste à celle du serveur et au paquet le plus récent du dossier des mises à jour (lu par le poste).</summary>
         private async Task CheckUpdateAsync(EyeChat.ClientUpdate.ClientUpdateInfo info)
         {
+            if (info.UpdateFolder.Length > 0 || _lastUpdateInfo == null) _lastUpdateInfo = info;
             var mine = CurrentVersion();
             var package = await Task.Run(() => EyeChat.ClientUpdate.ClientVersions.FindLatest(info.UpdateFolder));
             var latest = EyeChat.ClientUpdate.ClientVersions.Max(new[] { info.LatestVersion, package?.Version.ToString() ?? "" });
             if (!EyeChat.ClientUpdate.ClientVersions.IsNewer(latest, mine)) return;
+            if (latest == _notifiedVersion) return;
+            _notifiedVersion = latest;
             var usable = package != null && package.Version.ToString() == latest ? package : null;
             var notice = new ClientUpdateNotice(mine, latest, info.LatestMachine, info.UpdateFolder, usable?.InstallerPath, usable?.Folder);
             if (Dispatcher is DispatcherQueue dispatcher && !dispatcher.HasThreadAccess) dispatcher.TryEnqueue(() => UpdateAvailable?.Invoke(this, notice));

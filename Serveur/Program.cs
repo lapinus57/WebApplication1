@@ -150,6 +150,8 @@ ChatServeur.Diagnostics.ServerTelemetry.Store = telemetryStore;
 builder.Services.AddSingleton(new ChatServeur.Diagnostics.ServerFacts(DateTime.UtcNow, administrationCertificate?.NotAfter,
     OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService(), stationAccess.RequiresStationKey, stationAccess.UsesLegacyApplicationPassword));
 builder.Services.AddScoped<ChatServeur.Diagnostics.DiagnosticChecks>();
+// Paquet des postes déposé dans le dossier des mises à jour : postes connectés prévenus (vérifié toutes les 5 minutes).
+builder.Services.AddHostedService<ChatServeur.ClientUpdateWatcher>();
 // Mise à jour du serveur depuis l'administration (page Postes) : service Windows « ChatServeur » ou application.
 builder.Services.AddSingleton(new ChatServeur.ClientUpdate.ServerSelfUpdate(AppContext.BaseDirectory,
     OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService(), "ChatServeur"));
