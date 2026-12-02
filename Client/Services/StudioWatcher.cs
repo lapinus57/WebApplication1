@@ -140,6 +140,46 @@ namespace Client.Services
             catch (Exception) { return null; }
         }
 
+        /// <summary>
+        /// StudioV tourne-t-il en administrateur ? Dans ce cas Windows isole ses fenêtres d'EyeChat (programme normal) : EyeChat ne
+        /// peut ni passer devant lui, ni lire le texte de ses fenêtres. Réponse : « administrateur », « normal » ou « inconnu »
+        /// (droits refusés = presque toujours administrateur).
+        /// </summary>
+        public static string StudioElevation()
+        {
+            try
+            {
+                uint pid = 0;
+                EnumWindows((handle, _) =>
+                {
+                    if (IsWindowVisible(handle) && Title(handle).Contains("StudioVision", StringComparison.OrdinalIgnoreCase)) { GetWindowThreadProcessId(handle, out pid); return false; }
+                    return true;
+                }, IntPtr.Zero);
+                if (pid == 0) return "StudioV fermé";
+                const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, TOKEN_QUERY = 0x0008;
+                var process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+                if (process == IntPtr.Zero) return "administrateur (accès refusé)";
+                try
+                {
+                    if (!OpenProcessToken(process, TOKEN_QUERY, out var token)) return "administrateur (accès refusé)";
+                    try
+                    {
+                        // TokenElevation = 20 : un entier, 1 si le programme tourne en administrateur.
+                        var elevated = 0;
+                        return GetTokenInformation(token, 20, ref elevated, sizeof(int), out _) ? (elevated != 0 ? "administrateur" : "normal") : "inconnu";
+                    }
+                    finally { CloseHandle(token); }
+                }
+                finally { CloseHandle(process); }
+            }
+            catch (Exception) { return "inconnu"; }
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint processId);
+        [System.Runtime.InteropServices.DllImport("advapi32.dll")] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+        [System.Runtime.InteropServices.DllImport("advapi32.dll")] private static extern bool GetTokenInformation(IntPtr token, int infoClass, ref int info, int length, out int returned);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+
         /// <summary>Résumé anonyme de la dernière recherche de la date (nombre de fenêtres et de textes lus).</summary>
         public string LastScan { get; private set; } = "";
 

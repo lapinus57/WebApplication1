@@ -267,6 +267,17 @@ namespace Client
         /// post-it (même vide), alors que leur numéro de consultation n'est plus « nouveau ».
         /// </summary>
         private readonly HashSet<int> _todayDossiers = new();
+        private bool _studioElevationReported;
+
+        private static bool IsEyeChatElevated()
+        {
+            try
+            {
+                using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+                return new System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+            }
+            catch (Exception) { return false; }
+        }
         private DateTime _todayDossiersDay;
 
         /// <summary>Le serveur décide du post-it et des raccourcis de ce poste (Configuration → Postes) : mémorisé et appliqué aussitôt.</summary>
@@ -359,6 +370,13 @@ namespace Client
                     Logger.Log("[PostIt] Dossier ouvert : " + reason);
                     Services.Telemetry.Decision("postit.ouverture", reason);
                     if (!ficheDate.HasValue && _studioWatcher != null) Services.Telemetry.Decision("postit.onglets", _studioWatcher.LastScan);
+                    // Une fois par démarrage : StudioV en administrateur isole ses fenêtres d'EyeChat (premier plan, lecture des onglets).
+                    if (!_studioElevationReported)
+                    {
+                        _studioElevationReported = true;
+                        Services.Telemetry.Decision("studiov.droits", Services.StudioWatcher.StudioElevation()
+                            + (IsEyeChatElevated() ? " · EyeChat administrateur" : " · EyeChat normal"));
+                    }
                     // Poste en lecture seule (encaissement) : seulement un post-it déjà saisi.
                     await _dayPostIt.ShowForAsync(patient, onlyIfExists: !consultationToday || !DayPostItWindow.LineEditing, prefetched: note);
                     Services.Telemetry.Timing("postit.affichage", opened.Elapsed, ficheDate.HasValue ? "date trouvée" : "sans date");
