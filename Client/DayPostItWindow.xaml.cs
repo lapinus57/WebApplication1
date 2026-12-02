@@ -179,14 +179,22 @@ namespace Client
         /// <summary>Demande le post-it du jour au serveur (lancé dès l'ouverture du dossier) ; null si le serveur ne répond pas.</summary>
         public async Task<DayPostIt?> FetchAsync(int patientId)
         {
-            try { var note = await Server().InvokeAsync<DayPostIt>("DayPostItGet", patientId); Services.Telemetry.Action("postit.lecture", true); return note; }
-            catch (Exception) { Services.Telemetry.Action("postit.lecture", false); return null; }
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var note = await Server().InvokeAsync<DayPostIt>("DayPostItGet", patientId);
+                Services.Telemetry.Action("postit.lecture", true, watch.Elapsed);
+                Services.Telemetry.Timing("postit.lecture", watch.Elapsed);
+                return note;
+            }
+            catch (Exception) { Services.Telemetry.Action("postit.lecture", false, watch.Elapsed); return null; }
         }
 
         public async Task ShowForAsync(int patientId, bool onlyIfExists = false, Task<DayPostIt?>? prefetched = null)
         {
             // Une saisie en attente est enregistrée d'abord : le post-it demandé en avance ne la contient pas, on le redemande.
             var hadPending = _dirty || _lineDirty;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             await SaveAllAsync();
             try
             {
@@ -199,11 +207,11 @@ namespace Client
                 if (_note?.PatientId != patientId) { _excluded.Clear(); _correcting = null; }
                 Show(note);
                 ShowWithoutFocus();
-                Services.Telemetry.Action("postit.affichage", true);
+                Services.Telemetry.Action("postit.affichage", true, watch.Elapsed);
             }
             catch (Exception ex)
             {
-                Services.Telemetry.Action("postit.affichage", false);
+                Services.Telemetry.Action("postit.affichage", false, watch.Elapsed);
                 StatusText.Text = "Post-it indisponible : " + ex.Message;
             }
         }
@@ -381,13 +389,15 @@ namespace Client
             var sentKey = LineKey();
             _lineDirty = false;
             _saving++;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 try
                 {
                     await Server().InvokeAsync("DayPostItSaveLine", line, _excluded.ToList());
                     Services.Telemetry.Usage("postit.ligne");
-                    Services.Telemetry.Action("postit.enregistrement-ligne", true);
+                    Services.Telemetry.Action("postit.enregistrement-ligne", true, watch.Elapsed);
+                    Services.Telemetry.Timing("postit.enregistrement-ligne", watch.Elapsed);
                     lock (_pendingLines) _pendingLines.Remove(line.PatientId); // plus récente que la ligne en attente
                 }
                 finally { _saving--; }
@@ -415,7 +425,7 @@ namespace Client
                 lock (_pendingLines) _pendingLines[line.PatientId] = (line, _excluded.ToList());
                 StatusText.Text = "Pas de connexion au serveur : la ligne sera enregistrée dès son retour.";
                 Services.Telemetry.Error("postit.ligne-en-attente", ex);
-                Services.Telemetry.Action("postit.enregistrement-ligne", false);
+                Services.Telemetry.Action("postit.enregistrement-ligne", false, watch.Elapsed);
             }
         }
 
@@ -611,6 +621,7 @@ namespace Client
             var note = _note;
             var sent = NoteText.Text;
             var text = sent;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 var merged = false;
@@ -642,7 +653,8 @@ namespace Client
                     }
                 }
                 _dirty = typedMeanwhile;
-                Services.Telemetry.Action("postit.enregistrement-note", true);
+                Services.Telemetry.Action("postit.enregistrement-note", true, watch.Elapsed);
+                Services.Telemetry.Timing("postit.enregistrement-note", watch.Elapsed, merged ? "fusionné" : "");
                 if (ReferenceEquals(_note, note)) _shownNote = text; // ce qui est maintenant sur le serveur
                 if (_refreshPending && !Busy && ReferenceEquals(_note, note)) _ = RefreshAsync();
                 StatusText.Text = merged ? $"Fusionné avec la saisie de {otherAuthor} (ajoutée à la fin) et enregistré à {DateTime.Now:HH:mm}."
@@ -660,7 +672,7 @@ namespace Client
             {
                 StatusText.Text = "Pas de connexion au serveur : le post-it sera enregistré dès son retour (ne fermez pas le dossier).";
                 Services.Telemetry.Error("postit.note-en-attente", ex);
-                Services.Telemetry.Action("postit.enregistrement-note", false);
+                Services.Telemetry.Action("postit.enregistrement-note", false, watch.Elapsed);
             }
         }
     }

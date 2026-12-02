@@ -58,6 +58,34 @@
         }
     </section>
 
+    @{
+        var postItTimes = timings.Where(t => t.Name is "postit.affichage" or "postit.lecture" or "postit.enregistrement-ligne" or "postit.enregistrement-note").ToList();
+        string Sec(double? ms) => ms is double v ? (v >= 1000 ? (v / 1000).ToString("0.0") + " s" : v.ToString("0") + " ms") : "";
+        string PostItLabel(string name) => name switch
+        {
+            "postit.affichage" => "Ouverture (dossier ouvert → post-it affiché)",
+            "postit.lecture" => "Lecture sur le serveur",
+            "postit.enregistrement-ligne" => "Enregistrement d'une ligne",
+            _ => "Enregistrement de la note",
+        };
+    }
+    <section class="registry-card">
+        <h2>Post-it : temps d'ouverture et d'enregistrement</h2>
+        @if (postItTimes.Count == 0) { <p>Pas encore de mesure (postes de cette version).</p> }
+        else
+        {
+            <table class="registry-list">
+                <thead><tr><th>Étape</th><th>Habituel (médiane)</th><th>Le plus lent</th><th>Mesures</th><th>Postes</th></tr></thead>
+                <tbody>
+                @foreach (var t in postItTimes.OrderBy(t => t.Name))
+                {
+                    <tr class="@(t.MedianMs > 2000 ? "diag-warn" : "")"><td><strong>@PostItLabel(t.Name)</strong></td><td>@Sec(t.MedianMs)</td><td>@Sec(t.SlowestMs)</td><td>@t.Count</td><td>@t.Postes</td></tr>
+                }
+                </tbody>
+            </table>
+        }
+    </section>
+
     <section class="registry-card">
         <h2>Actions des postes : réussies et en échec</h2>
         <p>Chaque action demandée au serveur ou faite sur le poste, avec son résultat. Les actions en échec sont en haut.</p>
