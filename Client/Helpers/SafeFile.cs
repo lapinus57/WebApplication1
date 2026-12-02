@@ -26,7 +26,7 @@ namespace Client.Helpers
                         return;
                     }
                     // « Accès refusé » passager : fichier en cours de remplacement ou ouvert par l'antivirus.
-                    catch (Exception ex) when ((ex is IOException || ex is System.UnauthorizedAccessException) && attempt < 8)
+                    catch (System.Exception ex) when ((ex is IOException || ex is System.UnauthorizedAccessException) && attempt < 8)
                     {
                         Thread.Sleep(80 * attempt);
                     }
