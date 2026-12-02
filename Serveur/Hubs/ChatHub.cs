@@ -285,6 +285,18 @@ namespace ChatServeur
         public Task<Client.SmsMail.Services.FamilyCard> FamilyCardGet(int patientId)
             => SmsMailGuardAsync(() => FamilyCards().BuildAsync(patientId, DateTime.Today));
 
+        /// <summary>Fiche de la famille et des personnes ajoutées à la main (venues ensemble sans être de la même famille).</summary>
+        public Task<Client.SmsMail.Services.FamilyCard> FamilyCardGetWith(int patientId, List<int>? added)
+            => SmsMailGuardAsync(() => FamilyCards().BuildAsync(patientId, DateTime.Today, added));
+
+        /// <summary>Envoi par mail de la fiche avec les personnes ajoutées à la main.</summary>
+        public Task<string> FamilyCardSendMailWith(int patientId, string email, List<int>? excluded, List<int>? added)
+        {
+            if (!TryGetCaller(out var caller)) throw new HubException("Poste non identifié : reconnectez-vous.");
+            _logger.LogInformation("Fiche RDV envoyée par mail par {User}.", caller.Username);
+            return SmsMailGuardAsync(() => FamilyCards().SendMailAsync(patientId, email, DateTime.Today, excluded, added));
+        }
+
         /// <summary>Envoie la fiche par mail depuis le serveur ; renvoie le résultat (aussi écrit dans l'historique).</summary>
         public Task<string> FamilyCardSendMail(int patientId, string email, List<int>? excluded)
         {

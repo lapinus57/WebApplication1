@@ -71,11 +71,17 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
         return null;
     }
 
-    public async Task<FamilyCard> BuildAsync(int patientId, DateTime today)
+    /// <summary>Plus de personnes ajoutées à une fiche : au-delà, la lecture de l'agenda serait trop longue.</summary>
+    public const int MaxAdded = 12;
+
+    /// <param name="added">Personnes ajoutées à la main (hors famille, venues ensemble : post-it « + personne », fiche « + personne »).</param>
+    public async Task<FamilyCard> BuildAsync(int patientId, DateTime today, IReadOnlyCollection<int>? added = null)
     {
         var s = settings.Load();
         var membership = families.Memberships(new[] { patientId }).FirstOrDefault();
-        var ids = membership?.Members.Count > 0 ? membership.Members : new List<int> { patientId };
+        var ids = (membership?.Members.Count > 0 ? membership.Members : new List<int> { patientId }).ToList();
+        foreach (var extra in (added ?? Array.Empty<int>()).Where(i => i > 0).Distinct().Take(MaxAdded))
+            if (!ids.Contains(extra)) ids.Add(extra);
         var stored = membership != null ? families.Families(number: membership.FamilyNumber).FirstOrDefault() : null;
         var codes = ids.Select(i => i.ToString(CultureInfo.InvariantCulture)).ToList();
         var known = await patients.Patients.AsNoTracking().Where(p => codes.Contains(p.AccessPatientId)).ToListAsync();
@@ -122,11 +128,11 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
     }
 
     /// <summary>Envoie la fiche par mail (réglages SMTP du serveur), avec une trace dans l'historique commun.</summary>
-    public async Task<string> SendMailAsync(int patientId, string email, DateTime today, IReadOnlyList<int>? excluded = null)
+    public async Task<string> SendMailAsync(int patientId, string email, DateTime today, IReadOnlyList<int>? excluded = null, IReadOnlyCollection<int>? added = null)
     {
         if (!System.Net.Mail.MailAddress.TryCreate((email ?? "").Trim(), out var address)) throw new InvalidOperationException("Adresse mail invalide.");
         var s = settings.Load() ?? throw new InvalidOperationException(SmsMailDelivery.NotConfigured);
-        var card = FamilyCardDocument.Without(await BuildAsync(patientId, today), excluded);
+        var card = FamilyCardDocument.Without(await BuildAsync(patientId, today, added), excluded);
         if (card.Members.Count == 0) throw new InvalidOperationException("Toutes les personnes ont été retirées de la fiche.");
         var message = new PreparedMessage
         {

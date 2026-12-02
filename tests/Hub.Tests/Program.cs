@@ -445,6 +445,12 @@ try
         "Fiche : « Pour Jacques, Lucie et Jeanne » sous chaque rendez-vous");
     Check(card.Appointments.All(a => a.Start.Date > DateTime.Today), "Fiche : le rendez-vous du jour n'y figure pas");
     var alone = await secretariat.InvokeAsync<Client.SmsMail.Services.FamilyCard>("FamilyCardGet", 777);
+    // Personne hors famille venue avec elle (ajoutée au post-it ou par « + personne ») : sur la même fiche.
+    var together = await secretariat.InvokeAsync<Client.SmsMail.Services.FamilyCard>("FamilyCardGetWith", 602, new List<int> { 777, 601, 777 });
+    Check(together.Members.Select(m => m.PatientId).OrderBy(x => x).SequenceEqual(new[] { 601, 602, 777 }) && together.PatientId == 602,
+        "Fiche avec une personne ajoutée à la main : famille + personne, sans doublon");
+    var mailedTogether = await secretariat.InvokeAsync<string>("FamilyCardSendMailWith", 602, "ana@example.fr", new List<int>(), new List<int> { 777 });
+    Check(mailedTogether.StartsWith("Fiche famille"), "Envoi par mail de la fiche avec la personne ajoutée");
     Check(alone.Members.Single().PatientId == 777 && Client.SmsMail.Services.FamilyCardDocument.Html(alone).Contains("Aucun rendez-vous à venir"), "Personne seule sans RDV");
     var mailed = await secretariat.InvokeAsync<string>("FamilyCardSendMail", 601, "ana@example.fr", new List<int> { 602 });
     Check(mailed.StartsWith("Fiche famille — non confirmée") && (await secretariat.InvokeAsync<List<EyeChat.SmsMail.HistoryRecord>>("SmsMailLoad"))

@@ -511,7 +511,8 @@ namespace Client
         {
             if (_note == null || App.MainWindow is not MainWindow main) return;
             Services.Telemetry.Usage("postit.fiche-rdv");
-            try { await main.ShowFamilyCardAsync(_note.PatientId); }
+            // Personnes du post-it (y compris celles ajoutées avec « + personne », hors famille) : sur la fiche aussi.
+            try { await main.ShowFamilyCardAsync(_note.PatientId, _note.Members.Select(m => m.PatientId).Where(id => id != _note.PatientId).ToList()); }
             catch (Exception ex) { StatusText.Text = "Fiche impossible : " + ex.Message; }
         }
 

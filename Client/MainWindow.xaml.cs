@@ -115,13 +115,13 @@ namespace Client
             DispatcherQueue.TryEnqueue(SetDragRegion);
         }
         /// <summary>Ouvre la fiche RDV de la famille du patient (bouton du post-it du jour).</summary>
-        public async System.Threading.Tasks.Task ShowFamilyCardAsync(int patientId)
+        public async System.Threading.Tasks.Task ShowFamilyCardAsync(int patientId, System.Collections.Generic.IEnumerable<int>? added = null)
         {
             var item = nvSample.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(i => (string)i.Tag == "FamilyCardPage");
             if (item != null) nvSample.SelectedItem = item;
             if (contentFrame.CurrentSourcePageType != typeof(Pages.FamilyCardPage)) contentFrame.Navigate(typeof(Pages.FamilyCardPage));
             BringToForeground();
-            if (contentFrame.Content is Pages.FamilyCardPage page) await page.LoadFamilyCardAsync(patientId);
+            if (contentFrame.Content is Pages.FamilyCardPage page) await page.LoadFamilyCardAsync(patientId, added);
         }
 
         public Pages.ChatPage? ShowChatPage()

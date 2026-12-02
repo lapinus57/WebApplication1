@@ -27,6 +27,10 @@ namespace Client.Pages
         private CancellationTokenSource? _familyCardSearch;
         private FamilyCard? _familyCard;
         private readonly HashSet<int> _familyCardExcluded = new();
+        /// <summary>Personnes ajoutées à la main (hors famille, venues ensemble) : reprises du post-it ou « + personne ».</summary>
+        private readonly HashSet<int> _familyCardAdded = new();
+        /// <summary>« + personne » cliqué : la prochaine personne choisie dans la recherche est ajoutée à la fiche ouverte.</summary>
+        private bool _addingPerson;
 
         /// <summary>La fiche telle qu'elle sera imprimée ou envoyée : sans les personnes décochées.</summary>
         private FamilyCard? VisibleFamilyCard => _familyCard == null ? null : FamilyCardDocument.Without(_familyCard, _familyCardExcluded);
@@ -141,13 +145,53 @@ namespace Client.Pages
         private async void FamilyCardResults_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (FamilyCardResults.SelectedItem is not FamilyCardCandidate chosen) return;
+            if (_addingPerson && _familyCard != null)
+            {
+                _addingPerson = false;
+                FamilyCardAddButton.Content = "+ personne";
+                if (chosen.PatientId == _familyCard.PatientId || _familyCard.Members.Any(m => m.PatientId == chosen.PatientId))
+                {
+                    _familyCardExcluded.Remove(chosen.PatientId); // déjà sur la fiche : recochée
+                    ShowFamilyCardMembers();
+                    RefreshFamilyCardPreview();
+                    FamilyCardStatus.Text = $"{chosen.Name} est déjà sur la fiche.";
+                    return;
+                }
+                Services.Telemetry.Usage("fiche.plus-personne");
+                var added = _familyCardAdded.Append(chosen.PatientId).ToList();
+                await LoadFamilyCardAsync(_familyCard.PatientId, added);
+                return;
+            }
             await LoadFamilyCardAsync(chosen.PatientId);
         }
 
-        /// <summary>Fiche RDV de la famille du patient (ouverte aussi depuis le post-it du jour, après « RDV fixés ? »).</summary>
-        public async Task LoadFamilyCardAsync(int patientId)
+        private void FamilyCardAdd_Click(object sender, RoutedEventArgs e)
         {
-            FamilyCardPrintButton.IsEnabled = FamilyCardMailButton.IsEnabled = false;
+            if (_familyCard == null) return;
+            _addingPerson = !_addingPerson;
+            FamilyCardAddButton.Content = _addingPerson ? "Annuler l'ajout" : "+ personne";
+            FamilyCardStatus.Text = _addingPerson
+                ? "Cherchez la personne à ajouter (nom, prénom ou date de naissance) puis choisissez-la : ses rendez-vous s'ajoutent à cette fiche."
+                : "";
+            if (_addingPerson)
+            {
+                FamilyCardResults.ItemsSource = null;
+                FamilyCardSearchBox.Text = "";
+                FamilyCardSearchBox.Focus(FocusState.Programmatic);
+            }
+        }
+
+        /// <summary>Fiche RDV de la famille du patient (ouverte aussi depuis le post-it du jour, après « RDV fixés ? »).</summary>
+        /// <param name="added">Personnes hors famille à mettre aussi sur la fiche (membres ajoutés au post-it, « + personne ») ;
+        /// sans elle, une nouvelle fiche ne garde pas les ajouts de la précédente.</param>
+        public async Task LoadFamilyCardAsync(int patientId, IEnumerable<int>? added = null)
+        {
+            var keepExcluded = _familyCard?.PatientId == patientId && added != null;
+            _familyCardAdded.Clear();
+            foreach (var id in added ?? Enumerable.Empty<int>()) if (id != patientId) _familyCardAdded.Add(id);
+            _addingPerson = false;
+            FamilyCardAddButton.Content = "+ personne";
+            FamilyCardPrintButton.IsEnabled = FamilyCardMailButton.IsEnabled = FamilyCardAddButton.IsEnabled = false;
             FamilyCardStatus.Text = "Création de la fiche : lecture des rendez-vous à venir sur le serveur…";
             using var action = Services.Telemetry.Begin("fiche.creation");
             try
@@ -156,7 +200,12 @@ namespace Client.Pages
                 using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(90)))
                 using (Services.Telemetry.Measure("fiche.creation"))
                 {
-                    try { _familyCard = await Server().InvokeAsync<FamilyCard>("FamilyCardGet", patientId, limit.Token); }
+                    try
+                    {
+                        _familyCard = _familyCardAdded.Count == 0
+                            ? await Server().InvokeAsync<FamilyCard>("FamilyCardGet", patientId, limit.Token)
+                            : await Server().InvokeAsync<FamilyCard>("FamilyCardGetWith", patientId, _familyCardAdded.ToList(), limit.Token);
+                    }
                     catch (OperationCanceledException)
                     {
                         FamilyCardStatus.Text = "Le serveur n'a pas répondu en 90 secondes (lecture de l'agenda Access). Réessayez ; si cela se reproduit, "
@@ -164,7 +213,8 @@ namespace Client.Pages
                         return;
                     }
                 }
-                _familyCardExcluded.Clear();
+                if (!keepExcluded) _familyCardExcluded.Clear();
+                FamilyCardAddButton.IsEnabled = true;
                 FamilyCardStatus.Text = "Création de la fiche : préparation de l'aperçu…";
                 // L'aperçu (WebView2) peut ne pas démarrer, par exemple si un ancien EyeChat tourne encore en arrière-plan :
                 // la fiche reste utilisable (personnes, envoi par mail), seule l'impression attend l'aperçu.
@@ -214,7 +264,9 @@ namespace Client.Pages
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return false;
             FamilyCardStatus.Text = "Envoi par le serveur…";
-            var result = await Server().InvokeAsync<string>("FamilyCardSendMail", _familyCard.PatientId, email, _familyCardExcluded.ToList());
+            var result = _familyCardAdded.Count == 0
+                ? await Server().InvokeAsync<string>("FamilyCardSendMail", _familyCard.PatientId, email, _familyCardExcluded.ToList())
+                : await Server().InvokeAsync<string>("FamilyCardSendMailWith", _familyCard.PatientId, email, _familyCardExcluded.ToList(), _familyCardAdded.ToList());
             FamilyCardStatus.Text = result + " (visible dans l'historique SMS et mail).";
             return true;
         }

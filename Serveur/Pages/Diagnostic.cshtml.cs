@@ -36,6 +36,8 @@ public sealed class DiagnosticModel(DiagnosticChecks checks, TelemetryStore tele
         ["hub.FamilyCardSearch"] = "Fiche RDV : recherche",
         ["hub.FamilyCardGet"] = "Fiche RDV : création",
         ["hub.FamilyCardSendMail"] = "Fiche RDV : envoi par mail",
+        ["hub.FamilyCardGetWith"] = "Fiche RDV : création avec personnes ajoutées",
+        ["hub.FamilyCardSendMailWith"] = "Fiche RDV : envoi par mail avec personnes ajoutées",
         ["hub.SmsMailSend"] = "SMS / mail : envoi",
         ["hub.SmsMailAgendaDay"] = "SMS / mail : agenda du jour",
         ["hub.SmsMailAgendaRange"] = "SMS / mail : agenda sur une période",
