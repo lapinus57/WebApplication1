@@ -1072,6 +1072,32 @@ namespace Client.Services
         /// </summary>
         private void StartConnectionWatchdog()
         {
+            if (!_systemEventsHooked)
+            {
+                _systemEventsHooked = true;
+                try
+                {
+                    // Session Windows verrouillée (stratégie de sécurité) ou veille : le réseau peut être coupé. Au retour,
+                    // reconnexion tout de suite au lieu d'attendre la surveillance.
+                    Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) =>
+                    {
+                        if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock) _lockedAt = DateTime.Now;
+                        else if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock)
+                        {
+                            var connected = Connection?.State == HubConnectionState.Connected;
+                            if (_lockedAt is DateTime locked)
+                                Telemetry.Timing("windows.verrouillage", DateTime.Now - locked, connected ? "connecte" : "deconnecte");
+                            _lockedAt = null;
+                            ReconnectNow("déverrouillage");
+                        }
+                    };
+                    Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) =>
+                    {
+                        if (e.Mode == Microsoft.Win32.PowerModes.Resume) ReconnectNow("sortie de veille");
+                    };
+                }
+                catch (Exception ex) { Logger.LogException("[SignalR] Événements de session Windows", ex); }
+            }
             _connectionWatchdog ??= new Timer(_ =>
             {
                 try
@@ -1092,6 +1118,25 @@ namespace Client.Services
                 }
                 catch (Exception ex) { Logger.LogException("[SignalR] Surveillance de la connexion", ex); }
             }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+        }
+
+        private bool _systemEventsHooked;
+        private DateTime? _lockedAt;
+
+        private void ReconnectNow(string why)
+        {
+            try
+            {
+                if (!EnableReconnect || string.IsNullOrEmpty(_username)) return;
+                if (Connection?.State == HubConnectionState.Connected) return;
+                Logger.Log($"[SignalR] Reconnexion après {why}.");
+                _disconnectedAt ??= DateTime.Now;
+                if (_isConnecting) return; // la surveillance débloquera une tentative restée coincée
+                var dispatcher = Dispatcher;
+                if (dispatcher != null && !dispatcher.HasThreadAccess) dispatcher.TryEnqueue(async () => await ReconnectAsync());
+                else _ = ReconnectAsync();
+            }
+            catch (Exception ex) { Logger.LogException("[SignalR] Reconnexion immédiate", ex); }
         }
 
         private void StartReconnectTimer()
