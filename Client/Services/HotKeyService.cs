@@ -132,9 +132,8 @@ namespace Client.Services
         {
             if (App.MainWindow != null)
             {
-                var hwnd = WindowNative.GetWindowHandle(App.MainWindow);
-                SetForegroundWindow(hwnd);
-                App.MainWindow.Activate();
+                // Windows bloque le simple SetForegroundWindow d'un programme en arrière-plan (raccourci tapé dans StudioV).
+                Client.Helpers.WindowHelper.ForceForeground(App.MainWindow, (App.MainWindow as MainWindow)?.IsTopMost == true);
             }
         }
 
@@ -613,7 +612,7 @@ namespace Client.Services
                     // Ctrl+E => show chat
                     App.MainWindow?.DispatcherQueue?.TryEnqueue(() =>
                     {
-                        App.MainWindow?.Activate();
+                        BringMainWindowToForeground();
                         if (App.MainWindow is MainWindow mw)
                         {
                             var chat = mw.ShowChatPage();

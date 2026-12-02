@@ -149,15 +149,8 @@ namespace Client
 
         public void BringToForeground()
         {
-            if (IsTopMost)
-            {
-                SetTopMost(true, true);
-            }
-            else
-            {
-                SetTopMost(true, true);
-                SetTopMost(false, false);
-            }
+            // Premier plan fiable même quand un autre programme (StudioV) est actif ; garde le réglage « toujours au-dessus ».
+            WindowHelper.ForceForeground(this, IsTopMost);
         }
 
         public void ScrollMessagesToEnd()

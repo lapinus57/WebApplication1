@@ -50,6 +50,50 @@ namespace Client.Helpers
             }
         }
 
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr processId);
+        [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+        [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hWnd);
+        [DllImport("user32.dll")] private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+        private const byte VK_MENU = 0x12;
+        private const uint KEYEVENTF_KEYUP = 0x0002;
+
+        /// <summary>
+        /// Met vraiment la fenêtre au premier plan quand l'utilisateur travaille dans un autre programme (StudioV) et tape un
+        /// raccourci d'EyeChat. Windows refuse SetForegroundWindow à un programme en arrière-plan (il fait seulement clignoter
+        /// son icône) : on restaure la fenêtre si elle est réduite, on la passe un instant au-dessus de tout, puis on se rattache
+        /// brièvement à la saisie de la fenêtre active, ce qui autorise le changement ; en dernier recours, appui simulé sur Alt.
+        /// </summary>
+        /// <param name="keepTopMost">La fenêtre reste « toujours au-dessus » (réglage de l'utilisateur).</param>
+        public static void ForceForeground(Window window, bool keepTopMost)
+        {
+            var hwnd = WindowNative.GetWindowHandle(window);
+            if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            if (!keepTopMost) SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            if (GetForegroundWindow() == hwnd) { window.Activate(); return; }
+
+            var current = GetCurrentThreadId();
+            var foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero);
+            var attached = foregroundThread != 0 && foregroundThread != current && AttachThreadInput(current, foregroundThread, true);
+            try
+            {
+                BringWindowToTop(hwnd);
+                SetForegroundWindow(hwnd);
+            }
+            finally
+            {
+                if (attached) AttachThreadInput(current, foregroundThread, false);
+            }
+            if (GetForegroundWindow() != hwnd)
+            {
+                keybd_event(VK_MENU, 0, 0, UIntPtr.Zero);
+                keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+                SetForegroundWindow(hwnd);
+            }
+            window.Activate();
+        }
+
         public static bool IsForeground(Window window)
         {
             var hwnd = WindowNative.GetWindowHandle(window);
