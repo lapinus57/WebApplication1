@@ -123,6 +123,9 @@ namespace Client
                 m_window.Activate();
                 _ = RegisterForceCloseJumpListItemAsync();
                 ChatService.WorkstationPolicyReceived += ApplyWorkstationPolicy;
+                // Fenêtre principale active : le post-it passe derrière elle (il cachait la fenêtre de déclaration du patient) ;
+                // retour dans StudioV : il repasse au-dessus de tout.
+                m_window!.Activated += (_, args) => _dayPostIt?.StayAboveAll(args.WindowActivationState == WindowActivationState.Deactivated);
                 Services.Telemetry.Usage("poste.demarrage");
                 StartStudioPostIt();
 

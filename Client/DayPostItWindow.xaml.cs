@@ -81,6 +81,16 @@ namespace Client
             return string.Join(" ", parts);
         }
 
+        /// <summary>
+        /// Fenêtre principale d'EyeChat active (raccourci F9 à F12, Ctrl+E, clic) : le post-it ne reste pas au-dessus, il ne doit
+        /// pas cacher la fenêtre de déclaration du patient. Retour dans StudioV : il repasse au-dessus de tout.
+        /// </summary>
+        public void StayAboveAll(bool above)
+        {
+            if (_appWindow.Presenter is OverlappedPresenter presenter && presenter.IsAlwaysOnTop != above)
+                presenter.IsAlwaysOnTop = above;
+        }
+
         private static Button Shortcut(string text, Action click)
         {
             var button = new Button { Content = text, FontSize = 12, Padding = new Thickness(6, 1, 6, 1), MinWidth = 0 };
