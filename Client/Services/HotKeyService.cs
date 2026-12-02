@@ -133,7 +133,8 @@ namespace Client.Services
             if (App.MainWindow != null)
             {
                 // Windows bloque le simple SetForegroundWindow d'un programme en arrière-plan (raccourci tapé dans StudioV).
-                Client.Helpers.WindowHelper.ForceForeground(App.MainWindow, (App.MainWindow as MainWindow)?.IsTopMost == true);
+                var how = Client.Helpers.WindowHelper.ForceForeground(App.MainWindow, (App.MainWindow as MainWindow)?.IsTopMost == true);
+                Telemetry.Decision("raccourci.premier-plan", how);
             }
         }
 

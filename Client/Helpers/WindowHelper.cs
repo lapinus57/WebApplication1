@@ -65,13 +65,15 @@ namespace Client.Helpers
         /// brièvement à la saisie de la fenêtre active, ce qui autorise le changement ; en dernier recours, appui simulé sur Alt.
         /// </summary>
         /// <param name="keepTopMost">La fenêtre reste « toujours au-dessus » (réglage de l'utilisateur).</param>
-        public static void ForceForeground(Window window, bool keepTopMost)
+        /// <returns>Comment le premier plan a été obtenu (pour le diagnostic) : « déjà devant », « directement »,
+        /// « après rattachement », « après Alt » ou « échec ».</returns>
+        public static string ForceForeground(Window window, bool keepTopMost)
         {
             var hwnd = WindowNative.GetWindowHandle(window);
             if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
             SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
             if (!keepTopMost) SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            if (GetForegroundWindow() == hwnd) { window.Activate(); return; }
+            if (GetForegroundWindow() == hwnd) { window.Activate(); return "déjà devant"; }
 
             var current = GetCurrentThreadId();
             var foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero);
@@ -85,13 +87,16 @@ namespace Client.Helpers
             {
                 if (attached) AttachThreadInput(current, foregroundThread, false);
             }
+            var how = attached ? "après rattachement" : "directement";
             if (GetForegroundWindow() != hwnd)
             {
                 keybd_event(VK_MENU, 0, 0, UIntPtr.Zero);
                 keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
                 SetForegroundWindow(hwnd);
+                how = "après Alt";
             }
             window.Activate();
+            return GetForegroundWindow() == hwnd ? how : "échec";
         }
 
         public static bool IsForeground(Window window)
