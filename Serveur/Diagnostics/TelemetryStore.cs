@@ -51,12 +51,12 @@ public sealed class TelemetryStore
             alter.CommandText = "ALTER TABLE event ADD COLUMN count INTEGER NOT NULL DEFAULT 1";
             alter.ExecuteNonQuery();
         }
-        _flush = new Timer(_ => _ = FlushActionsAsync(), null, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5));
+        _flush = new System.Threading.Timer(_ => _ = FlushActionsAsync(), null, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5));
     }
 
     // Actions comptées en mémoire (une ligne par poste, action et résultat toutes les 5 minutes, pas une par appel).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Machine, string Name, string Result), ActionCounter> _actions = new();
-    private readonly Timer _flush;
+    private readonly System.Threading.Timer _flush;
 
     private sealed class ActionCounter { public int Count; public double TotalMs; }
 
