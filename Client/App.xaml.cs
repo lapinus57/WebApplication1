@@ -373,6 +373,7 @@ namespace Client
                     Logger.Log("[PostIt] Dossier ouvert : " + reason);
                     Services.Telemetry.Decision("postit.ouverture", reason);
                     if (!ficheDate.HasValue && _studioWatcher != null) Services.Telemetry.Decision("postit.onglets", _studioWatcher.LastScan);
+                    if (_studioWatcher != null) Services.Telemetry.Decision("postit.date-consultation", _studioWatcher.LastDateSource);
                     // Une fois par démarrage : StudioV en administrateur isole ses fenêtres d'EyeChat (premier plan, lecture des onglets).
                     if (!_studioElevationReported)
                     {

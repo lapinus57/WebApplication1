@@ -41,23 +41,40 @@ namespace EyeChat.Families
             var clock = Stopwatch.StartNew();
             for (var year = first.Year; year <= last.Year; year++)
             {
-                int count = 0;
-                using var command = connection.CreateCommand();
-                var order = map["heure"] is { } h ? $"{AgendaSchema.Q(map["date"]!)}, {AgendaSchema.Q(h)}" : AgendaSchema.Q(map["date"]!);
-                command.CommandText = $"SELECT * FROM {AgendaSchema.Q(table)} WHERE {AgendaSchema.Q(map["date"]!)} >= ? AND {AgendaSchema.Q(map["date"]!)} < ? ORDER BY {order}";
-                command.Parameters.Add("?", OleDbType.Date).Value = new DateTime(year, 1, 1);
-                command.Parameters.Add("?", OleDbType.Date).Value = new DateTime(year + 1, 1, 1);
-                using var reader = command.ExecuteReader()!;
-                var read = new AgendaRowReader(reader, map);
-                while (reader.Read())
+                // Une année à la fois, gardée à part : en cas de coupure passagère (réseau, fichier Access réécrit par la sauvegarde
+                // de StudioV → « Disk or network error », « cannot find the input table »), l'année est relue (3 essais) au lieu de
+                // perdre tout le calcul.
+                var rows = new List<ScanRow>();
+                for (var attempt = 1; ; attempt++)
                 {
-                    ct.ThrowIfCancellationRequested();
-                    var row = read.Row();
-                    if (row == null) continue;
-                    scanner.Add(row);
-                    count++;
+                    rows.Clear();
+                    try
+                    {
+                        using var command = connection.CreateCommand();
+                        var order = map["heure"] is { } h ? $"{AgendaSchema.Q(map["date"]!)}, {AgendaSchema.Q(h)}" : AgendaSchema.Q(map["date"]!);
+                        command.CommandText = $"SELECT * FROM {AgendaSchema.Q(table)} WHERE {AgendaSchema.Q(map["date"]!)} >= ? AND {AgendaSchema.Q(map["date"]!)} < ? ORDER BY {order}";
+                        command.Parameters.Add("?", OleDbType.Date).Value = new DateTime(year, 1, 1);
+                        command.Parameters.Add("?", OleDbType.Date).Value = new DateTime(year + 1, 1, 1);
+                        using var reader = command.ExecuteReader()!;
+                        var read = new AgendaRowReader(reader, map);
+                        while (reader.Read())
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            var row = read.Row();
+                            if (row != null) rows.Add(row);
+                        }
+                        break;
+                    }
+                    catch (OleDbException ex) when (attempt < 3)
+                    {
+                        log?.Invoke($"  {year} : lecture interrompue ({ex.Message.Split('.')[0]}), nouvel essai dans 20 s…");
+                        ct.WaitHandle.WaitOne(TimeSpan.FromSeconds(20));
+                        ct.ThrowIfCancellationRequested();
+                        try { connection.Close(); connection.Open(); } catch (OleDbException) { }
+                    }
                 }
-                log?.Invoke($"  {year} : {count,7:N0} rendez-vous lus ({clock.Elapsed:mm\\:ss})");
+                foreach (var row in rows) scanner.Add(row);
+                log?.Invoke($"  {year} : {rows.Count,7:N0} rendez-vous lus ({clock.Elapsed:mm\\:ss})");
             }
 
             if (options.Payments is { Count: > 0 } payments)

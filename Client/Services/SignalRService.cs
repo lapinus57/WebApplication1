@@ -1085,28 +1085,42 @@ namespace Client.Services
             if (!_systemEventsHooked)
             {
                 _systemEventsHooked = true;
-                try
+                // Abonnement depuis une tâche de fond : Windows crée alors une fenêtre cachée dédiée qui reçoit les avis de
+                // verrouillage. Depuis la fenêtre d'EyeChat (WinUI), ils n'arrivaient pas (aucun « windows.verrouillage » reçu).
+                _ = Task.Run(() =>
                 {
-                    // Session Windows verrouillée (stratégie de sécurité) ou veille : le réseau peut être coupé. Au retour,
-                    // reconnexion tout de suite au lieu d'attendre la surveillance.
-                    Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) =>
+                    try
                     {
-                        if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock) _lockedAt = DateTime.Now;
-                        else if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock)
+                        // Session Windows verrouillée (stratégie de sécurité) ou veille : le réseau peut être coupé. Au retour,
+                        // reconnexion tout de suite au lieu d'attendre la surveillance.
+                        Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) =>
                         {
-                            var connected = Connection?.State == HubConnectionState.Connected;
-                            if (_lockedAt is DateTime locked)
-                                Telemetry.Timing("windows.verrouillage", DateTime.Now - locked, connected ? "connecte" : "deconnecte");
-                            _lockedAt = null;
-                            ReconnectNow("déverrouillage");
-                        }
-                    };
-                    Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) =>
-                    {
-                        if (e.Mode == Microsoft.Win32.PowerModes.Resume) ReconnectNow("sortie de veille");
-                    };
-                }
-                catch (Exception ex) { Logger.LogException("[SignalR] Événements de session Windows", ex); }
+                            if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock)
+                            {
+                                _lockedAt = DateTime.Now;
+                                Telemetry.Usage("windows.verrouillage-recu");
+                            }
+                            else if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock)
+                            {
+                                var connected = Connection?.State == HubConnectionState.Connected;
+                                if (_lockedAt is DateTime locked)
+                                    Telemetry.Timing("windows.verrouillage", DateTime.Now - locked, connected ? "connecte" : "deconnecte");
+                                Telemetry.Action("windows.deverrouillage-connecte", connected);
+                                _lockedAt = null;
+                                ReconnectNow("déverrouillage");
+                            }
+                        };
+                        Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) =>
+                        {
+                            if (e.Mode == Microsoft.Win32.PowerModes.Resume)
+                            {
+                                Telemetry.Usage("windows.sortie-de-veille");
+                                ReconnectNow("sortie de veille");
+                            }
+                        };
+                    }
+                    catch (Exception ex) { Logger.LogException("[SignalR] Événements de session Windows", ex); }
+                });
             }
             _connectionWatchdog ??= new Timer(_ =>
             {

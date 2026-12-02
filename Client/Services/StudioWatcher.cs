@@ -116,25 +116,46 @@ namespace Client.Services
                         && GetWindowThreadProcessId(handle, out var pid) != 0) studioProcesses.Add(pid);
                     return true;
                 }, IntPtr.Zero);
-                int windows = 0, children = 0, withText = 0;
-                DateTime? found = null;
-                bool Check(IntPtr handle)
+                int windows = 0, children = 0, withText = 0, hidden = 0;
+                var dates = new System.Collections.Generic.List<(DateTime Date, bool Visible)>();
+                var classes = new System.Collections.Generic.Dictionary<string, int>();
+                // Durée maximale d'une lecture : StudioV occupé répond lentement à chaque élément (jusqu'à 200 ms).
+                var budget = System.Diagnostics.Stopwatch.StartNew();
+                var truncated = false;
+                void Check(IntPtr handle, bool visible)
                 {
+                    if (budget.ElapsedMilliseconds > 400) { truncated = true; return; }
                     var text = ChildText(handle);
                     if (text.Length > 0) withText++;
-                    if (Client.SmsMail.Services.StudioIni.ConsultationDate(text) is DateTime date) { found = date; return false; }
-                    return true;
+                    var name = ClassName(handle);
+                    if (name.Length > 0) classes[name] = classes.TryGetValue(name, out var n) ? n + 1 : 1;
+                    if (Client.SmsMail.Services.StudioIni.ConsultationDate(text) is DateTime date) dates.Add((date.Date, visible));
                 }
                 EnumWindows((handle, _) =>
                 {
                     if (!IsWindowVisible(handle) || GetWindowThreadProcessId(handle, out var pid) == 0 || !studioProcesses.Contains(pid)) return true;
                     windows++;
-                    if (!Check(handle)) return false;
-                    EnumChildWindows(handle, (child, _) => { if (!IsWindowVisible(child)) return true; children++; return Check(child); }, IntPtr.Zero);
-                    return found == null;
+                    Check(handle, true);
+                    // Aussi les éléments cachés : les onglets non affichés de la fiche sont des fenêtres cachées, et leur titre porte la
+                    // date (« … du lundi 13 octobre 2025 »). Avant, seuls les éléments visibles étaient lus : date trouvée une fois sur huit.
+                    EnumChildWindows(handle, (child, _) =>
+                    {
+                        children++;
+                        var visible = IsWindowVisible(child);
+                        if (!visible) hidden++;
+                        if (children <= 400) Check(child, visible);
+                        return true;
+                    }, IntPtr.Zero);
+                    return true;
                 }, IntPtr.Zero);
-                // Pour le diagnostic : combien de fenêtres et de textes lus (jamais les textes eux-mêmes, qui contiennent des noms).
-                LastScan = $"fenêtres StudioV {windows}, éléments {children}, textes lus {withText}";
+                // Une consultation d'aujourd'hui dans la fiche ouverte : c'est elle. Sinon la plus récente (fiche d'un autre jour).
+                DateTime? found = dates.Count == 0 ? null : dates.Any(d => d.Date == DateTime.Today) ? DateTime.Today : dates.Max(d => d.Date);
+                LastDateSource = found is not DateTime f ? "introuvable"
+                    : dates.Any(d => d.Date == f && d.Visible) ? "onglet affiché" : "onglet caché";
+                // Pour le diagnostic : nombre de fenêtres, de textes, de dates et types d'éléments (jamais les textes, qui contiennent des noms).
+                var kinds = string.Join(" ", classes.OrderByDescending(c => c.Value).Take(6).Select(c => $"{c.Key}×{c.Value}"));
+                LastScan = $"fenêtres StudioV {windows}, éléments {children} (cachés {hidden}), textes lus {withText}, dates {dates.Count} "
+                    + $"(visibles {dates.Count(d => d.Visible)}){(truncated ? ", lecture écourtée" : "")} · {kinds}";
                 return found;
             }
             catch (Exception) { return null; }
@@ -182,6 +203,27 @@ namespace Client.Services
 
         /// <summary>Résumé anonyme de la dernière recherche de la date (nombre de fenêtres et de textes lus).</summary>
         public string LastScan { get; private set; } = "";
+
+        /// <summary>Où la date a été trouvée : « onglet affiché », « onglet caché » ou « introuvable ».</summary>
+        public string LastDateSource { get; private set; } = "";
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr handle, System.Text.StringBuilder name, int capacity);
+
+        /// <summary>Type d'élément Windows (« TTabSheet », « Edit »…) : pour comprendre comment StudioV affiche ses onglets.</summary>
+        private static string ClassName(IntPtr handle)
+        {
+            try
+            {
+                var name = new System.Text.StringBuilder(128);
+                var length = GetClassName(handle, name, name.Capacity);
+                var text = length > 0 ? name.ToString() : "";
+                // Nom de classe technique ; borné et sans chiffres (certains contiennent des adresses).
+                text = new string(text.Where(ch => char.IsLetter(ch) || ch == '_' || ch == '.').Take(30).ToArray());
+                return text;
+            }
+            catch (Exception) { return ""; }
+        }
 
         private static string Title(IntPtr handle)
         {
