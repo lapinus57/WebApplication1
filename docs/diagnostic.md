@@ -37,3 +37,19 @@ le serveur du cabinet (`data\telemetry.db`), 30 jours.
 
 **Exporter (CSV anonyme)** : résumé par type d'événement (nombre, postes concernés, médiane et cas le plus lent), sans nom de
 poste, à transmettre pour améliorer le logiciel.
+
+## Actions des postes : réussies et en échec
+
+La page Diagnostic montre, pour chaque action, combien ont réussi, combien ont échoué, le taux d'échec, les postes
+concernés et la durée moyenne. Les actions en échec sont en haut (orange : quelques échecs, rouge : 5 % ou plus).
+
+- **Côté serveur**, chaque appel d'un poste est compté automatiquement (`hub.DayPostItSaveLine`, `hub.FamilyCardGet`,
+  `hub.SmsMailSend`…), avec le nom du poste.
+- **Côté poste**, les actions qui peuvent échouer sans atteindre le serveur : `connexion`, `message.envoi`,
+  `postit.lecture`, `postit.affichage`, `postit.enregistrement-ligne`, `postit.enregistrement-note`,
+  `postit.rattrapage-ligne`, `fiche.recherche`, `fiche.creation`, `fiche.apercu`, `fiche.impression`, `fiche.mail`,
+  `rdv.recherche` (recherche de créneaux dans Access).
+
+Les actions sont comptées, pas enregistrées une à une : une ligne par poste, action et résultat toutes les 5 minutes
+(serveur) ou toutes les minutes (poste). Aucun contenu (ni nom, ni texte, ni numéro). L'export CSV contient le total
+par action, sans nom de poste.

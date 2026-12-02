@@ -594,6 +594,20 @@ try
         "Télémétrie : ni mail, ni téléphone, ni numéro de patient");
     Check(summary.Any(s => s.Kind == "error" && s.Name == "hub.DayPostItGet" && s.Detail.Contains("Patient inconnu")), "Télémétrie : erreur d'un appel au serveur notée");
     Check(telemetry.Sources(1).Any(s => s.Version == "0.1.42.0") && !telemetry.ExportCsv(1).Contains("PC-"), "Télémétrie : poste et version ; export sans nom de poste");
+    // Actions réussies / en échec : regroupées par le poste (Count) et comptées par le serveur pour chaque appel.
+    await secretariat.InvokeAsync("ReportTelemetry", "0.1.42.0", new List<EyeChat.Telemetry.TelemetryEvent>
+    {
+        new() { Kind = "action", Name = "fiche.impression", Detail = "ok", Count = 3, DurationMs = 40 },
+        new() { Kind = "action", Name = "fiche.impression", Detail = "erreur", Count = 1 },
+    });
+    await telemetry.FlushActionsAsync();
+    var actions = telemetry.Actions(1);
+    var print = actions.FirstOrDefault(a => a.Name == "fiche.impression");
+    Check(print != null && print.Ok == 3 && print.Failed == 1, "Actions : réussies et en échec comptées (lot du poste)");
+    var hubGet = actions.FirstOrDefault(a => a.Name == "hub.DayPostItGet");
+    Check(hubGet != null && hubGet.Failed >= 1 && hubGet.FailedPostes.Length > 0, "Actions : appel au serveur en échec compté, avec le poste");
+    Check(actions.Any(a => a.Name == "hub.RegisterUser" && a.Ok > 0), "Actions : appels réussis comptés");
+    Check(telemetry.Summary(1).All(s => s.Kind != "action") && telemetry.ExportCsv(1).Contains("\"fiche.impression\";\"erreur\";1"), "Actions : hors du résumé, dans l'export");
 
     // 14. Secrétariat par poste : le poste « Sec 2 » est coché ; BM s'y connecte (AG absente) et reçoit les messages du Secrétariat.
     var ag = await Connect(); var bm = await Connect(); var doc = await Connect();

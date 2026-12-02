@@ -899,6 +899,7 @@ namespace Client.Services
                 }
                 catch (Exception ex) { Logger.LogException("[SignalRService] ReportWorkstation (serveur plus ancien ?)", ex); }
                 ConfigureIdleMonitor(await connection.InvokeAsync<int>("GetIdleRoomTimeoutSeconds"));
+                Telemetry.Action("connexion", true);
                 if (_disconnectedAt is DateTime lost)
                 {
                     // Diagnostic : durée de la coupure (veille de Windows, réseau, serveur arrêté…).
@@ -919,6 +920,7 @@ namespace Client.Services
             catch (Exception ex)
             {
                 Logger.LogException("[SignalR] Connexion au serveur impossible", ex, "CLI70");
+                Telemetry.Action("connexion", false);
                 try
                 {
                     AppNotification notification = new AppNotificationBuilder()
@@ -963,8 +965,10 @@ namespace Client.Services
 
         public async Task SendMessage(string sender, string roomname, string destinataire, string message, string avatar, DateTime timemessage)
         {
+            using var action = Telemetry.Begin("message.envoi");
             var connection = GetRequiredConnection();
             await connection.InvokeAsync("SendMessage", sender, roomname, destinataire, message, ToServerAvatar(avatar), timemessage);
+            action.Ok();
 
         }
 

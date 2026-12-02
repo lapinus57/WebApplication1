@@ -179,8 +179,8 @@ namespace Client
         /// <summary>Demande le post-it du jour au serveur (lancé dès l'ouverture du dossier) ; null si le serveur ne répond pas.</summary>
         public async Task<DayPostIt?> FetchAsync(int patientId)
         {
-            try { return await Server().InvokeAsync<DayPostIt>("DayPostItGet", patientId); }
-            catch (Exception) { return null; }
+            try { var note = await Server().InvokeAsync<DayPostIt>("DayPostItGet", patientId); Services.Telemetry.Action("postit.lecture", true); return note; }
+            catch (Exception) { Services.Telemetry.Action("postit.lecture", false); return null; }
         }
 
         public async Task ShowForAsync(int patientId, bool onlyIfExists = false, Task<DayPostIt?>? prefetched = null)
@@ -199,9 +199,11 @@ namespace Client
                 if (_note?.PatientId != patientId) { _excluded.Clear(); _correcting = null; }
                 Show(note);
                 ShowWithoutFocus();
+                Services.Telemetry.Action("postit.affichage", true);
             }
             catch (Exception ex)
             {
+                Services.Telemetry.Action("postit.affichage", false);
                 StatusText.Text = "Post-it indisponible : " + ex.Message;
             }
         }
@@ -385,6 +387,7 @@ namespace Client
                 {
                     await Server().InvokeAsync("DayPostItSaveLine", line, _excluded.ToList());
                     Services.Telemetry.Usage("postit.ligne");
+                    Services.Telemetry.Action("postit.enregistrement-ligne", true);
                     lock (_pendingLines) _pendingLines.Remove(line.PatientId); // plus récente que la ligne en attente
                 }
                 finally { _saving--; }
@@ -412,6 +415,7 @@ namespace Client
                 lock (_pendingLines) _pendingLines[line.PatientId] = (line, _excluded.ToList());
                 StatusText.Text = "Pas de connexion au serveur : la ligne sera enregistrée dès son retour.";
                 Services.Telemetry.Error("postit.ligne-en-attente", ex);
+                Services.Telemetry.Action("postit.enregistrement-ligne", false);
             }
         }
 
@@ -425,7 +429,8 @@ namespace Client
             foreach (var (patient, entry) in pending)
             {
                 try { await Server().InvokeAsync("DayPostItSaveLine", entry.Line, entry.Excluded); }
-                catch (Exception) { return; } // toujours pas de serveur : nouvel essai au prochain passage
+                catch (Exception) { Services.Telemetry.Action("postit.rattrapage-ligne", false); return; } // toujours pas de serveur : nouvel essai au prochain passage
+                Services.Telemetry.Action("postit.rattrapage-ligne", true);
                 lock (_pendingLines)
                     if (_pendingLines.TryGetValue(patient, out var current) && ReferenceEquals(current.Line, entry.Line)) _pendingLines.Remove(patient);
                 Services.Telemetry.Usage("postit.ligne-rattrapee");
@@ -637,6 +642,7 @@ namespace Client
                     }
                 }
                 _dirty = typedMeanwhile;
+                Services.Telemetry.Action("postit.enregistrement-note", true);
                 if (ReferenceEquals(_note, note)) _shownNote = text; // ce qui est maintenant sur le serveur
                 if (_refreshPending && !Busy && ReferenceEquals(_note, note)) _ = RefreshAsync();
                 StatusText.Text = merged ? $"Fusionné avec la saisie de {otherAuthor} (ajoutée à la fin) et enregistré à {DateTime.Now:HH:mm}."
@@ -654,6 +660,7 @@ namespace Client
             {
                 StatusText.Text = "Pas de connexion au serveur : le post-it sera enregistré dès son retour (ne fermez pas le dossier).";
                 Services.Telemetry.Error("postit.note-en-attente", ex);
+                Services.Telemetry.Action("postit.enregistrement-note", false);
             }
         }
     }

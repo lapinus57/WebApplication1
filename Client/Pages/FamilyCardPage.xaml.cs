@@ -116,11 +116,13 @@ namespace Client.Pages
         {
             var query = (text ?? "").Trim();
             if (query.Length < 2) { FamilyCardResults.ItemsSource = null; FamilyCardStatus.Text = ""; return; }
+            using var action = Services.Telemetry.Begin("fiche.recherche");
             try
             {
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 var found = await Server().InvokeAsync<List<FamilyCardCandidate>>("FamilyCardSearch", query);
                 Services.Telemetry.Timing("fiche.recherche", watch.Elapsed, found.Count == 0 ? "aucun résultat" : "résultats");
+                action.Ok();
                 if (FamilyCardSearchBox.Text.Trim() != query) return; // une frappe plus récente a pris le relais
                 FamilyCardResults.ItemsSource = found;
                 var isDate = System.Text.RegularExpressions.Regex.IsMatch(query, @"^(\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}|\d{6}|\d{8})$");
@@ -147,6 +149,7 @@ namespace Client.Pages
         {
             FamilyCardPrintButton.IsEnabled = FamilyCardMailButton.IsEnabled = false;
             FamilyCardStatus.Text = "Création de la fiche : lecture des rendez-vous à venir sur le serveur…";
+            using var action = Services.Telemetry.Begin("fiche.creation");
             try
             {
                 // Limite de temps : la page ne reste plus bloquée si le serveur ou Access ne répond pas.
@@ -165,7 +168,9 @@ namespace Client.Pages
                 FamilyCardStatus.Text = "Création de la fiche : préparation de l'aperçu…";
                 // L'aperçu (WebView2) peut ne pas démarrer, par exemple si un ancien EyeChat tourne encore en arrière-plan :
                 // la fiche reste utilisable (personnes, envoi par mail), seule l'impression attend l'aperçu.
-                if (!await PreviewReadyAsync(TimeSpan.FromSeconds(20)))
+                var previewReady = await PreviewReadyAsync(TimeSpan.FromSeconds(20));
+                Services.Telemetry.Action("fiche.apercu", previewReady);
+                if (!previewReady)
                 {
                     Services.Telemetry.Error("fiche.apercu", "aperçu WebView2 non démarré en 20 s");
                     _ = ShowPreviewWhenReadyAsync();
@@ -174,6 +179,7 @@ namespace Client.Pages
                 FamilyCardEmailBox.Text = _familyCard.Emails.FirstOrDefault() ?? "";
                 ShowFamilyCardMembers();
                 RefreshFamilyCardPreview();
+                action.Ok();
             }
             catch (Exception ex) { FamilyCardStatus.Text = "Fiche impossible : " + ex.Message; }
         }
@@ -181,20 +187,24 @@ namespace Client.Pages
         private async void FamilyCardPrint_Click(object sender, RoutedEventArgs e)
         {
             if (_familyCard == null || FamilyCardPreview.CoreWebView2 == null) return;
-            try { FamilyCardPreview.CoreWebView2.ShowPrintUI(Microsoft.Web.WebView2.Core.CoreWebView2PrintDialogKind.Browser); }
-            catch (Exception) { await FamilyCardPreview.CoreWebView2.ExecuteScriptAsync("window.print()"); }
+            try { FamilyCardPreview.CoreWebView2.ShowPrintUI(Microsoft.Web.WebView2.Core.CoreWebView2PrintDialogKind.Browser); Services.Telemetry.Action("fiche.impression", true); }
+            catch (Exception)
+            {
+                try { await FamilyCardPreview.CoreWebView2.ExecuteScriptAsync("window.print()"); Services.Telemetry.Action("fiche.impression", true); }
+                catch (Exception ex) { Services.Telemetry.Action("fiche.impression", false); FamilyCardStatus.Text = "Impression impossible : " + ex.Message; }
+            }
         }
 
         private async void FamilyCardMail_Click(object sender, RoutedEventArgs e)
         {
-            try { await SendFamilyCardAsync(); }
-            catch (Exception ex) { FamilyCardStatus.Text = "Envoi impossible : " + ex.Message; }
+            try { if (await SendFamilyCardAsync()) Services.Telemetry.Action("fiche.mail", true); }
+            catch (Exception ex) { Services.Telemetry.Action("fiche.mail", false); FamilyCardStatus.Text = "Envoi impossible : " + ex.Message; }
         }
 
-        private async Task SendFamilyCardAsync()
+        private async Task<bool> SendFamilyCardAsync()
         {
             var card = VisibleFamilyCard;
-            if (_familyCard == null || card == null || card.Members.Count == 0) return;
+            if (_familyCard == null || card == null || card.Members.Count == 0) return false;
             var email = (FamilyCardEmailBox.Text ?? "").Trim();
             if (!System.Net.Mail.MailAddress.TryCreate(email, out _)) throw new InvalidOperationException("Indiquez une adresse mail valide.");
             var dialog = new ContentDialog
@@ -202,10 +212,11 @@ namespace Client.Pages
                 Title = "Envoyer la fiche par mail ?", XamlRoot = XamlRoot, PrimaryButtonText = "Envoyer", CloseButtonText = "Annuler", DefaultButton = ContentDialogButton.Close,
                 Content = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = $"Fiche de {string.Join(", ", card.Members.Select(m => m.Name))} ({card.Appointments.Count} rendez-vous) à {email}." }
             };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return false;
             FamilyCardStatus.Text = "Envoi par le serveur…";
             var result = await Server().InvokeAsync<string>("FamilyCardSendMail", _familyCard.PatientId, email, _familyCardExcluded.ToList());
             FamilyCardStatus.Text = result + " (visible dans l'historique SMS et mail).";
+            return true;
         }
 
     }

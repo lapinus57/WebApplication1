@@ -15,6 +15,42 @@ public sealed class DiagnosticModel(DiagnosticChecks checks, TelemetryStore tele
     public List<DiagnosticCheck> Checks { get; private set; } = new();
     public List<TelemetrySummary> Summary { get; private set; } = new();
     public List<TelemetrySource> Sources { get; private set; } = new();
+    public List<TelemetryActionSummary> Actions { get; private set; } = new();
+
+    private static readonly Dictionary<string, string> ActionLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["hub.RegisterUser"] = "Connexion d'un compte",
+        ["hub.SendMessage"] = "Message envoyé",
+        ["hub.SendToRoom"] = "Message à une salle",
+        ["hub.DeclarePatient"] = "Patient déclaré",
+        ["hub.UpdatePatient"] = "Patient modifié",
+        ["hub.RemovePatient"] = "Patient retiré",
+        ["hub.DayPostItGet"] = "Post-it : ouverture",
+        ["hub.DayPostItSave"] = "Post-it : enregistrement de la note",
+        ["hub.DayPostItSaveLine"] = "Post-it : enregistrement d'une ligne",
+        ["hub.DayPostItAddPerson"] = "Post-it : + personne",
+        ["hub.DayPostItRemovePatient"] = "Post-it : supprimer",
+        ["hub.DayPostItDetach"] = "Post-it : détacher",
+        ["hub.DayPostItCheckFixed"] = "Post-it : RDV fixés",
+        ["hub.DayPostItTodayPatients"] = "Post-it : patients du jour",
+        ["hub.FamilyCardSearch"] = "Fiche RDV : recherche",
+        ["hub.FamilyCardGet"] = "Fiche RDV : création",
+        ["hub.FamilyCardSendMail"] = "Fiche RDV : envoi par mail",
+        ["hub.SmsMailSend"] = "SMS / mail : envoi",
+        ["hub.SmsMailAgendaDay"] = "SMS / mail : agenda du jour",
+        ["hub.SmsMailAgendaRange"] = "SMS / mail : agenda sur une période",
+        ["hub.SaveUserSettings"] = "Réglages du compte enregistrés",
+        ["hub.ReportWorkstation"] = "Poste : réglages du serveur",
+        ["hub.ReportClientVersion"] = "Poste : version",
+        ["hub.UpdateIdleState"] = "Présent / absent",
+    };
+
+    /// <summary>Libellé lisible d'une action (nom technique sinon).</summary>
+    public static string ActionLabel(string name)
+    {
+        if (ActionLabels.TryGetValue(name, out var label)) return label;
+        return name.StartsWith("hub.", StringComparison.Ordinal) ? "Serveur : " + name[4..] : name;
+    }
 
     public async Task OnGetAsync()
     {
@@ -22,6 +58,7 @@ public sealed class DiagnosticModel(DiagnosticChecks checks, TelemetryStore tele
         Checks = await checks.RunAsync();
         Summary = telemetry.Summary(Days);
         Sources = telemetry.Sources(Days);
+        Actions = telemetry.Actions(Days);
     }
 
     /// <summary>Résumé anonyme (CSV) à transmettre pour améliorer le logiciel : ni nom de patient ni nom de poste.</summary>

@@ -59,6 +59,31 @@
     </section>
 
     <section class="registry-card">
+        <h2>Actions des postes : réussies et en échec</h2>
+        <p>Chaque action demandée au serveur ou faite sur le poste, avec son résultat. Les actions en échec sont en haut.</p>
+        @if (Model.Actions.Count == 0) { <p>Pas encore d'action notée (serveur et postes de cette version, enregistrées toutes les 5 minutes).</p> }
+        else
+        {
+            <table class="registry-list">
+                <thead><tr><th>Action</th><th>Réussies</th><th>En échec</th><th>Taux d'échec</th><th>Postes en échec</th><th>Durée moyenne</th><th>Dernière</th></tr></thead>
+                <tbody>
+                @foreach (var a in Model.Actions.Take(80))
+                {
+                    <tr class="@(a.Failed > 0 ? (a.FailureRate >= 0.05 ? "diag-error" : "diag-warn") : "")">
+                        <td><strong>@DiagnosticModel.ActionLabel(a.Name)</strong><br /><small>@a.Name</small></td>
+                        <td>@a.Ok</td><td>@a.Failed</td>
+                        <td>@(a.Failed == 0 ? "" : a.FailureRate.ToString("0.#%"))</td>
+                        <td>@a.FailedPostes</td>
+                        <td>@(a.AverageMs is double ms ? (ms >= 1000 ? (ms / 1000).ToString("0.0") + " s" : ms.ToString("0") + " ms") : "")</td>
+                        <td>@a.LastUtc.ToLocalTime().ToString("dd/MM HH:mm")</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        }
+    </section>
+
+    <section class="registry-card">
         <h2>Erreurs (@errors.Sum(e => e.Count))</h2>
         @if (errors.Count == 0) { <p>Aucune erreur signalée sur la période.</p> }
         else

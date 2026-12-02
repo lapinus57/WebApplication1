@@ -118,6 +118,7 @@ namespace Client.Pages
             StatusText.Text = "Recherche en cours...";
             Results.Clear();
 
+            using var action = Services.Telemetry.Begin("rdv.recherche");
             try
             {
                 var service = new AppointmentSearchService(_config, _machineConfig, _holidayService);
@@ -147,9 +148,11 @@ namespace Client.Pages
                 {
                     StatusText.Text = "Aucun créneau ne respecte les contraintes.";
                 }
+                action.Ok();
             }
             catch (OperationCanceledException)
             {
+                action.Cancel();
                 StatusText.Text = "Recherche annulée.";
             }
             catch (Exception ex)

@@ -1121,6 +1121,15 @@ namespace ChatServeur
         /// </summary>
         private const string IdentityItem = "EyeChat.Identity";
 
+        /// <summary>Nom du poste de la connexion (télémétrie des actions), ou « (poste non identifié) ».</summary>
+        internal static string CallerMachine(HubCallerContext context)
+        {
+            if (context.Items.TryGetValue(IdentityItem, out var identity) && identity is UserInfo user && !string.IsNullOrWhiteSpace(user.MachineName))
+                return user.MachineName;
+            return ConnectedUsers.TryGetValue(context.ConnectionId, out var connected) && !string.IsNullOrWhiteSpace(connected.MachineName)
+                ? connected.MachineName : "(poste non identifié)";
+        }
+
         /// <summary>Lectures longues hors du verrou commun : le poste appelant est noté (sous le verrou) avant l'appel.</summary>
         internal static void RememberCaller(HubCallerContext context)
             => context.Items[CallerItem] = ConnectedUsers.TryGetValue(context.ConnectionId, out var user) ? user : null;

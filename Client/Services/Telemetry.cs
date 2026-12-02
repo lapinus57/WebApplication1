@@ -27,6 +27,62 @@ namespace Client.Services
         public static void Error(string name, Exception ex) => Add(TelemetryKinds.Error, name, TelemetryScrub.Error(ex), null);
         public static void Error(string name, string detail) => Add(TelemetryKinds.Error, name, detail, null);
 
+        /// <summary>Action du poste avec son résultat : comptée par minute (réussies, en échec, durée moyenne), pas une ligne par action.</summary>
+        public static void Action(string name, bool ok, TimeSpan? duration = null)
+        {
+            try
+            {
+                var counter = Actions.GetOrAdd((name, ok), _ => new ActionCounter());
+                lock (counter) { counter.Count++; counter.TotalMs += duration?.TotalMilliseconds ?? 0; counter.Timed += duration.HasValue ? 1 : 0; }
+                _timer ??= new Timer(_ => _ = FlushAsync(), null, TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1));
+            }
+            catch (Exception) { }
+        }
+
+        /// <summary>
+        /// Suivi d'une action : <c>using var action = Telemetry.Begin("fiche.creation"); … action.Ok();</c>. Sans <c>Ok()</c> (exception,
+        /// échec), elle est comptée en échec ; <c>Cancel()</c> pour une action abandonnée par l'utilisateur (non comptée).
+        /// </summary>
+        public static ActionScope Begin(string name) => new(name);
+
+        public sealed class ActionScope : IDisposable
+        {
+            private readonly string _name;
+            private readonly long _start = Stopwatch.GetTimestamp();
+            private int _state; // 0 en cours, 1 réussie, 2 abandonnée, 3 terminée
+            internal ActionScope(string name) => _name = name;
+            public void Ok() { if (_state == 0) _state = 1; }
+            public void Cancel() { if (_state == 0) _state = 2; }
+            public void Dispose()
+            {
+                var state = _state;
+                _state = 3;
+                if (state == 3 || state == 2) return;
+                Action(_name, state == 1, Stopwatch.GetElapsedTime(_start));
+            }
+        }
+
+        private sealed class ActionCounter { public int Count; public int Timed; public double TotalMs; }
+        private static readonly ConcurrentDictionary<(string Name, bool Ok), ActionCounter> Actions = new();
+
+        /// <summary>Actions comptées depuis le dernier envoi, ajoutées à la file (une ligne par action et résultat).</summary>
+        private static void MoveActionsToQueue()
+        {
+            foreach (var key in Actions.Keys)
+            {
+                if (!Actions.TryRemove(key, out var counter)) continue;
+                int count, timed; double total;
+                lock (counter) { count = counter.Count; timed = counter.Timed; total = counter.TotalMs; }
+                if (count == 0) continue;
+                if (Queue.Count >= MaxQueued) Queue.TryDequeue(out _);
+                Queue.Enqueue(new TelemetryEvent
+                {
+                    Kind = TelemetryKinds.Action, Name = TelemetryScrub.Clean(key.Name, 80), Detail = key.Ok ? TelemetryKinds.Ok : TelemetryKinds.Failed,
+                    Count = count, DurationMs = timed > 0 ? total / timed : null, Utc = DateTime.UtcNow,
+                });
+            }
+        }
+
         /// <summary>Mesure une durée : <c>using (Telemetry.Measure("fiche.creation")) { … }</c>.</summary>
         public static Measurement Measure(string name) => new(name);
 
@@ -55,6 +111,7 @@ namespace Client.Services
             if (Interlocked.Exchange(ref _flushing, 1) == 1) return;
             try
             {
+                MoveActionsToQueue();
                 HubConnection connection;
                 try { connection = App.ChatService.GetSmsMailHistoryConnection(); }
                 catch (Exception) { return; } // pas connecté : on réessaiera

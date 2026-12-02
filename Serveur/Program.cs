@@ -594,6 +594,11 @@ app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(async () =>
 
 // À partir de l'arrêt (icône, service), une erreur n'est plus présentée comme un échec de démarrage.
 app.Lifetime.ApplicationStopping.Register(() => ChatServeur.Startup.StartupFailure.ShuttingDown = true);
+// Actions des postes comptées depuis le dernier enregistrement : écrites avant l'arrêt.
+app.Lifetime.ApplicationStopping.Register(() =>
+{
+    try { app.Services.GetService<ChatServeur.Diagnostics.TelemetryStore>()?.FlushActionsAsync().Wait(TimeSpan.FromSeconds(3)); } catch (Exception) { }
+});
 app.Run();
 
 

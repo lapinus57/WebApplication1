@@ -17,6 +17,8 @@ namespace EyeChat.Telemetry
         public string Detail { get; set; } = "";
         /// <summary>Durée en millisecondes pour une mesure de temps.</summary>
         public double? DurationMs { get; set; }
+        /// <summary>Nombre d'occurrences regroupées (actions : comptées sur quelques minutes, <see cref="DurationMs"/> = durée moyenne).</summary>
+        public int Count { get; set; } = 1;
         public DateTime Utc { get; set; } = DateTime.UtcNow;
     }
 
@@ -26,7 +28,11 @@ namespace EyeChat.Telemetry
         public const string Error = "error";
         public const string Timing = "timing";
         public const string Decision = "decision";
-        public static bool IsKnown(string? kind) => kind is Usage or Error or Timing or Decision;
+        /// <summary>Action d'un poste avec son résultat (précision « ok » ou « erreur »), comptée et chronométrée.</summary>
+        public const string Action = "action";
+        public const string Ok = "ok";
+        public const string Failed = "erreur";
+        public static bool IsKnown(string? kind) => kind is Usage or Error or Timing or Decision or Action;
     }
 
     /// <summary>Retire d'un texte ce qui pourrait désigner une personne : mails, numéros (téléphone, patient, NIR), chemins.</summary>

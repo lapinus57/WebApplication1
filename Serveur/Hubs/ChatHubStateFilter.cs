@@ -75,9 +75,12 @@ namespace ChatServeur
             if (telemetry == null || invocationContext.HubMethodName == nameof(ChatHub.ReportTelemetry))
                 return await InvokeGuardedAsync(invocationContext, next);
             var watch = System.Diagnostics.Stopwatch.StartNew();
+            var action = "hub." + invocationContext.HubMethodName;
+            var ok = false;
             try
             {
                 var result = await InvokeGuardedAsync(invocationContext, next);
+                ok = true;
                 if (watch.Elapsed > SlowCall)
                     telemetry.Server(EyeChat.Telemetry.TelemetryKinds.Timing, "hub." + invocationContext.HubMethodName, "", watch.Elapsed.TotalMilliseconds);
                 return result;
@@ -92,6 +95,11 @@ namespace ChatServeur
             {
                 telemetry.Server(EyeChat.Telemetry.TelemetryKinds.Error, "hub." + invocationContext.HubMethodName, "inattendue : " + EyeChat.Telemetry.TelemetryScrub.Error(ex), watch.Elapsed.TotalMilliseconds);
                 throw;
+            }
+            finally
+            {
+                // Bilan par poste : chaque action demandée au serveur, réussie ou non (comptée, enregistrée toutes les 5 minutes).
+                telemetry.CountAction(ChatHub.CallerMachine(invocationContext.Context), action, ok, watch.Elapsed.TotalMilliseconds);
             }
         }
 
