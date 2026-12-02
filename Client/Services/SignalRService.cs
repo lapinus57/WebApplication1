@@ -148,7 +148,7 @@ namespace Client.Services
         {
             var path = GetLocalUsersFilePath(true);
             var json = JsonConvert.SerializeObject(users, Formatting.Indented);
-            await File.WriteAllTextAsync(path, json);
+            await Task.Run(() => SafeFile.WriteAllText(path, json));
         }
 
         private static bool IsProtectedUser(string username)
@@ -859,16 +859,22 @@ namespace Client.Services
                             return;
                         }
 
-                        var path = Path.Combine(appFolder, $"{sanitized}_settings.json");
-                        File.WriteAllText(path, json);
-
                         var currentUser = AppSettings.SanitizeUserNameForFile(App.UserName);
                         if (!string.IsNullOrWhiteSpace(currentUser) &&
                             sanitized.Equals(currentUser, StringComparison.OrdinalIgnoreCase))
                         {
+                            // Compte ouvert ici : l'import enregistre lui-même le fichier (pas de double écriture concurrente).
                             AppSettings.Import(json);
-                            if (App.MainWindow?.Content is FrameworkElement root)
-                                App.ApplySavedAppearance(root);
+                            try
+                            {
+                                if (App.MainWindow?.Content is FrameworkElement root)
+                                    App.ApplySavedAppearance(root);
+                            }
+                            catch (System.Runtime.InteropServices.COMException) { } // fenêtre déjà fermée (déconnexion, fermeture)
+                        }
+                        else
+                        {
+                            SafeFile.WriteAllText(Path.Combine(appFolder, $"{sanitized}_settings.json"), json);
                         }
                     }
                     catch (Exception ex)

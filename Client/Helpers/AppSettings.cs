@@ -212,22 +212,8 @@ namespace Client.Helpers
                 lock (SaveGate)
                 {
                     json = JsonSerializer.Serialize(_settings, new JsonSerializerOptions { WriteIndented = true });
-                    // Fichier temporaire puis remplacement d'un coup (jamais à moitié écrit) ; si le fichier est tenu un instant
-                    // par un autre programme (antivirus, sauvegarde, autre partie d'EyeChat), on réessaie.
-                    var temporary = filePath + ".tmp";
-                    for (var attempt = 1; ; attempt++)
-                    {
-                        try
-                        {
-                            File.WriteAllText(temporary, json);
-                            File.Move(temporary, filePath, overwrite: true);
-                            break;
-                        }
-                        catch (IOException) when (attempt < 6)
-                        {
-                            System.Threading.Thread.Sleep(80 * attempt);
-                        }
-                    }
+                    // Jamais à moitié écrit, une écriture à la fois (aussi celles reçues du serveur), nouvel essai si le fichier est tenu.
+                    SafeFile.WriteAllText(filePath, json);
                 }
             }
             catch (Exception ex)

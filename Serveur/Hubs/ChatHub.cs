@@ -810,6 +810,7 @@ namespace ChatServeur
             };
 
             ConnectedUsers[Context.ConnectionId] = user;
+            Context.Items[IdentityItem] = user;
             if (!_userToConnectionId.TryGetValue(username, out var set))
             {
                 set = new HashSet<string>();
@@ -1113,6 +1114,13 @@ namespace ChatServeur
 
         private const string CallerItem = "EyeChat.Caller";
 
+        /// <summary>
+        /// Compte enregistré sur cette connexion, gardé même si la connexion est retirée du compte (reconnexion du même poste
+        /// après un verrouillage de Windows, prise de relais) : le poste reste identifié pour le post-it au lieu de
+        /// « Poste non identifié » en boucle.
+        /// </summary>
+        private const string IdentityItem = "EyeChat.Identity";
+
         /// <summary>Lectures longues hors du verrou commun : le poste appelant est noté (sous le verrou) avant l'appel.</summary>
         internal static void RememberCaller(HubCallerContext context)
             => context.Items[CallerItem] = ConnectedUsers.TryGetValue(context.ConnectionId, out var user) ? user : null;
@@ -1124,10 +1132,11 @@ namespace ChatServeur
             if (Context.Items.TryGetValue(CallerItem, out var remembered))
             {
                 Context.Items.Remove(CallerItem);
-                caller = (remembered as UserInfo)!;
-                return remembered is UserInfo;
+                if (remembered is UserInfo known) { caller = known; return true; }
             }
-            return ConnectedUsers.TryGetValue(Context.ConnectionId, out caller!);
+            if (ConnectedUsers.TryGetValue(Context.ConnectionId, out caller!)) return true;
+            if (Context.Items.TryGetValue(IdentityItem, out var identity) && identity is UserInfo registered) { caller = registered; return true; }
+            return false;
         }
 
         private async Task SendMessageCoreAsync(string sender, string room, string destinataire, string content, string avatar)
