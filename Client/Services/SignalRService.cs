@@ -499,6 +499,7 @@ namespace Client.Services
             if (_isConnecting)
                 return;
             _isConnecting = true;
+            _connectingSince = DateTime.Now;
             EnableReconnect = true;
 
             _username = username;
@@ -530,6 +531,8 @@ namespace Client.Services
 
             connection.Closed += async (error) =>
             {
+                _disconnectedAt ??= DateTime.Now;
+                if (error == null) Telemetry.Error("connexion.perdue", "fermée"); else Telemetry.Error("connexion.perdue", error);
                 if (EnableReconnect)
                 {
                     try
@@ -877,7 +880,10 @@ namespace Client.Services
 
             try
             {
-                await connection.StartAsync();
+                // Délai maximal : au réveil de Windows (veille, session verrouillée), le réseau peut ne pas être prêt ; une
+                // tentative bloquée empêchait toutes les suivantes.
+                using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20)))
+                    await connection.StartAsync(limit.Token);
                 await connection.InvokeAsync("RegisterUser", username, ToServerAvatar(avatar), room, color, Environment.MachineName);
                 // Nom de configuration du poste (« Sec 1 ») : le Secrétariat peut suivre le poste plutôt que le compte.
                 try
@@ -887,6 +893,13 @@ namespace Client.Services
                 }
                 catch (Exception ex) { Logger.LogException("[SignalRService] ReportWorkstation (serveur plus ancien ?)", ex); }
                 ConfigureIdleMonitor(await connection.InvokeAsync<int>("GetIdleRoomTimeoutSeconds"));
+                if (_disconnectedAt is DateTime lost)
+                {
+                    // Diagnostic : durée de la coupure (veille de Windows, réseau, serveur arrêté…).
+                    Telemetry.Timing("connexion.coupure", DateTime.Now - lost);
+                    _disconnectedAt = null;
+                }
+                StartConnectionWatchdog();
                 StopReconnectTimer();
                 ResetIdleStatus();
                 StartIdleMonitor();
@@ -1048,6 +1061,37 @@ namespace Client.Services
                 Logger.LogException("[SignalRService] Reconnexion échouée", ex);
                 return false;
             }
+        }
+
+        private DateTime? _disconnectedAt;
+        private DateTime? _connectingSince;
+        private Timer? _connectionWatchdog;
+
+        /// <summary>
+        /// Toutes les 30 s : poste déconnecté sans tentative en cours (réveil de Windows, tentative restée bloquée) → reconnexion.
+        /// </summary>
+        private void StartConnectionWatchdog()
+        {
+            _connectionWatchdog ??= new Timer(_ =>
+            {
+                try
+                {
+                    if (!EnableReconnect || string.IsNullOrEmpty(_username)) return;
+                    var state = Connection?.State ?? HubConnectionState.Disconnected;
+                    if (state == HubConnectionState.Connected) return;
+                    if (_isConnecting && _connectingSince is DateTime since && DateTime.Now - since > TimeSpan.FromSeconds(60))
+                    {
+                        Logger.Log("[SignalR] Tentative de connexion restée bloquée : nouvel essai.");
+                        _isConnecting = false;
+                    }
+                    if (state == HubConnectionState.Disconnected && !_isConnecting && _reconnectTimer == null)
+                    {
+                        _disconnectedAt ??= DateTime.Now;
+                        StartReconnectTimer();
+                    }
+                }
+                catch (Exception ex) { Logger.LogException("[SignalR] Surveillance de la connexion", ex); }
+            }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
         }
 
         private void StartReconnectTimer()

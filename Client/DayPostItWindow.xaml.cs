@@ -32,7 +32,13 @@ namespace Client
         /// <summary>Un autre poste a modifié le post-it pendant la saisie : relire dès que la saisie est enregistrée.</summary>
         private bool _refreshPending;
         private int _saving; // enregistrements en cours : une relecture pourrait renvoyer l'ancienne valeur
-        private bool Busy => _dirty || _lineDirty || _saving > 0;
+        private bool Busy => _dirty || _lineDirty || _saving > 0 || PendingForShown;
+
+        /// <summary>Une ligne de ce post-it attend le serveur : on ne réaffiche pas l'ancienne version par-dessus.</summary>
+        private bool PendingForShown
+        {
+            get { lock (_pendingLines) return _note != null && _note.Members.Any(m => _pendingLines.ContainsKey(m.PatientId)); }
+        }
         private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _refreshTimer;
         private CancellationTokenSource? _linePause;
 
@@ -69,7 +75,12 @@ namespace Client
             // Relecture de sécurité (avis perdu pendant une coupure réseau…) : seulement la base des post-it, pas Access.
             _refreshTimer = DispatcherQueue.CreateTimer();
             _refreshTimer.Interval = TimeSpan.FromSeconds(15);
-            _refreshTimer.Tick += async (_, _) => { if (_note != null && _appWindow.IsVisible) await RefreshAsync(); };
+            _refreshTimer.Tick += async (_, _) =>
+            {
+                await FlushPendingLinesAsync(); // lignes saisies pendant une coupure du serveur
+                if (_dirty && _saving == 0) await SaveNowAsync(); // note restée non enregistrée (coupure) : nouvel essai
+                if (_note != null && _appWindow.IsVisible) await RefreshAsync();
+            };
             _refreshTimer.Start();
         }
 
@@ -370,7 +381,12 @@ namespace Client
             _saving++;
             try
             {
-                try { await Server().InvokeAsync("DayPostItSaveLine", line, _excluded.ToList()); Services.Telemetry.Usage("postit.ligne"); }
+                try
+                {
+                    await Server().InvokeAsync("DayPostItSaveLine", line, _excluded.ToList());
+                    Services.Telemetry.Usage("postit.ligne");
+                    lock (_pendingLines) _pendingLines.Remove(line.PatientId); // plus récente que la ligne en attente
+                }
                 finally { _saving--; }
                 if (!ReferenceEquals(_note, note)) return;
                 _shownLine = sentKey; // ce qui est maintenant sur le serveur
@@ -391,8 +407,30 @@ namespace Client
             }
             catch (Exception ex)
             {
-                if (ReferenceEquals(_note, note)) _lineDirty = true;
-                StatusText.Text = "Ligne non enregistrée (serveur) : " + ex.Message;
+                // Pas de serveur (veille de Windows, réseau coupé…) : la ligne est gardée et renvoyée dès son retour, même si
+                // un autre dossier est ouvert entre-temps.
+                lock (_pendingLines) _pendingLines[line.PatientId] = (line, _excluded.ToList());
+                StatusText.Text = "Pas de connexion au serveur : la ligne sera enregistrée dès son retour.";
+                Services.Telemetry.Error("postit.ligne-en-attente", ex);
+            }
+        }
+
+        /// <summary>Lignes non enregistrées faute de serveur, par patient (la plus récente) : renvoyées toutes les 15 s.</summary>
+        private readonly Dictionary<int, (DayPostItLine Line, List<int> Excluded)> _pendingLines = new();
+
+        private async Task FlushPendingLinesAsync()
+        {
+            List<KeyValuePair<int, (DayPostItLine Line, List<int> Excluded)>> pending;
+            lock (_pendingLines) pending = _pendingLines.ToList();
+            foreach (var (patient, entry) in pending)
+            {
+                try { await Server().InvokeAsync("DayPostItSaveLine", entry.Line, entry.Excluded); }
+                catch (Exception) { return; } // toujours pas de serveur : nouvel essai au prochain passage
+                lock (_pendingLines)
+                    if (_pendingLines.TryGetValue(patient, out var current) && ReferenceEquals(current.Line, entry.Line)) _pendingLines.Remove(patient);
+                Services.Telemetry.Usage("postit.ligne-rattrapee");
+                if (_note != null && _note.Members.Any(m => m.PatientId == patient))
+                    StatusText.Text = $"Connexion revenue : ligne enregistrée à {DateTime.Now:HH:mm}.";
             }
         }
 
@@ -614,7 +652,8 @@ namespace Client
             }
             catch (Exception ex)
             {
-                StatusText.Text = "Non enregistré (serveur) : " + ex.Message;
+                StatusText.Text = "Pas de connexion au serveur : le post-it sera enregistré dès son retour (ne fermez pas le dossier).";
+                Services.Telemetry.Error("postit.note-en-attente", ex);
             }
         }
     }
