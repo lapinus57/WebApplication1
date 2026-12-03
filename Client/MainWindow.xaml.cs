@@ -228,6 +228,7 @@ namespace Client
             try
             {
                 var target = _update.InstallerPath ?? _update.PackageFolder ?? _update.UpdateFolder;
+                if (_update.InstallerPath != null && Application.Current is App app) app.BeginUpdate();
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true });
             }
             catch (Exception ex)

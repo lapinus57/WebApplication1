@@ -43,6 +43,19 @@ namespace Client
         private DispatcherQueueTimer? _agendaTimer;
         private bool _agendaSwitchInProgress;
         private bool _restartScheduled;
+        /// <summary>Heure où « Mettre à jour » a ouvert l'installeur : la réouverture automatique est suspendue pendant la mise à jour.</summary>
+        private DateTime? _updateStartedUtc;
+        private static readonly TimeSpan UpdateWindow = TimeSpan.FromMinutes(30);
+
+        /// <summary>
+        /// L'installeur de la mise à jour va demander de fermer EyeChat : sans cela, la réouverture automatique relancerait
+        /// aussitôt l'ancienne version et l'installation échouerait (application en cours d'utilisation).
+        /// </summary>
+        public void BeginUpdate()
+        {
+            _updateStartedUtc = DateTime.UtcNow;
+            Telemetry.Usage("mise-a-jour.installeur");
+        }
         private bool _forceCloseRequested;
         private EventWaitHandle? _forceCloseEvent;
         private RegisteredWaitHandle? _forceCloseWait;
@@ -173,23 +186,41 @@ namespace Client
             if (!config.AutoRestartOnClose)
                 return;
 
-            var exePath = Process.GetCurrentProcess().MainModule?.FileName;
-            if (string.IsNullOrWhiteSpace(exePath))
+            if (_updateStartedUtc is DateTime started && DateTime.UtcNow - started < UpdateWindow)
+            {
+                Logger.Log("[App] Réouverture automatique suspendue : mise à jour en cours (l'installeur relance EyeChat).");
                 return;
+            }
 
             _restartScheduled = true;
             try
             {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = exePath,
-                    UseShellExecute = true
-                });
+                Process.Start(RestartCommand() ?? throw new InvalidOperationException("Chemin d'EyeChat introuvable."));
             }
             catch (Exception ex)
             {
                 Logger.LogException("[App] Auto restart failed", ex, "CLI25");
             }
+        }
+
+        /// <summary>
+        /// Relance d'EyeChat par son identité de paquet : c'est la version installée qui démarre (après une mise à jour, le chemin
+        /// de l'exécutable actuel est celui de l'ancienne version). Sinon, l'exécutable actuel.
+        /// </summary>
+        private static ProcessStartInfo? RestartCommand()
+        {
+            try
+            {
+                var family = Windows.ApplicationModel.Package.Current.Id.FamilyName;
+                if (!string.IsNullOrWhiteSpace(family))
+                    return new ProcessStartInfo("explorer.exe", $"shell:AppsFolder\\{family}!App") { UseShellExecute = true };
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+            {
+                // Pas d'identité de paquet (lancement depuis Visual Studio sans empaquetage).
+            }
+            var exePath = Process.GetCurrentProcess().MainModule?.FileName;
+            return string.IsNullOrWhiteSpace(exePath) ? null : new ProcessStartInfo { FileName = exePath, UseShellExecute = true };
         }
 
         public void RequestForceClose()
