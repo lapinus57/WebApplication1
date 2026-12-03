@@ -322,6 +322,24 @@ try
     var exportedJson = await exportedSetup.Content.ReadAsStringAsync();
     Check(exportedSetup.Content.Headers.ContentDisposition?.FileName?.Contains(".eyechatsetup") == true
         && ChatServeur.Deployment.DeploymentConfigurationStore.Parse(exportedJson).Users.Count == 2 && exportedJson.Contains("\"Salle 2\""), "Export : fichier .eyechatsetup réimportable");
+    // Utilisateurs affichés sur les postes (connus du serveur) mais absents de la configuration : proposés, puis ajoutés.
+    using (var scope = app.Services.CreateScope())
+    {
+        var chatDb = scope.ServiceProvider.GetRequiredService<ChatServeur.ChatDbContext>();
+        chatDb.UserSettings.Add(new ChatServeur.UserSetting { Username = "Nouveau", SettingsJson = "{\"Initials\":\"NV\",\"ShortcutF5Refraction\":\"RAS\"}" });
+        chatDb.SaveChanges();
+    }
+    var configWithMissing = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Configuration"));
+    Check(configWithMissing.Contains("affiché(s) sur les postes") && configWithMissing.Contains("Nouveau"), "Configuration : utilisateurs des postes absents signalés");
+    var addedKnown = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/Configuration?handler=AddKnownUsers", new FormUrlEncodedContent(new Dictionary<string, string>
+        { ["__RequestVerificationToken"] = Token0(configWithMissing) }))).Content.ReadAsStringAsync());
+    using (var scope = app.Services.CreateScope())
+    {
+        var editor = scope.ServiceProvider.GetRequiredService<ChatServeur.Deployment.DeploymentEditor>();
+        var nouveau = await editor.UserAsync("Nouveau");
+        Check(addedKnown.Contains("ajouté(s) à la configuration") && !addedKnown.Contains("affiché(s) sur les postes") && (await editor.MissingKnownUsersAsync()).Count == 0
+            && nouveau is { Initials: "NV" } && nouveau.Shortcuts["ShortcutF5Refraction"] == "RAS", "Configuration : utilisateurs des postes ajoutés avec leurs réglages");
+    }
 
     Check(page.Contains("Familles reconstituées") && page.Contains("0 famille(s)"), "Page affichée (base vide)");
     string Token(string html) => System.Text.RegularExpressions.Regex.Match(html, "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value;

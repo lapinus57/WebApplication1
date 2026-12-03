@@ -35,6 +35,15 @@
 
     <section class="registry-card" id="utilisateurs">
         <h2>Utilisateurs</h2>
+        @if (Model.MissingKnown.Count > 0)
+        {
+            <div class="registry-notice" role="status">
+                <p><strong>@Model.MissingKnown.Count utilisateur(s) affiché(s) sur les postes</strong> ne sont pas dans cette configuration :
+                   @string.Join(", ", Model.MissingKnown).</p>
+                <form method="post" asp-page-handler="AddKnownUsers"><button type="submit">Les ajouter à la configuration</button></form>
+                <p class="registry-help">Leurs initiales et raccourcis d'en-tête enregistrés sur le serveur sont repris ; le Secrétariat aussi.</p>
+            </div>
+        }
         @if (c?.Users.Count > 0)
         {
             <div class="registry-table-wrap">

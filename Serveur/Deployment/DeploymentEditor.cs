@@ -159,6 +159,55 @@ public sealed class DeploymentEditor(ChatDbContext db)
         await KnownUsersSync.SyncAsync(db, new[] { (name, name, Text(existing, "Avatar"), edit.IsSecretariat) });
     }
 
+    private static readonly string[] Special = { "A Tous", "Secrétariat", "EyeIdée" };
+
+    /// <summary>
+    /// Utilisateurs connus du serveur (ceux que les postes affichent) absents de la configuration complète.
+    /// </summary>
+    public async Task<List<string>> MissingKnownUsersAsync()
+    {
+        var (_, root) = await LoadAsync();
+        var inConfig = Users(root).OfType<JsonObject>().Select(u => Text(u, "Username")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return (await db.KnownUsers.AsNoTracking().Select(u => u.Username).ToListAsync())
+            .Where(n => !string.IsNullOrWhiteSpace(n) && !Special.Contains(n, StringComparer.OrdinalIgnoreCase) && !inConfig.Contains(n))
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    /// <summary>
+    /// Ajoute à la configuration les utilisateurs connus du serveur qui n'y sont pas, avec leurs réglages enregistrés sur le
+    /// serveur (initiales, raccourcis d'en-tête…) et leur appartenance au Secrétariat. Renvoie leurs noms.
+    /// </summary>
+    public async Task<List<string>> AddKnownUsersAsync()
+    {
+        var missing = await MissingKnownUsersAsync();
+        if (missing.Count == 0) return missing;
+        var (config, root) = await LoadAsync();
+        var known = await db.KnownUsers.AsNoTracking().ToListAsync();
+        var secretariat = (await db.GroupMemberships.AsNoTracking().Where(m => m.GroupName == "Secrétariat").Select(m => m.Username).ToListAsync())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var saved = (await db.UserSettings.AsNoTracking().ToListAsync())
+            .GroupBy(s => s.Username, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().SettingsJson, StringComparer.OrdinalIgnoreCase);
+        foreach (var name in missing)
+        {
+            var k = known.First(u => string.Equals(u.Username, name, StringComparison.OrdinalIgnoreCase));
+            var avatar = string.IsNullOrWhiteSpace(k.Avatar) ? DefaultAvatar : k.Avatar;
+            Users(root).Add(new JsonObject
+            {
+                ["Username"] = k.Username, ["DisplayName"] = string.IsNullOrWhiteSpace(k.DisplayName) ? k.Username : k.DisplayName,
+                ["Avatar"] = avatar, ["ColorUserName"] = k.ColorUserName ?? "", ["Note"] = k.Note ?? "",
+                ["IsOnline"] = false, ["IsSecretariat"] = secretariat.Contains(k.Username),
+            });
+            JsonObject settings;
+            try { settings = saved.TryGetValue(k.Username, out var json) && !string.IsNullOrWhiteSpace(json) ? JsonNode.Parse(json) as JsonObject ?? new() : new(); }
+            catch (JsonException) { settings = new(); }
+            Set(settings, "SelectedUser", k.Username);
+            if (Text(settings, "Avatar").Length == 0) Set(settings, "Avatar", avatar);
+            Settings(root)[k.Username] = settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        }
+        await SaveAsync(config, root);
+        return missing;
+    }
+
     public async Task DeleteUserAsync(string name)
     {
         var (config, root) = await LoadAsync();

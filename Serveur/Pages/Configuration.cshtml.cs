@@ -17,6 +17,8 @@ public sealed class ConfigurationModel(DeploymentConfigurationStore store, Deplo
     /// <summary>Examens du serveur, proposés pour les raccourcis des postes.</summary>
     public List<ExamOption> Exams { get; private set; } = new();
     public string Notice { get; private set; } = "";
+    /// <summary>Utilisateurs que les postes affichent (connus du serveur) mais absents de la configuration.</summary>
+    public List<string> MissingKnown { get; private set; } = new();
     public string Error { get; private set; } = "";
 
     /// <summary>Utilisateur en cours de modification (null : formulaire d'ajout).</summary>
@@ -36,6 +38,16 @@ public sealed class ConfigurationModel(DeploymentConfigurationStore store, Deplo
     {
         Current = await store.LoadAsync();
         Exams = (await store.ExamsAsync()).OrderBy(e => e.Index).ToList();
+        MissingKnown = await editor.MissingKnownUsersAsync();
+    }
+
+    public async Task<IActionResult> OnPostAddKnownUsersAsync()
+    {
+        var added = await editor.AddKnownUsersAsync();
+        logger.LogInformation("Configuration des postes : {Count} utilisateurs connus ajoutés par {User}.", added.Count, User.Identity?.Name);
+        Notice = added.Count == 0 ? "Tous les utilisateurs connus sont déjà dans la configuration."
+            : $"{added.Count} utilisateur(s) ajouté(s) à la configuration, avec leurs réglages enregistrés sur le serveur : {string.Join(", ", added)}.";
+        return await ReloadAsync();
     }
 
     public async Task<IActionResult> OnPostSaveUserAsync()
