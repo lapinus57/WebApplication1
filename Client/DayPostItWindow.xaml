@@ -59,6 +59,8 @@
             <StackPanel Spacing="4">
                 <!-- Une ligne par patient, chacune avec « Corriger » (les secrétaires corrigent sans ouvrir le dossier). -->
                 <StackPanel x:Name="FamilyLinesPanel" Spacing="2" />
+                <!-- Prochains RDV de chacun : bleu déjà fixé, vert fixé aujourd'hui. -->
+                <TextBlock x:Name="AppointmentsText" TextWrapping="Wrap" FontSize="13" Foreground="Black" IsTextSelectionEnabled="True" Visibility="Collapsed" />
                 <TextBox x:Name="NoteText" Header="Note pour la famille" AcceptsReturn="True" TextWrapping="Wrap" FontSize="14"
                          Background="Transparent" BorderThickness="0" Foreground="Black"
                          TextChanged="NoteText_TextChanged" LostFocus="NoteText_LostFocus" />

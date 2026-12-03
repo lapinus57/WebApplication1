@@ -130,6 +130,14 @@ namespace EyeChat.SmsMail
             => string.Join("\n*****************************\n", lines.Where(l => !l.IsEmpty).Select(l => l.Display()));
     }
 
+    /// <summary>Prochain rendez-vous d'une personne du post-it : déjà fixé avant, ou fixé le jour du post-it (date de prise du RDV).</summary>
+    public sealed class DayPostItAppointment
+    {
+        public int PatientId { get; set; }
+        public DateTime Start { get; set; }
+        public bool FixedToday { get; set; }
+    }
+
     /// <summary>Résultat de « RDV fixés ? » : pour chaque ligne avec un délai, le prochain RDV trouvé dans l'agenda.</summary>
     public sealed class DayPostItFixedCheck
     {

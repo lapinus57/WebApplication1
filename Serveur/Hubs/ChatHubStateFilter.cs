@@ -54,6 +54,7 @@ namespace ChatServeur
             nameof(ChatHub.DayPostItTodayPatients),
             nameof(ChatHub.DayPostItAddPerson),
             nameof(ChatHub.DayPostItCheckFixed),
+            nameof(ChatHub.DayPostItAppointments),
             nameof(ChatHub.SmsMailAgendaDay),
             nameof(ChatHub.SmsMailAgendaRange),
             nameof(ChatHub.SmsMailAgendaHistory),

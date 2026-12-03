@@ -156,6 +156,30 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
         return await store.AddPersonAsync(day.Date, patientId, new DayPostItMember { PatientId = personId, Name = name }, author, Family(patientId, today));
     }
 
+    /// <summary>Prochains RDV affichés par personne (au plus).</summary>
+    public const int AppointmentsShown = 3;
+
+    /// <summary>
+    /// Prochains rendez-vous des personnes du post-it (une seule lecture de l'agenda pour toutes) : au plus trois chacune, un par
+    /// jour, avec « fixé aujourd'hui » quand la date de prise du RDV est le jour du post-it.
+    /// </summary>
+    public async Task<List<DayPostItAppointment>> AppointmentsAsync(int patientId, DateTime day)
+    {
+        var note = store.Find(patientId, day.Date);
+        var ids = note?.Members.Select(m => m.PatientId).Append(patientId).Where(i => i > 0).Distinct().ToList() ?? new List<int> { patientId };
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var future = await agenda.RangeForPatientsAsync(day.Date.AddDays(1), day.Date.AddDays(FamilyCardService.HorizonDays), ids);
+        ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Timing, "access.rdv-famille", "", watch.Elapsed.TotalMilliseconds);
+        return Next(future, ids, day);
+    }
+
+    public static List<DayPostItAppointment> Next(IEnumerable<RdvInfo> future, IReadOnlyCollection<int> ids, DateTime day)
+        => future.Where(r => ids.Contains(r.Id) && !r.IsCancelled && r.HeureRDV.Date > day.Date)
+            .GroupBy(r => r.Id)
+            .SelectMany(p => p.OrderBy(r => r.HeureRDV).GroupBy(r => r.HeureRDV.Date).Select(g => g.First()).Take(AppointmentsShown)
+                .Select(r => new DayPostItAppointment { PatientId = r.Id, Start = r.HeureRDV, FixedToday = r.DatePriseRDV.Date == day.Date }))
+            .OrderBy(a => a.PatientId).ThenBy(a => a.Start).ToList();
+
     /// <summary>
     /// « RDV fixés ? » : une seule lecture de l'agenda à venir pour toute la famille. Chaque ligne dont le délai peut être fixé
     /// (pas « 2 ») passe en « ok » quand tous ses rendez-vous sont pris : « 6-1 » en demande 2, « 4-8-12 » 3.

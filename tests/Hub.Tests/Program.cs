@@ -557,6 +557,20 @@ try
     var far = (await secretariat.InvokeAsync<List<EyeChat.SmsMail.DayPostItFixedCheck>>("DayPostItCheckFixed", 888)).Single();
     Check(far.Fixed && far.NextAppointment?.Date == DateTime.Today.AddDays(700), "RDV fixés ? : un rendez-vous à près de 2 ans est trouvé");
     await secretariat.InvokeAsync("DayPostItRemovePatient", 888);
+    var nextRdv = await secretariat.InvokeAsync<List<EyeChat.SmsMail.DayPostItAppointment>>("DayPostItAppointments", 601);
+    Check(nextRdv.Any(r => r.PatientId == 601 && r.Start.Date == DateTime.Today.AddDays(3)) && nextRdv.All(r => r.Start.Date > DateTime.Today),
+        "Post-it : prochains RDV de la famille lus dans l'agenda");
+    var t0 = DateTime.Today;
+    var picked = ChatServeur.SmsMail.DayPostItService.Next(new[]
+    {
+        new Client.SmsMail.Models.RdvInfo { Id = 1, HeureRDV = t0.AddDays(30).AddHours(9), DatePriseRDV = t0.AddHours(10) },
+        new Client.SmsMail.Models.RdvInfo { Id = 1, HeureRDV = t0.AddDays(30).AddHours(10), DatePriseRDV = t0.AddHours(10) },
+        new Client.SmsMail.Models.RdvInfo { Id = 1, HeureRDV = t0.AddDays(10).AddHours(9), DatePriseRDV = t0.AddDays(-40) },
+        new Client.SmsMail.Models.RdvInfo { Id = 1, HeureRDV = t0.AddDays(60), DatePriseRDV = t0 }, new Client.SmsMail.Models.RdvInfo { Id = 1, HeureRDV = t0.AddDays(90), DatePriseRDV = t0 },
+        new Client.SmsMail.Models.RdvInfo { Id = 2, HeureRDV = t0.AddHours(15), DatePriseRDV = t0 }, new Client.SmsMail.Models.RdvInfo { Id = 3, HeureRDV = t0.AddDays(5), DatePriseRDV = t0 },
+    }, new[] { 1, 2 }, t0);
+    Check(picked.Count == 3 && picked.All(p => p.PatientId == 1) && !picked[0].FixedToday && picked[1] is { FixedToday: true } && picked[1].Start.Hour == 9 && picked[2].Start == t0.AddDays(60),
+        "Post-it : 3 prochains RDV, un par jour, « fixé aujourd'hui » d'après la date de prise ; RDV du jour et autres patients exclus");
     Check(EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("6-1") == 2 && EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("1,5") == 1
         && EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("6-1ok") == 2, "Nombre de RDV attendus d'après le délai");
     await secretariat.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 601, Cotation = "CS", Delay = "1,5", Comment = "revoir FO" }, new List<int>());

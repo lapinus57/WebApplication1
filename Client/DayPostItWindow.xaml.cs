@@ -23,6 +23,14 @@ namespace Client
     {
         private readonly AppWindow _appWindow;
         private DayPostIt? _note;
+        // Prochains RDV des personnes du post-it (lus dans l'agenda par le serveur), relus au changement de dossier et toutes les 2 min.
+        private List<DayPostItAppointment> _appointments = new();
+        private int _appointmentsFor;
+        private DateTime _appointmentsAt;
+        private bool _loadingAppointments;
+        private static readonly TimeSpan AppointmentsMaxAge = TimeSpan.FromMinutes(2);
+        private static readonly Windows.UI.Color AlreadyFixedColor = Windows.UI.Color.FromArgb(255, 0x1F, 0x5F, 0xA8);
+        private static readonly Windows.UI.Color FixedTodayColor = Windows.UI.Color.FromArgb(255, 0x1B, 0x7F, 0x3A);
         private bool _loading;
         private bool _dirty;
         private CancellationTokenSource? _savePause;
@@ -351,6 +359,8 @@ namespace Client
                 : (today.Count > 1 ? "Rendez-vous aujourd'hui : " : "Rendez-vous aujourd'hui : ") + string.Join(", ", today);
             Title = "Post-it du " + note.Day.ToString("dddd d MMMM", fr);
             ShowMembers(note);
+            ShowAppointments();
+            if (note.PatientId != _appointmentsFor || DateTime.Now - _appointmentsAt > AppointmentsMaxAge) _ = LoadAppointmentsAsync(note.PatientId);
             StatusText.Text = note.UpdatedAt.HasValue ? $"Écrit par {note.UpdatedBy} à {note.UpdatedAt:HH:mm}." : "Pas encore de post-it aujourd'hui pour cette famille.";
         }
 
@@ -494,6 +504,72 @@ namespace Client
             }
         }
 
+        /// <summary>Prochains RDV de la famille, sans bloquer l'affichage du post-it.</summary>
+        private async Task LoadAppointmentsAsync(int patientId)
+        {
+            if (_loadingAppointments) return;
+            _loadingAppointments = true;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var found = await Server().InvokeAsync<List<DayPostItAppointment>>("DayPostItAppointments", patientId);
+                Services.Telemetry.Action("postit.prochains-rdv", true, clock.Elapsed);
+                if (_note?.PatientId != patientId) return;
+                _appointments = found ?? new();
+                _appointmentsFor = patientId;
+                _appointmentsAt = DateTime.Now;
+                ShowAppointments();
+            }
+            catch (Exception ex)
+            {
+                Services.Telemetry.Action("postit.prochains-rdv", false, clock.Elapsed);
+                Services.Telemetry.Error("postit.prochains-rdv", ex);
+                _appointmentsAt = DateTime.Now; // nouvel essai au prochain rafraîchissement, pas en boucle
+            }
+            finally { _loadingAppointments = false; }
+        }
+
+        /// <summary>
+        /// « Prochains RDV » : pour chaque personne du post-it (venue aujourd'hui, ayant une ligne ou un RDV à venir), ses trois
+        /// prochains RDV ; en bleu ceux déjà fixés avant aujourd'hui, en vert gras ceux fixés aujourd'hui.
+        /// </summary>
+        private void ShowAppointments()
+        {
+            AppointmentsText.Inlines.Clear();
+            if (_note == null || _appointmentsFor != _note.PatientId) { AppointmentsText.Visibility = Visibility.Collapsed; return; }
+            var fr = CultureInfo.GetCultureInfo("fr-FR");
+            var people = _note.Members
+                .Where(m => m.AppointmentTime.HasValue || _note.Lines.Any(l => l.PatientId == m.PatientId && !l.IsEmpty) || _appointments.Any(a => a.PatientId == m.PatientId))
+                .OrderBy(m => m.PatientId == _note.PatientId ? 0 : 1).ToList();
+            if (people.Count == 0) { AppointmentsText.Visibility = Visibility.Collapsed; return; }
+            Microsoft.UI.Xaml.Documents.Run R(string text, Windows.UI.Color? color = null, bool bold = false)
+            {
+                var run = new Microsoft.UI.Xaml.Documents.Run { Text = text, FontWeight = bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal };
+                if (color is { } c) run.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(c);
+                return run;
+            }
+            var inlines = AppointmentsText.Inlines;
+            inlines.Add(R("Prochains RDV  ", bold: true));
+            inlines.Add(R("● déjà fixé", AlreadyFixedColor));
+            inlines.Add(R("   "));
+            inlines.Add(R("● fixé aujourd'hui", FixedTodayColor, bold: true));
+            foreach (var person in people)
+            {
+                inlines.Add(new Microsoft.UI.Xaml.Documents.LineBreak());
+                inlines.Add(R(person.Name + " : ", bold: true));
+                var mine = _appointments.Where(a => a.PatientId == person.PatientId).OrderBy(a => a.Start).ToList();
+                if (mine.Count == 0) { inlines.Add(R("aucun RDV à venir", Windows.UI.Color.FromArgb(255, 0x6B, 0x6B, 0x6B))); continue; }
+                for (var i = 0; i < mine.Count; i++)
+                {
+                    if (i > 0) inlines.Add(R(" · "));
+                    var a = mine[i];
+                    var text = a.Start.ToString(a.Start.TimeOfDay == TimeSpan.Zero ? "ddd d MMM yyyy" : "ddd d MMM yyyy HH:mm", fr);
+                    inlines.Add(R(text, a.FixedToday ? FixedTodayColor : AlreadyFixedColor, a.FixedToday));
+                }
+            }
+            AppointmentsText.Visibility = Visibility.Visible;
+        }
+
         private async void CheckFixed_Click(object sender, RoutedEventArgs e)
         {
             if (_note == null) return;
@@ -505,6 +581,7 @@ namespace Client
             {
                 await SaveAllAsync();
                 var checks = await Server().InvokeAsync<List<DayPostItFixedCheck>>("DayPostItCheckFixed", _note.PatientId);
+                _appointmentsAt = default; // relire les prochains RDV avec le post-it ci-dessous
                 if (checks.Count == 0) { StatusText.Text = "Aucune ligne avec un délai à fixer (« 2 » n'est jamais fixé)."; return; }
                 var fr = CultureInfo.GetCultureInfo("fr-FR");
                 Show(await Server().InvokeAsync<DayPostIt>("DayPostItGet", _note.PatientId));

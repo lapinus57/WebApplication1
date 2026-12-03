@@ -391,6 +391,13 @@ namespace ChatServeur
         }
 
         /// <summary>« RDV fixés ? » : le serveur cherche le prochain RDV de chaque membre et met « ok » quand il est trouvé.</summary>
+        /// <summary>Prochains RDV des personnes du post-it du jour (déjà fixés ou fixés aujourd'hui).</summary>
+        public async Task<List<EyeChat.SmsMail.DayPostItAppointment>> DayPostItAppointments(int patientId)
+        {
+            if (!TryGetCaller(out _)) throw new HubException("Poste non identifié : reconnectez-vous.");
+            return await SmsMailGuardAsync(() => DayPostIts().AppointmentsAsync(patientId, DateTime.Today));
+        }
+
         public async Task<List<EyeChat.SmsMail.DayPostItFixedCheck>> DayPostItCheckFixed(int patientId)
         {
             if (!TryGetCaller(out _)) throw new HubException("Poste non identifié : reconnectez-vous.");
