@@ -1,0 +1,58 @@
+@page
+@model Serveur.Pages.IdeasModel
+@using ChatServeur.Ideas
+@{
+    ViewData["Title"] = "Idées";
+}
+<link rel="stylesheet" href="~/css/patient-registry.css" asp-append-version="true" />
+<section class="registry">
+    <header class="registry-heading">
+        <div><p class="registry-eyebrow">ÉQUIPE · EYEIDÉE</p><h1>Idées et problèmes</h1>
+            <p>Ce que les utilisateurs écrivent à <strong>EyeIdée</strong> dans EyeChat : améliorations, problèmes, remarques. Le fil est visible
+               par tous les postes et gardé un an. Suivez chaque idée ici ; une réponse est publiée dans le fil pour tout le monde.</p></div>
+    </header>
+    @if (Model.Error.Length > 0) { <div class="registry-error" role="alert">@Model.Error</div> }
+    @if (Model.Notice.Length > 0) { <div class="registry-notice" role="status">@Model.Notice</div> }
+
+    <p class="registry-filters">
+        <a href="?">Tout</a>
+        @foreach (var s in IdeaStatus.All) { <text> · </text><a href="?Filter=@Uri.EscapeDataString(s)" aria-current="@(Model.Filter == s ? "true" : null)">@s (@Model.Counts[s])</a> }
+    </p>
+
+    @if (Model.Rows.Count == 0) { <section class="registry-card"><p>Aucune idée pour l'instant.</p></section> }
+    @foreach (var r in Model.Rows)
+    {
+        <section class="registry-card idea @(r.FromAdmin ? "idea-reply" : "idea-" + r.Status.Replace(" ", "-").Replace("é", "e"))">
+            <p class="registry-help"><strong>@(r.FromAdmin ? "Réponse publiée" : r.Message.Sender)</strong> · @r.Message.Timestamp.ToString("dd/MM/yyyy HH:mm")
+                @if (!r.FromAdmin) { <span class="idea-status">@r.Status</span> }</p>
+            <p class="idea-text">@r.Message.Content</p>
+            @if (!r.FromAdmin)
+            {
+                <details>
+                    <summary>Suivre ou répondre</summary>
+                    <form method="post" asp-page-handler="Status" class="registry-filters">
+                        <input type="hidden" name="id" value="@r.Message.Id" /><input type="hidden" name="Filter" value="@Model.Filter" />
+                        <label>État<select name="status">@foreach (var s in IdeaStatus.All) { <option value="@s" selected="@(r.Status == s)">@s</option> }</select></label>
+                        <label>Note (pour l'administration)<input name="note" value="@r.State?.Note" maxlength="300" /></label>
+                        <button class="secondary" type="submit">Enregistrer</button>
+                    </form>
+                    <form method="post" asp-page-handler="Reply">
+                        <input type="hidden" name="id" value="@r.Message.Id" /><input type="hidden" name="Filter" value="@Model.Filter" />
+                        <label>Réponse dans EyeIdée (visible par tous)<textarea name="reply" rows="2" maxlength="2000"></textarea></label>
+                        <div class="registry-filters">
+                            <label>Et passer l'idée à<select name="status"><option value="">(ne pas changer)</option>@foreach (var s in IdeaStatus.All) { <option value="@s">@s</option> }</select></label>
+                            <button type="submit">Publier la réponse</button>
+                        </div>
+                    </form>
+                </details>
+            }
+        </section>
+    }
+</section>
+<style>
+.idea{padding:14px 18px;margin:12px 0}.idea-text{white-space:pre-wrap;margin:6px 0 4px}
+.idea-status{display:inline-block;border-radius:5px;padding:2px 8px;margin-left:6px;background:#fff0cf;color:#865500;font-weight:650}
+.idea-en-cours .idea-status{background:#e7f0fb;color:#24578c}.idea-faite .idea-status{background:#e8f3ed;color:#286844}
+.idea-refusee .idea-status{background:#eef1f5;color:#52647a}.idea-reply{background:#f7f9fc;margin-left:28px}
+.idea textarea{border:1px solid #c7d2e2;border-radius:7px;padding:8px;font:inherit;width:100%}
+</style>

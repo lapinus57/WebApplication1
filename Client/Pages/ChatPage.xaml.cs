@@ -348,6 +348,10 @@ namespace Client.Pages
             if (selected.Username == "A Tous")
                 return msg.Destinataire == "A Tous";
 
+            // EyeIdée : le fil commun des idées et problèmes (tous les messages, des derniers mois).
+            if (selected.Username == UserInfo.IdeasUser)
+                return msg.Destinataire == UserInfo.IdeasUser;
+
             if (selected.Username == "Secrétariat")
                 return (msg.Sender == me && msg.Destinataire == "Secrétariat") ||
                        (msg.Sender == "Secrétariat" && msg.Destinataire == me);
@@ -741,6 +745,7 @@ namespace Client.Pages
             var sorted = ConnectedUsers
                 .OrderBy(u => u.Username != "A Tous")
                 .ThenBy(u => u.Username != "Secrétariat")
+                .ThenBy(u => u.Username != UserInfo.IdeasUser)
                 .ThenBy(u => u.DisplayName)
                 .ToList();
 
@@ -1247,7 +1252,7 @@ namespace Client.Pages
             {
                 if (menu.Items[0] is MenuFlyoutItem item && menu.Target?.DataContext is UserInfo user)
                 {
-                    item.Visibility = (user.Username == "A Tous" || user.Username == "Secrétariat")
+                    item.Visibility = (user.Username == "A Tous" || user.Username == "Secrétariat" || user.Username == UserInfo.IdeasUser)
                         ? Visibility.Collapsed
                         : Visibility.Visible;
                 }

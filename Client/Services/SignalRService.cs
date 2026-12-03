@@ -153,7 +153,8 @@ namespace Client.Services
 
         private static bool IsProtectedUser(string username)
             => string.Equals(username, "A Tous", StringComparison.OrdinalIgnoreCase)
-               || string.Equals(username, "Secrétariat", StringComparison.OrdinalIgnoreCase);
+               || string.Equals(username, "Secrétariat", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(username, UserInfo.IdeasUser, StringComparison.OrdinalIgnoreCase);
 
         private void OnSettingsChanged()
         {
@@ -2633,6 +2634,7 @@ namespace Client.Services
             var realUsers = ConnectedUsers.Where(u =>
                 u.Username != "A Tous" &&
                 u.Username != "Secrétariat" &&
+                u.Username != UserInfo.IdeasUser &&
                 (!string.IsNullOrEmpty(u.ConnectionId) || !u.IsOnline)).ToList();
 
             int totalKnown = realUsers.Count;
@@ -2650,6 +2652,13 @@ namespace Client.Services
             {
                 secretariat.Rooms.Clear();
                 secretariat.Rooms.Add(string.Empty);
+            }
+
+            var ideas = ConnectedUsers.FirstOrDefault(u => u.Username == UserInfo.IdeasUser);
+            if (ideas != null)
+            {
+                ideas.Rooms.Clear();
+                ideas.Rooms.Add("Idées, problèmes, remarques");
             }
         }
 

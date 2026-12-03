@@ -165,6 +165,7 @@ builder.Services.AddScoped<ChatServeur.SmsMail.DayPostItService>();
 builder.Services.AddSingleton(new ChatServeur.Families.FamilyStore(Path.Combine(dbFolder, "families.db")));
 // Post-it de StudioV (résumés) importés d'un fichier copie de tPostIT : data\resumes.db. La base de StudioV n'est jamais modifiée.
 builder.Services.AddSingleton(new ChatServeur.Resumes.ResumeStore(Path.Combine(dbFolder, "resumes.db")));
+builder.Services.AddSingleton(new ChatServeur.Ideas.IdeaStore(Path.Combine(dbFolder, "ideas.db")));
 builder.Services.AddScoped<ChatServeur.Resumes.IResumeSource, ChatServeur.Resumes.AccessResumeSource>();
 builder.Services.AddSingleton<ChatServeur.Families.FamilyRebuild>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ChatServeur.Families.FamilyRebuild>());
@@ -222,6 +223,7 @@ app.Use(async (context, next) =>
         context.Request.Path.StartsWithSegments("/FicheRdv") ||
         context.Request.Path.StartsWithSegments("/Resumes") ||
         context.Request.Path.StartsWithSegments("/TriPostIt") ||
+        context.Request.Path.StartsWithSegments("/Ideas") ||
         context.Request.Path.StartsWithSegments("/Diagnostic") ||
         context.Request.Path.StartsWithSegments("/Login") ||
         context.Request.Path.StartsWithSegments("/Logout");

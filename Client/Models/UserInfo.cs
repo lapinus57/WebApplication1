@@ -120,12 +120,15 @@ namespace Client.Models
         /// </summary>
         public string Name => string.IsNullOrWhiteSpace(DisplayName) ? Username : DisplayName;
 
+        /// <summary>Boîte à idées commune (améliorations, problèmes, remarques) : fil vu par tous, gardé un an par le serveur.</summary>
+        public const string IdeasUser = "EyeIdée";
+
         /// <summary>
         /// Returns a comma separated list of rooms the user is connected to.
-        /// "A Tous" and "Secrétariat" never display the "Hors ligne" label.
+        /// "A Tous", "Secrétariat" and "EyeIdée" never display the "Hors ligne" label.
         /// </summary>
         public string RoomsDisplay
-            => Username == "A Tous" || Username == "Secrétariat"
+            => Username == "A Tous" || Username == "Secrétariat" || Username == IdeasUser
                 ? string.Join(", ", Rooms)
                 : !string.IsNullOrWhiteSpace(Status) ? Status
                 : Rooms.Count == 0 ? "Hors ligne" : string.Join(", ", Rooms);

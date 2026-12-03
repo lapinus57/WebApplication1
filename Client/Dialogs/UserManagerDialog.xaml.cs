@@ -563,7 +563,8 @@ namespace Client.Dialogs
 
         private static bool IsProtectedUser(string username)
             => string.Equals(username, "A Tous", StringComparison.OrdinalIgnoreCase)
-               || string.Equals(username, "Secrétariat", StringComparison.OrdinalIgnoreCase);
+               || string.Equals(username, "Secrétariat", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(username, UserInfo.IdeasUser, StringComparison.OrdinalIgnoreCase);
 
         private bool SetProperty<T>(ref T storage, T value, [CallerMemberName] string? propertyName = null)
         {

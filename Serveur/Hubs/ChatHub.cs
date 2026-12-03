@@ -65,8 +65,28 @@ namespace ChatServeur
                 IsOnline = true,
                 Status = string.Empty,
                 Note = string.Empty
+            },
+            new UserInfo
+            {
+                ConnectionId = string.Empty,
+                Username = IdeasUser,
+                Avatar = IdeasAvatar,
+                Rooms = new List<string>(),
+                DisplayName = IdeasUser,
+                ColorUserName = "DarkOrange",
+                IsOnline = true,
+                Status = string.Empty,
+                Note = string.Empty
             }
         };
+
+        /// <summary>
+        /// Boîte à idées commune : améliorations, problèmes, remarques. Fil vu par tout le monde (comme « A Tous »), gardé
+        /// <see cref="IdeasDays"/> jours (pas remis à zéro chaque jour) ; suivi sur la page Idées du serveur.
+        /// </summary>
+        public const string IdeasUser = "EyeIdée";
+        public const string IdeasAvatar = "ms-appx:///Assets/EyeChat.png";
+        public const int IdeasDays = 365;
 
         private static bool IsProtectedUser(string username)
             => BaseUsers.Any(u => string.Equals(u.Username, username, StringComparison.OrdinalIgnoreCase));
@@ -1201,8 +1221,9 @@ namespace ChatServeur
             _db.Messages.Add(message);
             await _db.SaveChangesAsync();
 
-            if (destinataire == "A Tous")
+            if (destinataire == "A Tous" || destinataire == IdeasUser)
             {
+                if (destinataire == IdeasUser) ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Usage, "idee.message");
                 await Clients.All.SendAsync("ReceiveMessage", message.Id, sender, room, destinataire, content, avatar, timestamp);
             }
             else if (destinataire == "Secrétariat")
@@ -1370,11 +1391,14 @@ namespace ChatServeur
         {
             var today = DateTime.Today;
             var tomorrow = today.AddDays(1);
+            var ideasSince = today.AddDays(-IdeasDays);
 
+            // Messages du jour, plus le fil EyeIdée des derniers mois (il n'est pas remis à zéro chaque jour).
             return await _db.Messages
                 .Where(m => !m.IsDeleted &&
-                            (m.Sender == username || m.Destinataire == username || m.Destinataire == "A Tous") &&
-                            m.Timestamp >= today && m.Timestamp < tomorrow)
+                            (((m.Sender == username || m.Destinataire == username || m.Destinataire == "A Tous") &&
+                              m.Timestamp >= today && m.Timestamp < tomorrow)
+                             || (m.Destinataire == IdeasUser && m.Timestamp >= ideasSince && m.Timestamp < tomorrow)))
                 .OrderBy(m => m.Timestamp)
                 .ToListAsync();
         }
@@ -1386,7 +1410,7 @@ namespace ChatServeur
 
             return await _db.Messages
                 .Where(m => !m.IsDeleted &&
-                            (m.Sender == username || m.Destinataire == username || m.Destinataire == "A Tous") &&
+                            (m.Sender == username || m.Destinataire == username || m.Destinataire == "A Tous" || m.Destinataire == IdeasUser) &&
                             m.Timestamp >= day && m.Timestamp < nextDay)
                 .OrderBy(m => m.Timestamp)
                 .ToListAsync();
@@ -1415,7 +1439,7 @@ namespace ChatServeur
             var today = DateTime.Today;
             var tomorrow = today.AddDays(1);
             var messages = await _db.Messages
-                .Where(m => !m.IsDeleted && m.Timestamp >= today && m.Timestamp < tomorrow)
+                .Where(m => !m.IsDeleted && m.Timestamp >= today && m.Timestamp < tomorrow && m.Destinataire != IdeasUser)
                 .ToListAsync();
 
             if (!messages.Any())

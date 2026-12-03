@@ -214,6 +214,26 @@ try
     var anonymous = await Connect();
     await anonymous.InvokeAsync("SendMessage", "Marie", "Accueil", "A Tous", "anonyme", "", DateTime.Now);
     Check(!(await pcB2.InvokeAsync<List<ChatMessage>>("GetTodayMessages", "Marie")).Any(m => m.Content == "anonyme"), "Un poste non enregistré ne peut pas écrire");
+    // EyeIdée : boîte à idées vue par tous, gardée au-delà du jour, jamais effacée par « messages du jour ».
+    var ideaSeen = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+    pcB2.On<int, string, string, string, string, string, DateTime>("ReceiveMessage", (_, from, _, to, content, _, _) => { if (to == "EyeIdée") ideaSeen.TrySetResult(from + ":" + content); });
+    await lower.InvokeAsync("SendMessage", "Paul", "Accueil", "EyeIdée", "Idée : trier les patients par heure", "", DateTime.Now);
+    Check(await Within(ideaSeen.Task, "L'idée arrive chez les autres") == "Paul:Idée : trier les patients par heure", "EyeIdée : l'idée est envoyée à tous les postes");
+    Check((await pcB2.InvokeAsync<List<UserInfo>>("GetAllUsers")).Any(u => u.Username == "EyeIdée"), "EyeIdée dans la liste des utilisateurs");
+    using (var ideaScope = app.Services.CreateScope())
+    {
+        var ideaDb = ideaScope.ServiceProvider.GetRequiredService<ChatServeur.ChatDbContext>();
+        ideaDb.Messages.Add(new ChatMessage { Sender = "Marie", Destinataire = "EyeIdée", Room = "Accueil", Content = "ancienne idée", Timestamp = DateTime.Today.AddDays(-40) });
+        ideaDb.Messages.Add(new ChatMessage { Sender = "Marie", Destinataire = "A Tous", Room = "Accueil", Content = "ancien message", Timestamp = DateTime.Today.AddDays(-40) });
+        ideaDb.SaveChanges();
+    }
+    var withIdeas = await pcB2.InvokeAsync<List<ChatMessage>>("GetTodayMessages", "Marie");
+    Check(withIdeas.Any(m => m.Content == "ancienne idée") && !withIdeas.Any(m => m.Content == "ancien message") && withIdeas.Any(m => m.Content.StartsWith("Idée : trier")),
+        "EyeIdée : le fil des derniers mois est renvoyé avec les messages du jour");
+    var ideas = new ChatServeur.Ideas.IdeaStore(Path.Combine(Path.GetTempPath(), "ideas-" + Guid.NewGuid().ToString("N") + ".db"));
+    ideas.Set(42, "en cours", " à voir ");
+    ideas.Set(43, "n'importe quoi", null);
+    Check(ideas.All()[42] is { Status: "en cours", Note: "à voir" } && ideas.All()[43].Status == "nouvelle", "Suivi des idées : état et note");
     Check(await pcB2.InvokeAsync<bool>("VerifyApplicationPassword", "mot-de-passe-test"), "Le mot de passe applicatif configuré est accepté");
     Check(!await pcB2.InvokeAsync<bool>("VerifyApplicationPassword", "901027"), "L'ancien mot de passe ne marche plus une fois configuré");
     Check(!(await pcB2.InvokeAsync<string>("CreateGroup", "Bloc", false, "secret-bloc", "mot-de-passe-test")).Contains("incorrect"), "Création d’un groupe protégé avec le mot de passe configuré");

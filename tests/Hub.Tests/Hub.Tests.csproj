@@ -17,6 +17,7 @@
     <Compile Include="../../Serveur/Deployment/*.cs" LinkBase="Deployment" />
     <Compile Include="../../Serveur/Diagnostics/*.cs" LinkBase="Diagnostics" />
     <Compile Include="../../Serveur/Replies/*.cs" LinkBase="Replies" />
+    <Compile Include="../../Serveur/Ideas/*.cs" LinkBase="Ideas" />
     <Compile Include="../../Serveur/Families/FamilyStore.cs" Link="Families/FamilyStore.cs" />
     <Compile Include="../../Serveur/Families/DayPostItStore.cs" Link="Families/DayPostItStore.cs" />
     <Compile Include="../../Serveur/ClientUpdate/*.cs" LinkBase="ClientUpdate" />
