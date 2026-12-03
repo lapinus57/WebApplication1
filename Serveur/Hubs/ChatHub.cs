@@ -307,6 +307,22 @@ namespace ChatServeur
 
         // ---------- Post-it de famille du jour (ouvert à l'ouverture d'un dossier StudioV) ----------
 
+        /// <summary>
+        /// Date de la consultation ouverte dans StudioV d'après son numéro (table Consultation d'Access), ou null (pas encore
+        /// enregistrée, Access indisponible) : le poste lit alors les onglets de StudioV.
+        /// </summary>
+        public async Task<DateTime?> StudioConsultationDate(int patientId, int consultation)
+        {
+            var source = Context.GetHttpContext()!.RequestServices.GetService<ChatServeur.Fundus.IConsultationDateSource>();
+            if (source == null) return null;
+            try { return await Task.Run(() => source.Find(consultation, patientId)); }
+            catch (Exception ex)
+            {
+                ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Error, "access.date-consultation", EyeChat.Telemetry.TelemetryScrub.Error(ex));
+                return null;
+            }
+        }
+
         private ChatServeur.SmsMail.DayPostItService DayPostIts()
             => Context.GetHttpContext()!.RequestServices.GetRequiredService<ChatServeur.SmsMail.DayPostItService>();
 

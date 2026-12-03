@@ -345,6 +345,8 @@ namespace Client
                     _dayPostIt ??= new DayPostItWindow();
                     // Le post-it est demandé au serveur tout de suite, pendant qu'on lit la date de la consultation.
                     var note = _dayPostIt.FetchAsync(patient);
+                    // Date de la consultation d'après son numéro (base Access du serveur), en même temps que la lecture des onglets.
+                    var baseDate = consultation is int number ? _dayPostIt.ConsultationDateAsync(patient, number) : Task.FromResult<DateTime?>(null);
                     // Post-it seulement sur une fiche patient (« Fiche PATIENTS » dans le titre de StudioV, initiales ignorées).
                     if (_studioWatcher?.PatientFicheOpen() != true)
                     {
@@ -356,9 +358,12 @@ namespace Client
                     // Les onglets apparaissent juste après le fichier : on les relit souvent, au plus 2 s. Si la famille a déjà
                     // un post-it aujourd'hui, la fenêtre s'ouvre de toute façon : inutile d'attendre la date.
                     DateTime? ficheDate = null;
-                    for (int attempt = 0; attempt < 20 && ficheDate == null; attempt++)
+                    var dateSource = "";
+                    for (int attempt = 0; attempt < 20 && ficheDate == null && opened.Elapsed < TimeSpan.FromSeconds(2.5); attempt++)
                     {
+                        if (baseDate.IsCompletedSuccessfully && baseDate.Result is DateTime known) { ficheDate = known; dateSource = "base Access"; break; }
                         ficheDate = _studioWatcher?.CurrentConsultationDate();
+                        if (ficheDate != null) dateSource = _studioWatcher?.LastDateSource ?? "";
                         if (ficheDate != null || (note.IsCompletedSuccessfully && note.Result?.UpdatedAt.HasValue == true)) break;
                         await Task.Delay(100);
                     }
@@ -373,7 +378,7 @@ namespace Client
                     Logger.Log("[PostIt] Dossier ouvert : " + reason);
                     Services.Telemetry.Decision("postit.ouverture", reason);
                     if (!ficheDate.HasValue && _studioWatcher != null) Services.Telemetry.Decision("postit.onglets", _studioWatcher.LastScan);
-                    if (_studioWatcher != null) Services.Telemetry.Decision("postit.date-consultation", _studioWatcher.LastDateSource);
+                    Services.Telemetry.Decision("postit.date-consultation", ficheDate.HasValue ? dateSource : "introuvable");
                     // Une fois par démarrage : StudioV en administrateur isole ses fenêtres d'EyeChat (premier plan, lecture des onglets).
                     if (!_studioElevationReported)
                     {

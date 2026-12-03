@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ChatServeur.Fundus;
 
-public sealed class FoAccessReader(ChatDbContext db, IConfiguration configuration, ChatServeur.Startup.ServerAccessSettingsStore settings) : IFoAccessReader, ChatServeur.Registry.IRegistryAccessReader
+public sealed class FoAccessReader(ChatDbContext db, IConfiguration configuration, ChatServeur.Startup.ServerAccessSettingsStore settings) : IFoAccessReader, ChatServeur.Registry.IRegistryAccessReader, IConsultationDateSource
 {
     public DateTime Now => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow,
         TimeZoneInfo.FindSystemTimeZoneById(configuration["FoAccess:TimeZoneId"] ?? "Europe/Paris"));
@@ -67,6 +67,9 @@ public sealed class FoAccessReader(ChatDbContext db, IConfiguration configuratio
             ? $"Connexion réussie (pilote {connection.Provider}, {tables.Count} table(s)), mais aucune colonne visible dans « {table} » : vérifiez le groupe de travail, l'utilisateur et le mot de passe."
             : $"Connexion réussie (pilote {connection.Provider}, {tables.Count} table(s)). Table « {table} » : {columns.Count} colonne(s), dont {string.Join(", ", columns.Take(12))}{(columns.Count > 12 ? "…" : "")}.";
     }
+
+    /// <summary>Date d'une consultation StudioV d'après son numéro (post-it du jour).</summary>
+    public DateTime? Find(int consultation, int patient) => ConsultationDates.Find(Options(), consultation, patient);
 
     /// <summary>Chemin et droits Access du serveur, pour les autres lectures (base EyeMail).</summary>
     public AccessReadOptions AccessOptions() => Options();

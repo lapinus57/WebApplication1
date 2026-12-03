@@ -177,6 +177,19 @@ namespace Client
         /// famille a déjà un post-it aujourd'hui ; sinon elle se cache.
         /// </summary>
         /// <summary>Demande le post-it du jour au serveur (lancé dès l'ouverture du dossier) ; null si le serveur ne répond pas.</summary>
+        /// <summary>Date de la consultation d'après son numéro (base Access, par le serveur), ou null.</summary>
+        public async Task<DateTime?> ConsultationDateAsync(int patientId, int consultation)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var date = await Server().InvokeAsync<DateTime?>("StudioConsultationDate", patientId, consultation);
+                Services.Telemetry.Timing("postit.date-base", watch.Elapsed, date.HasValue ? "trouvée" : "absente");
+                return date;
+            }
+            catch (Exception) { return null; } // serveur ancien ou indisponible : les onglets de StudioV suffisent
+        }
+
         public async Task<DayPostIt?> FetchAsync(int patientId)
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();

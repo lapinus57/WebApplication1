@@ -35,6 +35,7 @@ try
         sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(), Path.Combine(folder, "sms-mail-settings.dat")));
     builder.Services.AddSingleton<ChatServeur.SmsMail.SmsMailDelivery>();
     builder.Services.AddSingleton<ChatServeur.SmsMail.ISmsMailAgenda, FakeAgenda>();
+    builder.Services.AddSingleton<ChatServeur.Fundus.IConsultationDateSource, FakeConsultations>();
     var versions = new ChatServeur.ClientUpdate.ClientVersionRegistry(folder);
     builder.Services.AddSingleton(versions);
     builder.Services.AddDbContext<ChatServeur.EyeMail.EyeMailDbContext>(o => o.UseSqlite($"Data Source={Path.Combine(folder, "eyemail.db")}"));
@@ -445,6 +446,10 @@ try
         "Fiche : « Pour Jacques, Lucie et Jeanne » sous chaque rendez-vous");
     Check(card.Appointments.All(a => a.Start.Date > DateTime.Today), "Fiche : le rendez-vous du jour n'y figure pas");
     var alone = await secretariat.InvokeAsync<Client.SmsMail.Services.FamilyCard>("FamilyCardGet", 777);
+    // Date de la consultation d'après son numéro (post-it) ; absente ou Access indisponible : null, sans erreur.
+    Check(await secretariat.InvokeAsync<DateTime?>("StudioConsultationDate", 601, 9001) == DateTime.Today
+        && await secretariat.InvokeAsync<DateTime?>("StudioConsultationDate", 601, 9002) == null
+        && await secretariat.InvokeAsync<DateTime?>("StudioConsultationDate", 601, 666) == null, "Date de consultation par son numéro (base Access)");
     // Personne hors famille venue avec elle (ajoutée au post-it ou par « + personne ») : sur la même fiche.
     var together = await secretariat.InvokeAsync<Client.SmsMail.Services.FamilyCard>("FamilyCardGetWith", 602, new List<int> { 777, 601, 777 });
     Check(together.Members.Select(m => m.PatientId).OrderBy(x => x).SequenceEqual(new[] { 601, 602, 777 }) && together.PatientId == 602,
@@ -704,6 +709,12 @@ sealed class FakeMailer : ChatServeur.Replies.IReplyMailer
         Sent.Add((to, subject, htmlBody));
         return Task.CompletedTask;
     }
+}
+
+sealed class FakeConsultations : ChatServeur.Fundus.IConsultationDateSource
+{
+    public DateTime? Find(int consultation, int patient)
+        => consultation == 9001 && patient == 601 ? DateTime.Today : consultation == 666 ? throw new InvalidOperationException("Access indisponible") : null;
 }
 
 sealed class FakeAgenda : ChatServeur.SmsMail.ISmsMailAgenda

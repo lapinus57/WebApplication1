@@ -121,6 +121,7 @@ builder.Services.AddScoped<ServerAccessSettingsStore>();
 builder.Services.AddScoped<FoAccessReader>();
 builder.Services.AddScoped<IFoAccessReader>(p => p.GetRequiredService<FoAccessReader>());
 builder.Services.AddScoped<IRegistryAccessReader>(p => p.GetRequiredService<FoAccessReader>());
+builder.Services.AddScoped<ChatServeur.Fundus.IConsultationDateSource>(p => p.GetRequiredService<FoAccessReader>());
 builder.Services.AddScoped<PatientRegistryStore>();
 builder.Services.AddSingleton<PatientRegistryImport>();
 builder.Services.AddScoped<FoStore>();
