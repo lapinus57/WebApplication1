@@ -214,22 +214,34 @@ try
     var anonymous = await Connect();
     await anonymous.InvokeAsync("SendMessage", "Marie", "Accueil", "A Tous", "anonyme", "", DateTime.Now);
     Check(!(await pcB2.InvokeAsync<List<ChatMessage>>("GetTodayMessages", "Marie")).Any(m => m.Content == "anonyme"), "Un poste non enregistré ne peut pas écrire");
-    // EyeIdée : boîte à idées vue par tous, gardée au-delà du jour, jamais effacée par « messages du jour ».
-    var ideaSeen = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-    pcB2.On<int, string, string, string, string, string, DateTime>("ReceiveMessage", (_, from, _, to, content, _, _) => { if (to == "EyeIdée") ideaSeen.TrySetResult(from + ":" + content); });
+    // EyeIdée : boîte à idées privée (les autres ne voient pas l'idée), gardée au-delà du jour.
+    var ideaMine = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var ideaLeak = false;
+    lower.On<int, string, string, string, string, string, DateTime>("ReceiveMessage", (_, from, _, to, content, _, _) => { if (to == "EyeIdée") ideaMine.TrySetResult(from + ":" + content); });
+    pcB2.On<int, string, string, string, string, string, DateTime>("ReceiveMessage", (_, _, _, to, _, _, _) => { if (to == "EyeIdée") ideaLeak = true; });
     await lower.InvokeAsync("SendMessage", "Paul", "Accueil", "EyeIdée", "Idée : trier les patients par heure", "", DateTime.Now);
-    Check(await Within(ideaSeen.Task, "L'idée arrive chez les autres") == "Paul:Idée : trier les patients par heure", "EyeIdée : l'idée est envoyée à tous les postes");
+    Check(await Within(ideaMine.Task, "L'idée revient à son auteur") == "Paul:Idée : trier les patients par heure", "EyeIdée : l'auteur voit son idée");
     Check((await pcB2.InvokeAsync<List<UserInfo>>("GetAllUsers")).Any(u => u.Username == "EyeIdée"), "EyeIdée dans la liste des utilisateurs");
     using (var ideaScope = app.Services.CreateScope())
     {
         var ideaDb = ideaScope.ServiceProvider.GetRequiredService<ChatServeur.ChatDbContext>();
         ideaDb.Messages.Add(new ChatMessage { Sender = "Marie", Destinataire = "EyeIdée", Room = "Accueil", Content = "ancienne idée", Timestamp = DateTime.Today.AddDays(-40) });
+        ideaDb.Messages.Add(new ChatMessage { Sender = "EyeIdée", Destinataire = "Marie", Room = "EyeIdée#1", Content = "réponse à Marie", Timestamp = DateTime.Today.AddDays(-39) });
         ideaDb.Messages.Add(new ChatMessage { Sender = "Marie", Destinataire = "A Tous", Room = "Accueil", Content = "ancien message", Timestamp = DateTime.Today.AddDays(-40) });
         ideaDb.SaveChanges();
     }
     var withIdeas = await pcB2.InvokeAsync<List<ChatMessage>>("GetTodayMessages", "Marie");
-    Check(withIdeas.Any(m => m.Content == "ancienne idée") && !withIdeas.Any(m => m.Content == "ancien message") && withIdeas.Any(m => m.Content.StartsWith("Idée : trier")),
-        "EyeIdée : le fil des derniers mois est renvoyé avec les messages du jour");
+    Check(!ideaLeak && withIdeas.Any(m => m.Content == "ancienne idée") && withIdeas.Any(m => m.Content == "réponse à Marie") && !withIdeas.Any(m => m.Content == "ancien message")
+        && !withIdeas.Any(m => m.Content.StartsWith("Idée : trier")), "EyeIdée : chacun ne voit que ses idées et les réponses, sur les derniers mois");
+    var ideaGroups = ChatServeur.Ideas.IdeaGrouping.Group(new[]
+    {
+        new ChatServeur.Ideas.IdeaMessage(1, "Paul", "Trier les patients par heure d'arrivée", DateTime.Today.AddDays(-3)),
+        new ChatServeur.Ideas.IdeaMessage(2, "Marie", "Ce serait bien de pouvoir trier la liste des patients par heure", DateTime.Today.AddDays(-2)),
+        new ChatServeur.Ideas.IdeaMessage(3, "Paul", "Imprimer la fiche RDV en couleur", DateTime.Today.AddDays(-1)),
+        new ChatServeur.Ideas.IdeaMessage(4, "Paul", "les patients arrivent trop tard", DateTime.Today),
+    });
+    Check(ideaGroups.Count == 3 && ideaGroups[0] is { Authors: 2, Id: 1 } && ideaGroups[0].Ideas.Count == 2 && ideaGroups.All(g => g.Ideas.All(i => i.Id != 4) || g.Ideas.Count == 1),
+        "Idées semblables regroupées, les plus demandées d'abord (petits mots, accents et pluriels ignorés)");
     var ideas = new ChatServeur.Ideas.IdeaStore(Path.Combine(Path.GetTempPath(), "ideas-" + Guid.NewGuid().ToString("N") + ".db"));
     ideas.Set(42, "en cours", " à voir ");
     ideas.Set(43, "n'importe quoi", null);

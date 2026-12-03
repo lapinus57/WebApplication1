@@ -2658,7 +2658,7 @@ namespace Client.Services
             if (ideas != null)
             {
                 ideas.Rooms.Clear();
-                ideas.Rooms.Add("Idées, problèmes, remarques");
+                ideas.Rooms.Add("Vos idées et problèmes (privé)");
             }
         }
 

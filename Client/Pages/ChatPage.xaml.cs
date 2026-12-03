@@ -348,9 +348,6 @@ namespace Client.Pages
             if (selected.Username == "A Tous")
                 return msg.Destinataire == "A Tous";
 
-            // EyeIdée : le fil commun des idées et problèmes (tous les messages, des derniers mois).
-            if (selected.Username == UserInfo.IdeasUser)
-                return msg.Destinataire == UserInfo.IdeasUser;
 
             if (selected.Username == "Secrétariat")
                 return (msg.Sender == me && msg.Destinataire == "Secrétariat") ||

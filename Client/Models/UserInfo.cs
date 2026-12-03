@@ -120,7 +120,7 @@ namespace Client.Models
         /// </summary>
         public string Name => string.IsNullOrWhiteSpace(DisplayName) ? Username : DisplayName;
 
-        /// <summary>Boîte à idées commune (améliorations, problèmes, remarques) : fil vu par tous, gardé un an par le serveur.</summary>
+        /// <summary>Boîte à idées (améliorations, problèmes, remarques) : fil privé avec EyeIdée, gardé un an par le serveur.</summary>
         public const string IdeasUser = "EyeIdée";
 
         /// <summary>

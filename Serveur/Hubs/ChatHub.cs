@@ -81,10 +81,18 @@ namespace ChatServeur
         };
 
         /// <summary>
-        /// Boîte à idées commune : améliorations, problèmes, remarques. Fil vu par tout le monde (comme « A Tous »), gardé
-        /// <see cref="IdeasDays"/> jours (pas remis à zéro chaque jour) ; suivi sur la page Idées du serveur.
+        /// Boîte à idées : améliorations, problèmes, remarques. Chacun écrit à EyeIdée en privé (les autres ne voient pas ses
+        /// idées : une idée proposée par plusieurs personnes est un vrai besoin) ; fil gardé <see cref="IdeasDays"/> jours, pas
+        /// remis à zéro chaque jour. Suivi et réponses sur la page Idées du serveur.
         /// </summary>
         public const string IdeasUser = "EyeIdée";
+
+        /// <summary>Connexions ouvertes d'un utilisateur (réponses privées d'EyeIdée).</summary>
+        internal static List<string> ConnectionsOf(string username)
+        {
+            lock (_userToConnectionId)
+                return _userToConnectionId.FirstOrDefault(p => string.Equals(p.Key, username, StringComparison.OrdinalIgnoreCase)).Value?.ToList() ?? new List<string>();
+        }
         public const string IdeasAvatar = "ms-appx:///Assets/EyeChat.png";
         public const int IdeasDays = 365;
 
@@ -1221,9 +1229,16 @@ namespace ChatServeur
             _db.Messages.Add(message);
             await _db.SaveChangesAsync();
 
-            if (destinataire == "A Tous" || destinataire == IdeasUser)
+            if (destinataire == IdeasUser)
             {
-                if (destinataire == IdeasUser) ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Usage, "idee.message");
+                // Privé : seulement les postes de l'auteur.
+                ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Usage, "idee.message");
+                var mine = ConnectionsOf(sender);
+                if (!mine.Contains(Context.ConnectionId)) mine.Add(Context.ConnectionId);
+                await Clients.Clients(mine).SendAsync("ReceiveMessage", message.Id, sender, room, destinataire, content, avatar, timestamp);
+            }
+            else if (destinataire == "A Tous")
+            {
                 await Clients.All.SendAsync("ReceiveMessage", message.Id, sender, room, destinataire, content, avatar, timestamp);
             }
             else if (destinataire == "Secrétariat")
@@ -1398,7 +1413,8 @@ namespace ChatServeur
                 .Where(m => !m.IsDeleted &&
                             (((m.Sender == username || m.Destinataire == username || m.Destinataire == "A Tous") &&
                               m.Timestamp >= today && m.Timestamp < tomorrow)
-                             || (m.Destinataire == IdeasUser && m.Timestamp >= ideasSince && m.Timestamp < tomorrow)))
+                             || (((m.Destinataire == IdeasUser && m.Sender == username) || (m.Sender == IdeasUser && m.Destinataire == username))
+                                 && m.Timestamp >= ideasSince && m.Timestamp < tomorrow)))
                 .OrderBy(m => m.Timestamp)
                 .ToListAsync();
         }
@@ -1410,7 +1426,7 @@ namespace ChatServeur
 
             return await _db.Messages
                 .Where(m => !m.IsDeleted &&
-                            (m.Sender == username || m.Destinataire == username || m.Destinataire == "A Tous" || m.Destinataire == IdeasUser) &&
+                            (m.Sender == username || m.Destinataire == username || m.Destinataire == "A Tous") &&
                             m.Timestamp >= day && m.Timestamp < nextDay)
                 .OrderBy(m => m.Timestamp)
                 .ToListAsync();
@@ -1439,7 +1455,7 @@ namespace ChatServeur
             var today = DateTime.Today;
             var tomorrow = today.AddDays(1);
             var messages = await _db.Messages
-                .Where(m => !m.IsDeleted && m.Timestamp >= today && m.Timestamp < tomorrow && m.Destinataire != IdeasUser)
+                .Where(m => !m.IsDeleted && m.Timestamp >= today && m.Timestamp < tomorrow && m.Destinataire != IdeasUser && m.Sender != IdeasUser)
                 .ToListAsync();
 
             if (!messages.Any())

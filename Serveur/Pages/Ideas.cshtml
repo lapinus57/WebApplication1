@@ -8,13 +8,14 @@
 <section class="registry">
     <header class="registry-heading">
         <div><p class="registry-eyebrow">ÉQUIPE · EYEIDÉE</p><h1>Idées et problèmes</h1>
-            <p>Ce que les utilisateurs écrivent à <strong>EyeIdée</strong> dans EyeChat : améliorations, problèmes, remarques. Le fil est visible
-               par tous les postes et gardé un an. Suivez chaque idée ici ; une réponse est publiée dans le fil pour tout le monde.</p></div>
+            <p>Ce que les utilisateurs écrivent à <strong>EyeIdée</strong> dans EyeChat. Chacun écrit en privé, sans voir les idées des
+               autres : les idées qui se ressemblent sont regroupées ici. <strong>Proposée par plusieurs personnes : à faire.</strong>
+               Une seule fois : à juger. La réponse est envoyée en privé à chaque personne qui l'a proposée.</p></div>
     </header>
     @if (Model.Error.Length > 0) { <div class="registry-error" role="alert">@Model.Error</div> }
     @if (Model.Notice.Length > 0) { <div class="registry-notice" role="status">@Model.Notice</div> }
 
-    <p class="registry-filters">
+    <p class="registry-filters">@Model.Ideas.ToString("N0") message(s) en @Model.Rows.Count groupe(s) affiché(s).
         <a href="?">Tout</a>
         @foreach (var s in IdeaStatus.All) { <text> · </text><a href="?Filter=@Uri.EscapeDataString(s)" aria-current="@(Model.Filter == s ? "true" : null)">@s (@Model.Counts[s])</a> }
     </p>
@@ -22,37 +23,46 @@
     @if (Model.Rows.Count == 0) { <section class="registry-card"><p>Aucune idée pour l'instant.</p></section> }
     @foreach (var r in Model.Rows)
     {
-        <section class="registry-card idea @(r.FromAdmin ? "idea-reply" : "idea-" + r.Status.Replace(" ", "-").Replace("é", "e"))">
-            <p class="registry-help"><strong>@(r.FromAdmin ? "Réponse publiée" : r.Message.Sender)</strong> · @r.Message.Timestamp.ToString("dd/MM/yyyy HH:mm")
-                @if (!r.FromAdmin) { <span class="idea-status">@r.Status</span> }</p>
-            <p class="idea-text">@r.Message.Content</p>
-            @if (!r.FromAdmin)
+        var g = r.Group;
+        <section class="registry-card idea idea-@r.Status.Replace(" ", "-").Replace("é", "e")">
+            <p>
+                @if (g.Authors > 1) { <span class="idea-badge idea-todo">@g.Authors personnes : à faire</span> }
+                else { <span class="idea-badge">1 personne : à juger</span> }
+                <span class="idea-status">@r.Status</span>
+                <span class="registry-help">@(g.Ideas.Count > 1 ? $"{g.Ideas.Count} messages, " : "")du @g.First.ToString("dd/MM/yyyy")@(g.Last.Date != g.First.Date ? " au " + g.Last.ToString("dd/MM/yyyy") : "")</span>
+            </p>
+            @foreach (var i in g.Ideas.OrderByDescending(i => i.Timestamp))
             {
-                <details>
-                    <summary>Suivre ou répondre</summary>
-                    <form method="post" asp-page-handler="Status" class="registry-filters">
-                        <input type="hidden" name="id" value="@r.Message.Id" /><input type="hidden" name="Filter" value="@Model.Filter" />
-                        <label>État<select name="status">@foreach (var s in IdeaStatus.All) { <option value="@s" selected="@(r.Status == s)">@s</option> }</select></label>
-                        <label>Note (pour l'administration)<input name="note" value="@r.State?.Note" maxlength="300" /></label>
-                        <button class="secondary" type="submit">Enregistrer</button>
-                    </form>
-                    <form method="post" asp-page-handler="Reply">
-                        <input type="hidden" name="id" value="@r.Message.Id" /><input type="hidden" name="Filter" value="@Model.Filter" />
-                        <label>Réponse dans EyeIdée (visible par tous)<textarea name="reply" rows="2" maxlength="2000"></textarea></label>
-                        <div class="registry-filters">
-                            <label>Et passer l'idée à<select name="status"><option value="">(ne pas changer)</option>@foreach (var s in IdeaStatus.All) { <option value="@s">@s</option> }</select></label>
-                            <button type="submit">Publier la réponse</button>
-                        </div>
-                    </form>
-                </details>
+                <p class="idea-text"><strong>@i.Author</strong> <small class="registry-help">@i.Timestamp.ToString("dd/MM HH:mm")</small> : @i.Text</p>
             }
+            @if (r.State?.Note is { Length: > 0 } note) { <p class="registry-help">Note : @note</p> }
+            @foreach (var reply in r.Replies) { <p class="idea-reply">↳ @reply.Content <small class="registry-help">(@reply.Timestamp.ToString("dd/MM HH:mm"))</small></p> }
+            <details>
+                <summary>Suivre ou répondre</summary>
+                <form method="post" asp-page-handler="Status" class="registry-filters">
+                    <input type="hidden" name="id" value="@g.Id" /><input type="hidden" name="Filter" value="@Model.Filter" />
+                    <label>État<select name="status">@foreach (var s in IdeaStatus.All) { <option value="@s" selected="@(r.Status == s)">@s</option> }</select></label>
+                    <label>Note (pour l'administration)<input name="note" value="@r.State?.Note" maxlength="300" /></label>
+                    <button class="secondary" type="submit">Enregistrer</button>
+                </form>
+                <form method="post" asp-page-handler="Reply">
+                    <input type="hidden" name="id" value="@g.Id" /><input type="hidden" name="Filter" value="@Model.Filter" />
+                    <label>Réponse (envoyée en privé à @string.Join(", ", g.Ideas.Select(i => i.Author).Distinct()))<textarea name="reply" rows="2" maxlength="2000"></textarea></label>
+                    <div class="registry-filters">
+                        <label>Et passer l'idée à<select name="status"><option value="">(ne pas changer)</option>@foreach (var s in IdeaStatus.All) { <option value="@s">@s</option> }</select></label>
+                        <button type="submit">Envoyer la réponse</button>
+                    </div>
+                </form>
+            </details>
         </section>
     }
 </section>
 <style>
-.idea{padding:14px 18px;margin:12px 0}.idea-text{white-space:pre-wrap;margin:6px 0 4px}
-.idea-status{display:inline-block;border-radius:5px;padding:2px 8px;margin-left:6px;background:#fff0cf;color:#865500;font-weight:650}
+.idea{padding:14px 18px;margin:12px 0}.idea-text{white-space:pre-wrap;margin:6px 0}.idea-reply{color:#356ea6;margin:4px 0 4px 18px;white-space:pre-wrap}
+.idea-badge{display:inline-block;border-radius:5px;padding:2px 8px;margin-right:6px;background:#eef1f5;color:#52647a;font-weight:650}
+.idea-badge.idea-todo{background:#fde7e4;color:#963c35}
+.idea-status{display:inline-block;border-radius:5px;padding:2px 8px;margin-right:6px;background:#fff0cf;color:#865500;font-weight:650}
 .idea-en-cours .idea-status{background:#e7f0fb;color:#24578c}.idea-faite .idea-status{background:#e8f3ed;color:#286844}
-.idea-refusee .idea-status{background:#eef1f5;color:#52647a}.idea-reply{background:#f7f9fc;margin-left:28px}
+.idea-refusee .idea-status{background:#eef1f5;color:#52647a}
 .idea textarea{border:1px solid #c7d2e2;border-radius:7px;padding:8px;font:inherit;width:100%}
 </style>
