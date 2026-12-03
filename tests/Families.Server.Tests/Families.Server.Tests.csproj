@@ -38,6 +38,9 @@
     <Compile Include="../../Shared/ClientUpdate/*.cs" LinkBase="SharedClientUpdate" />
     <Content Include="../../Serveur/Pages/_ViewImports.cshtml" Link="Pages/_ViewImports.cshtml" />
     <Compile Include="../../Serveur/Fundus/*.cs" LinkBase="ServerFundus" />
+    <Compile Include="../../Serveur/Resumes/*.cs" LinkBase="Resumes" />
+    <Compile Include="../../Serveur/Pages/Resumes.cshtml.cs" Link="Pages/Resumes.cshtml.cs" />
+    <Content Include="../../Serveur/Pages/Resumes.cshtml" Link="Pages/Resumes.cshtml" />
     <Compile Include="../../Serveur/Registry/*.cs" LinkBase="Registry" />
     <Compile Include="../../Serveur/Startup/*.cs" Exclude="../../Serveur/Startup/StartupFailure.cs" LinkBase="Startup" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.0" />

@@ -1,0 +1,93 @@
+@page
+@model Serveur.Pages.ResumesModel
+@using ChatServeur.Resumes
+@{
+    ViewData["Title"] = "Résumés";
+}
+<link rel="stylesheet" href="~/css/patient-registry.css" asp-append-version="true" />
+<section class="registry">
+    <header class="registry-heading">
+        <div><p class="registry-eyebrow">PATIENTS · RÉSUMÉS</p><h1>Résumés des patients</h1>
+            <p>Copie des résumés écrits dans StudioV, lue dans la base Access en lecture seule (rien n'est jamais écrit dans StudioV)
+               et gardée sur ce serveur du cabinet. Elle servira au futur post-it « résumé » des postes.</p></div>
+    </header>
+    @if (Model.Error.Length > 0) { <div class="registry-error" role="alert">@Model.Error</div> }
+    @if (Model.Notice.Length > 0) { <div class="registry-notice" role="status">@Model.Notice</div> }
+
+    <section class="registry-card">
+        <h2>Copie sur le serveur</h2>
+        @if (Model.Stats.LastImportUtc is DateTime last)
+        {
+            <p><strong>@Model.Stats.Patients.ToString("N0")</strong> patients, <strong>@Model.Stats.Texts.ToString("N0")</strong> textes
+               (@((Model.Stats.Characters / 1024.0 / 1024.0).ToString("0.0")) Mo de texte). Dernier import le @last.ToLocalTime().ToString("dd/MM/yyyy à HH:mm").</p>
+            <p class="registry-help">@Model.Stats.LastSummary</p>
+            @if (Model.Stats.PerField.Count > 0)
+            {
+                <p class="registry-help">Par colonne : @string.Join(" · ", Model.Stats.PerField.Select(f => $"{f.Key} {f.Value:N0}"))</p>
+            }
+        }
+        else { <p>Pas encore d'import.</p> }
+        @if (Model.Stats.LastError.Length > 0) { <div class="registry-error" role="alert">Dernière erreur : @Model.Stats.LastError</div> }
+    </section>
+
+    <section class="registry-card">
+        <h2>Où sont les résumés dans StudioV</h2>
+        @if (Model.Suggested) { <div class="registry-notice" role="status">Table et colonnes proposées d'après la base : vérifiez-les avant d'importer.</div> }
+        <form method="get" class="registry-filters">
+            <label>Table
+                <select name="Table">
+                    <option value="">(choisir)</option>
+                    @foreach (var t in Model.Tables) { <option value="@t" selected="@(t == Model.Table)">@t</option> }
+                </select>
+            </label>
+            <button class="secondary" type="submit">Voir ses colonnes</button>
+        </form>
+        @if (Model.Columns.Count > 0)
+        {
+            <form method="post" asp-page-handler="Import">
+                <input type="hidden" name="Table" value="@Model.Table" />
+                <div class="form-grid">
+                    <label>Colonne du numéro de patient
+                        <select name="PatientColumn">
+                            @foreach (var c in Model.Columns) { <option value="@c.Name" selected="@(c.Name == Model.PatientColumn)">@c.Name</option> }
+                        </select>
+                    </label>
+                </div>
+                <p><strong>Colonnes de texte à importer</strong> (le résumé, par exemple RSE, ROD, ROG)</p>
+                <div class="stack-on-phone">
+                    @foreach (var c in Model.Columns.Where(ResumeImport.IsText))
+                    {
+                        <label class="registry-check"><input type="checkbox" name="Fields" value="@c.Name" @(Model.Fields.Contains(c.Name) ? "checked" : "") />@c.Name</label>
+                    }
+                </div>
+                <label class="registry-check"><input type="checkbox" name="Nightly" value="true" @(Model.Nightly ? "checked" : "") />Remettre à jour chaque nuit (vers 3 h 30)<input type="hidden" name="Nightly" value="false" /></label>
+                <div class="registry-filters">
+                    <button type="submit">Enregistrer et importer</button>
+                    <button class="secondary" type="submit" formaction="?handler=Save">Enregistrer sans importer</button>
+                </div>
+                <p class="registry-help">L'import relit toute la table : les textes nouveaux ou modifiés sont copiés, ceux effacés dans StudioV sont retirés.</p>
+            </form>
+        }
+    </section>
+
+    <section class="registry-card">
+        <h2>Vérifier un patient</h2>
+        <form method="get" class="registry-filters">
+            <input type="hidden" name="Table" value="@Model.Table" />
+            <label>Numéro du patient (StudioV)<input type="number" name="Patient" min="1" value="@Model.Patient" /></label>
+            <button class="secondary" type="submit">Afficher</button>
+        </form>
+        @if (Model.Patient is int id && id > 0)
+        {
+            if (Model.PatientTexts.Count == 0) { <p>Aucun résumé importé pour le patient @id.</p> }
+            foreach (var t in Model.PatientTexts)
+            {
+                <h3>@t.Field <small class="registry-help">(copié le @t.ImportedUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm"))</small></h3>
+                <pre class="resume-text">@t.Text</pre>
+            }
+        }
+    </section>
+</section>
+<style>
+.resume-text{white-space:pre-wrap;font:13px/1.5 Consolas,"Cascadia Mono",monospace;background:var(--surface-2,#f6f7f9);border-radius:6px;padding:10px;max-height:480px;overflow:auto}
+</style>

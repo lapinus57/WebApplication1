@@ -163,6 +163,10 @@ builder.Services.AddSingleton(new ChatServeur.Families.DayPostItStore(Path.Combi
 builder.Services.AddScoped<ChatServeur.SmsMail.DayPostItService>();
 // Familles reconstituées (agenda, photo Vitale, exports des paiements, décisions manuelles) : data/families.db.
 builder.Services.AddSingleton(new ChatServeur.Families.FamilyStore(Path.Combine(dbFolder, "families.db")));
+// Résumés des patients copiés de StudioV (lecture seule d'Access) : data\resumes.db, mis à jour chaque nuit si demandé.
+builder.Services.AddSingleton(new ChatServeur.Resumes.ResumeStore(Path.Combine(dbFolder, "resumes.db")));
+builder.Services.AddScoped<ChatServeur.Resumes.IResumeSource, ChatServeur.Resumes.AccessResumeSource>();
+builder.Services.AddHostedService<ChatServeur.Resumes.ResumeNightly>();
 builder.Services.AddSingleton<ChatServeur.Families.FamilyRebuild>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ChatServeur.Families.FamilyRebuild>());
 // Réponses des patients (lien « Confirmer / Annuler » des rappels, service externe Cloudflare Worker).
@@ -217,6 +221,7 @@ app.Use(async (context, next) =>
         context.Request.Path.StartsWithSegments("/Configuration") ||
         context.Request.Path.StartsWithSegments("/SmsMail") ||
         context.Request.Path.StartsWithSegments("/FicheRdv") ||
+        context.Request.Path.StartsWithSegments("/Resumes") ||
         context.Request.Path.StartsWithSegments("/Diagnostic") ||
         context.Request.Path.StartsWithSegments("/Login") ||
         context.Request.Path.StartsWithSegments("/Logout");

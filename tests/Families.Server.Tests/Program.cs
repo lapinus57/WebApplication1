@@ -16,6 +16,20 @@ try
 {
     var store = new FamilyStore(dbPath);
 
+    // Résumés : proposition de la table, import qui ajoute, change, garde et retire.
+    var suggestion = ChatServeur.Resumes.ResumeImport.Suggest(new FakeResumes().Schema());
+    Check(suggestion.Table == "Résumés" && suggestion.PatientColumn == "Code patient" && suggestion.Fields.SequenceEqual(new[] { "RSE", "ROD", "ROG" }) && suggestion.IsComplete,
+        "Résumés : table RSE/ROD/ROG et colonne « Code patient » proposées");
+    Check(!ChatServeur.Resumes.ResumeImport.Suggest(new[] { new EyeChat.Fundus.FoField("Patients", "Nom", 202) }).IsComplete, "Résumés : rien de proposé sans table de résumés");
+    var resumes = new ChatServeur.Resumes.ResumeStore(Path.Combine(folder, "resumes.db"));
+    var first = await resumes.ReplaceAsync(new[] { (1, "RSE", "texte A"), (1, "ROD", "texte B"), (2, "RSE", "{\\rtf1 x}"), (2, "RSE", "doublon"), (3, "RSE", "  ") }, 0);
+    Check(first is { Read: 3, Added: 3, Rtf: 1, Removed: 0 } && resumes.For(2).Single().Text == "{\\rtf1 x}", "Résumés : premier import (doublon et texte vide ignorés)");
+    var secondImport = await resumes.ReplaceAsync(new[] { (1, "RSE", "texte A"), (1, "ROD", "texte B modifié") }, 2);
+    Check(secondImport is { Added: 0, Changed: 1, Unchanged: 1, Removed: 1, Skipped: 2 } && resumes.Stats() is { Patients: 1, Texts: 2 } && resumes.For(1)[0].Text == "texte B modifié",
+        "Résumés : texte modifié remplacé, texte effacé dans StudioV retiré");
+    resumes.RecordError("Access indisponible");
+    Check(resumes.Stats().LastError == "Access indisponible", "Résumés : erreur d'import gardée pour la page");
+
     // Photo Vitale
     var vitale = new List<VitaleRow>
     {
@@ -160,6 +174,8 @@ try
     builder.Services.AddSingleton(new ChatServeur.Diagnostics.TelemetryStore(Path.Combine(folder, "telemetry.db")));
     builder.Services.AddSingleton(new ChatServeur.Diagnostics.ServerFacts(DateTime.UtcNow.AddHours(-3), DateTime.Now.AddDays(10), false, false, true));
     builder.Services.AddScoped<ChatServeur.Diagnostics.DiagnosticChecks>();
+    builder.Services.AddSingleton(new ChatServeur.Resumes.ResumeStore(Path.Combine(folder, "resumes-page.db")));
+    builder.Services.AddSingleton<ChatServeur.Resumes.IResumeSource, FakeResumes>();
     var app = builder.Build();
     using (var scope = app.Services.CreateScope())
         scope.ServiceProvider.GetRequiredService<ChatServeur.ChatDbContext>().Database.EnsureCreated();
@@ -447,6 +463,20 @@ try
     var postItJson = Client.SmsMail.Services.DiagnosticPackage.Decrypt(postItBytes, "mot de passe post-it");
     Check(postItFile.Content.Headers.ContentDisposition?.FileName?.StartsWith("PostIt_2026-01-01") == true && postItJson.Contains("dilatation") && !postItJson.Contains("FICTIVE"),
         "Page SMS et mail : export des post-it chiffré et pseudonymisé");
+    // Page Résumés : table et colonnes proposées d'après la base, import, lecture d'un patient.
+    var resumesPage = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Resumes"));
+    Check(resumesPage.Contains("Table et colonnes proposées") && resumesPage.Contains("<option value=\"Résumés\" selected=\"selected\">")
+        && resumesPage.Contains("value=\"ROD\" checked") && !resumesPage.Contains("value=\"Code patient\" checked"), "Page Résumés : table et colonnes proposées");
+    var resumeImport = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/Resumes?handler=Import", new FormUrlEncodedContent(new[]
+    {
+        new KeyValuePair<string, string>("__RequestVerificationToken", Token(resumesPage)), new("Table", "Résumés"), new("PatientColumn", "Code patient"),
+        new("Fields", "RSE"), new("Fields", "ROD"), new("Nightly", "true"), new("Nightly", "false"),
+    }))).Content.ReadAsStringAsync());
+    var resumeStore = app.Services.GetRequiredService<ChatServeur.Resumes.ResumeStore>();
+    Check(resumeImport.Contains("Import terminé : 3 textes") && resumeStore.Stats().Patients == 2 && resumeStore.Mapping()!.Fields.SequenceEqual(new[] { "RSE", "ROD" })
+        && resumeStore.Mapping()!.Nightly, "Page Résumés : réglages enregistrés et import fait");
+    var resumeOne = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Resumes?Patient=7"));
+    Check(resumeOne.Contains("Glaucome chronique") && resumeOne.Contains("IVT OD n°3") && !resumeOne.Contains("Table et colonnes proposées"), "Page Résumés : résumé d'un patient");
     var progress = await http.GetStringAsync("/Families?handler=Progress");
     Check(progress.Contains("\"running\":false"), "Suivi du calcul en JSON");
     await app.StopAsync();
@@ -468,6 +498,21 @@ sealed class TestAuth(Microsoft.Extensions.Options.IOptionsMonitor<Microsoft.Asp
         var identity = new System.Security.Claims.ClaimsIdentity(new[] { new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Name, "admin") }, "test");
         return Task.FromResult(Microsoft.AspNetCore.Authentication.AuthenticateResult.Success(
             new Microsoft.AspNetCore.Authentication.AuthenticationTicket(new System.Security.Claims.ClaimsPrincipal(identity), "test")));
+    }
+}
+
+sealed class FakeResumes : ChatServeur.Resumes.IResumeSource
+{
+    public IReadOnlyList<EyeChat.Fundus.FoField> Schema() => new EyeChat.Fundus.FoField[]
+    {
+        new("Patients", "Code patient", 3), new("Patients", "Nom", 202),
+        new("Résumés", "Code patient", 3), new("Résumés", "RSE", 203), new("Résumés", "ROD", 203), new("Résumés", "ROG", 203), new("Résumés", "Divers", 202),
+    };
+    public List<(int Patient, string Field, string Text)> Read(ChatServeur.Resumes.ResumeMapping mapping, out int skipped, CancellationToken ct)
+    {
+        skipped = 1;
+        var all = new List<(int, string, string)> { (7, "RSE", "Glaucome chronique"), (7, "ROD", "IVT OD n°3"), (7, "ROG", "non lu"), (8, "RSE", "Myopie") };
+        return all.Where(r => mapping.Fields.Contains(r.Item2)).ToList();
     }
 }
 
