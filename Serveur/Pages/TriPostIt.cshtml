@@ -64,12 +64,12 @@
                         <td>
                             <details>
                                 <summary>@if (g.Key.StartsWith("[")) { <strong>@g.Key</strong><br /> }<span class="tri-sample">@(g.Key == PostItTriage.Empty ? "(texte vide)" : g.Sample.Length > 160 ? g.Sample[..160] + "…" : g.Sample)</span></summary>
-                                @foreach (var p in g.PostIts.Take(50))
+                                @foreach (var p in g.PostIts.Take(20))
                                 {
                                     <div class="tri-one"><small class="registry-help">NumPI @p.NumPI · patient @p.Patient · @(p.Date?.ToString("dd/MM/yyyy") ?? "sans date")</small>
                                         <pre class="resume-text">@p.Text</pre></div>
                                 }
-                                @if (g.Count > 50) { <p class="registry-help">… et @((g.Count - 50).ToString("N0")) autres.</p> }
+                                @if (g.Count > 20) { <p class="registry-help">… et @((g.Count - 20).ToString("N0")) autres (affinez avec « Texte contenant » ou « Regrouper par »).</p> }
                             </details>
                         </td>
                         <td>@(g.First?.ToString("MM/yyyy") ?? "?")@(g.First != g.Last ? " – " + (g.Last?.ToString("MM/yyyy") ?? "?") : "")</td>

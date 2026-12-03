@@ -22,6 +22,10 @@ public interface IResumeSource
 public sealed class AccessResumeSource(ChatServeur.Fundus.FoAccessReader reader) : IResumeSource
 {
     private const string Table = "tPostIT";
+    // Le pilote Access supporte mal plusieurs ouvertures simultanées du même fichier : une seule à la fois, et la lecture du
+    // fichier copie est gardée en mémoire tant qu'il n'a pas changé (la page de tri le relit à chaque affichage).
+    private static readonly object CopyGate = new();
+    private static (string Path, DateTime Written, long Length, List<StudioPostIt> Rows)? _cache;
     private static readonly string[] Required = { "NumPI", "CodePat", "MessageText" };
 
     public string StudioDatabasePath() => reader.DescribeSource().Path;
@@ -90,6 +94,19 @@ public sealed class AccessResumeSource(ChatServeur.Fundus.FoAccessReader reader)
 
     public List<StudioPostIt> ReadFile(string path, CancellationToken ct)
     {
+        lock (CopyGate)
+        {
+            var info = new FileInfo(path);
+            if (info.Exists && _cache is { } c && c.Path == path && c.Written == info.LastWriteTimeUtc && c.Length == info.Length) return c.Rows.ToList();
+            var rows = ReadFileCore(path, ct);
+            info.Refresh();
+            _cache = (path, info.LastWriteTimeUtc, info.Length, rows);
+            return rows.ToList();
+        }
+    }
+
+    private List<StudioPostIt> ReadFileCore(string path, CancellationToken ct)
+    {
         using var connection = OpenCopy(path, write: false);
         var table = FindTable(connection);
         using var command = connection.CreateCommand();
@@ -109,6 +126,16 @@ public sealed class AccessResumeSource(ChatServeur.Fundus.FoAccessReader reader)
     }
 
     public int DeleteFromFile(string path, IReadOnlyCollection<int> numPIs, CancellationToken ct)
+    {
+        if (numPIs.Count == 0) return 0;
+        lock (CopyGate)
+        {
+            _cache = null;
+            return DeleteCore(path, numPIs, ct);
+        }
+    }
+
+    private int DeleteCore(string path, IReadOnlyCollection<int> numPIs, CancellationToken ct)
     {
         using var connection = OpenCopy(path, write: true);
         var table = FindTable(connection);

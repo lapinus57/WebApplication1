@@ -66,6 +66,7 @@ public sealed class TriPostItModel(ResumeStore store, IResumeSource source, ILog
     public async Task<IActionResult> OnPostDecideAsync(string decision, CancellationToken ct)
     {
         var useful = decision == "utile";
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         Load();
         var chosen = Groups.Where(g => Keys.Contains(g.Key)).SelectMany(g => g.PostIts).ToList();
         if (Error.Length > 0) return Page();
@@ -81,14 +82,20 @@ public sealed class TriPostItModel(ResumeStore store, IResumeSource source, ILog
             if (useful) done = (await store.UpsertAsync(chosen, Settings.RseColor, rseOnly: false, ct, kind: "utile")).Stored;
             else { await store.DiscardAsync(chosen.Select(p => p.NumPI), ct); done = chosen.Select(p => p.NumPI).ToList(); }
             var deleted = Settings.DeleteImported ? await Task.Run(() => source.DeleteFromFile(Settings.FilePath, done, ct), ct) : 0;
-            logger.LogInformation("Tri des post-it par {User} : {Count} jugés {Decision}, {Deleted} retirés du fichier copie.",
-                User.Identity?.Name, done.Count, useful ? "utiles" : "inutiles", deleted);
+            logger.LogInformation("Tri des post-it par {User} : {Count} jugés {Decision}, {Deleted} retirés du fichier copie ({Ms} ms).",
+                User.Identity?.Name, done.Count, useful ? "utiles" : "inutiles", deleted, clock.ElapsedMilliseconds);
+            ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Timing, "tri-postit.decision", "", clock.Elapsed.TotalMilliseconds);
             ModelState.Clear();
             Load();
             Notice = $"{done.Count:N0} post-it jugés {(useful ? "utiles : copiés sur le serveur" : "inutiles")}"
                 + (Settings.DeleteImported ? $", {deleted:N0} retirés du fichier copie." : " (le fichier copie n'est pas modifié).");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException) { Error = "Tri impossible : " + ex.Message; Load(); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Tri des post-it impossible.");
+            ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Error, "tri-postit.decision", EyeChat.Telemetry.TelemetryScrub.Error(ex));
+            Error = "Tri impossible : " + ex.Message; Load();
+        }
         return Page();
     }
 
