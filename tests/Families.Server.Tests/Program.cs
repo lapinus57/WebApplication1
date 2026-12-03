@@ -45,6 +45,13 @@ try
     Check(ChatServeur.Resumes.PostItTriage.Key("Rappeler le 12/03/2024 !") == ChatServeur.Resumes.PostItTriage.Key("rappeler LE 5/4/24")
         && ChatServeur.Resumes.PostItTriage.Key("Dilatation à prévoir, OD") == "dilatation a prevoir od"
         && ChatServeur.Resumes.PostItTriage.Key("Dilatation à prévoir, OD", ChatServeur.Resumes.TriageGrouping.Mot) == "dilatation", "Tri : clé de regroupement");
+    // Textes fictifs, à la manière des post-it de cotation.
+    Check(ChatServeur.Resumes.PostItTriage.Kind("OR DE 20\n\nA RV") == "[Cotations] OR" && ChatServeur.Resumes.PostItTriage.Kind("OR 1ok  LUN\nDL MT et d") == "[Cotations] OR"
+        && ChatServeur.Resumes.PostItTriage.Kind("Paul cs lun 1  ok\nJeanne  cs  len 1ok") == "[Cotations] CS"
+        && ChatServeur.Resumes.PostItTriage.Kind("Paul CS 1ok LUN\nJeanne OR 1ok LUN") == "[Cotations] CS + OR"
+        && ChatServeur.Resumes.PostItTriage.Kind("Paul 6 ok") == "[Cotations] délai seulement (1 ok…)"
+        && ChatServeur.Resumes.PostItTriage.Kind("Pas de vaccin, or allergie") == null && ChatServeur.Resumes.PostItTriage.Kind("Mots croisés") == null,
+        "Tri : post-it de cotation reconnus quels que soient les prénoms (« or » minuscule ignoré)");
     var triRows = new List<ChatServeur.Resumes.StudioPostIt>
     {
         new(30, 5, new DateTime(2024, 3, 12), 65535, "Rappeler le 12/03"), new(31, 6, new DateTime(2024, 4, 5), 65535, "rappeler le 5/04"),

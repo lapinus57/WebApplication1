@@ -18,7 +18,7 @@ public sealed class TriPostItModel(ResumeStore store, IResumeSource source, ILog
 
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
     [BindProperty(SupportsGet = true)] public int? Color { get; set; }
-    [BindProperty(SupportsGet = true)] public TriageGrouping Grouping { get; set; } = TriageGrouping.Texte;
+    [BindProperty(SupportsGet = true)] public TriageGrouping Grouping { get; set; } = TriageGrouping.Sorte;
     [BindProperty(SupportsGet = true, Name = "p")] public int PageNumber { get; set; } = 1;
     [BindProperty] public List<string> Keys { get; set; } = new();
 

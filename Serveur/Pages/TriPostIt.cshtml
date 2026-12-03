@@ -25,6 +25,7 @@
             <label>Texte contenant<input name="Q" value="@Model.Q" maxlength="80" placeholder="rappeler, dilatation…" /></label>
             <label>Regrouper par
                 <select name="Grouping">
+                    <option value="Sorte" selected="@(Model.Grouping == TriageGrouping.Sorte)">sorte (cotations ensemble, sinon texte entier)</option>
                     <option value="Texte" selected="@(Model.Grouping == TriageGrouping.Texte)">texte entier</option>
                     <option value="Debut" selected="@(Model.Grouping == TriageGrouping.Debut)">début du texte (30 lettres)</option>
                     <option value="Mot" selected="@(Model.Grouping == TriageGrouping.Mot)">premier mot</option>
@@ -62,7 +63,7 @@
                         <td>@g.Count.ToString("N0")</td>
                         <td>
                             <details>
-                                <summary><span class="tri-sample">@(g.Key == PostItTriage.Empty ? "(texte vide)" : g.Sample.Length > 160 ? g.Sample[..160] + "…" : g.Sample)</span></summary>
+                                <summary>@if (g.Key.StartsWith("[")) { <strong>@g.Key</strong><br /> }<span class="tri-sample">@(g.Key == PostItTriage.Empty ? "(texte vide)" : g.Sample.Length > 160 ? g.Sample[..160] + "…" : g.Sample)</span></summary>
                                 @foreach (var p in g.PostIts.Take(50))
                                 {
                                     <div class="tri-one"><small class="registry-help">NumPI @p.NumPI · patient @p.Patient · @(p.Date?.ToString("dd/MM/yyyy") ?? "sans date")</small>
