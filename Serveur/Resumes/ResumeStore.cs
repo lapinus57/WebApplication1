@@ -1,40 +1,41 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
 namespace ChatServeur.Resumes;
 
-/// <summary>Où lire les résumés dans la base Access de StudioV : table, colonne du numéro de patient, colonnes de texte.</summary>
-public sealed class ResumeMapping
+/// <summary>Post-it de StudioV (table tPostIT) : seuls les champs utiles à EyeChat.</summary>
+public sealed record StudioPostIt(int NumPI, int Patient, DateTime? Date, int? Color, string Text);
+
+/// <summary>Post-it importé, tel que la page et le futur post-it résumé le lisent.</summary>
+public sealed record ImportedPostIt(int NumPI, DateTime? Date, int? Color, string Text, DateTime ImportedUtc);
+
+/// <summary>Réglages de l'import : fichier copie de tPostIT, couleur des RSE, suppression dans la copie.</summary>
+public sealed record ResumeSettings(string FilePath, int RseColor, bool DeleteImported)
 {
-    public string Table { get; set; } = "";
-    public string PatientColumn { get; set; } = "";
-    public List<string> Fields { get; set; } = new();
-    /// <summary>Nouvel import chaque nuit (après 3 h), pour suivre ce qui est écrit dans StudioV.</summary>
-    public bool Nightly { get; set; } = true;
-    public bool IsComplete => Table.Length > 0 && PatientColumn.Length > 0 && Fields.Count > 0;
+    /// <summary>Couleur de fond des post-it RSE dans StudioV (vert clair).</summary>
+    public const int DefaultRseColor = 12648392;
 }
 
 /// <summary>Résultat d'un import.</summary>
-public sealed record ResumeImportResult(int Read, int Added, int Changed, int Unchanged, int Removed, int Rtf, int Skipped, TimeSpan Duration)
+public sealed record ResumeImportResult(int Read, int Added, int Changed, int Unchanged, int Rse, int Formatted, int Skipped, int Deleted, bool DeleteAsked, TimeSpan Duration)
 {
-    public string Summary => $"{Read:N0} textes lus : {Added:N0} nouveaux, {Changed:N0} modifiés, {Unchanged:N0} identiques, {Removed:N0} retirés"
-        + (Skipped > 0 ? $", {Skipped:N0} lignes sans numéro de patient ignorées" : "")
-        + (Rtf > 0 ? $", dont {Rtf:N0} en RTF (mise en forme Word, gardée telle quelle)" : "")
+    public string Summary => $"{Read:N0} post-it lus : {Added:N0} nouveaux, {Changed:N0} modifiés, {Unchanged:N0} déjà là ; {Rse:N0} RSE (couleur)"
+        + (Formatted > 0 ? $", {Formatted:N0} avec mise en forme (gardée telle quelle)" : "")
+        + (Skipped > 0 ? $", {Skipped:N0} vides ou sans patient laissés dans le fichier" : "")
+        + (DeleteAsked ? $" ; {Deleted:N0} supprimés du fichier copie" : "")
         + $" ({Duration.TotalSeconds:0.#} s).";
 }
 
-public sealed record ResumeText(string Field, string Text, DateTime ImportedUtc);
-
-/// <summary>Chiffres de la base des résumés (sans contenu).</summary>
-public sealed record ResumeStats(int Patients, int Texts, long Characters, Dictionary<string, int> PerField, DateTime? LastImportUtc, string LastSummary, string LastError);
+/// <summary>Chiffres de la copie (sans contenu).</summary>
+public sealed record ResumeStats(int PostIts, int Patients, int Rse, int RsePatients, long Characters, int MinNumPI, int MaxNumPI,
+    DateTime? LastImportUtc, string LastSummary, string LastError);
 
 /// <summary>
-/// Copie des résumés de StudioV sur le serveur du cabinet (data\resumes.db), lue dans Access en lecture seule. Données
-/// médicales nominatives : elles restent sur le serveur du cabinet. Les futures modifications faites dans EyeChat iront
-/// dans une table à part, jamais écrasées par l'import.
+/// Post-it de StudioV copiés sur le serveur du cabinet (data\resumes.db), un par NumPI : base du futur post-it résumé.
+/// Données médicales nominatives : elles restent sur le serveur du cabinet. Un import ajoute ou met à jour, il ne retire
+/// jamais rien (les post-it importés sont supprimés du fichier copie, pas d'ici).
 /// </summary>
 public sealed class ResumeStore
 {
@@ -49,8 +50,10 @@ public sealed class ResumeStore
         using var cmd = c.CreateCommand();
         cmd.CommandText = """
             PRAGMA journal_mode=WAL;
-            CREATE TABLE IF NOT EXISTS resume (patient_id INTEGER NOT NULL, field TEXT NOT NULL, text TEXT NOT NULL, hash TEXT NOT NULL,
-                imported_utc TEXT NOT NULL, PRIMARY KEY (patient_id, field));
+            DROP TABLE IF EXISTS resume;
+            CREATE TABLE IF NOT EXISTS postit (num_pi INTEGER PRIMARY KEY, patient_id INTEGER NOT NULL, date_pi TEXT, color INTEGER,
+                text TEXT NOT NULL, hash TEXT NOT NULL, imported_utc TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS postit_patient ON postit(patient_id);
             CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             """;
         cmd.ExecuteNonQuery();
@@ -59,9 +62,17 @@ public sealed class ResumeStore
     private SqliteConnection Open() { var c = new SqliteConnection(_connectionString); c.Open(); return c; }
     private static string U(DateTime utc) => utc.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
     private static DateTime P(string s) => DateTime.Parse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
-    private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    private static string Hash(StudioPostIt p) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+        $"{p.Patient}|{p.Date?.ToString("s", CultureInfo.InvariantCulture)}|{p.Color}|{p.Text}")));
 
-    private string? Meta(SqliteConnection c, string key)
+    /// <summary>Texte mis en forme (RTF ou texte enrichi Access en HTML).</summary>
+    public static bool IsFormatted(string text)
+    {
+        var t = text.TrimStart();
+        return t.StartsWith("{\\rtf", StringComparison.Ordinal) || t.StartsWith("<div", StringComparison.OrdinalIgnoreCase) || t.StartsWith("<font", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? Meta(SqliteConnection c, string key)
     {
         using var cmd = c.CreateCommand();
         cmd.CommandText = "SELECT value FROM meta WHERE key = $k";
@@ -79,16 +90,22 @@ public sealed class ResumeStore
         cmd.ExecuteNonQuery();
     }
 
-    public ResumeMapping? Mapping()
+    public ResumeSettings Settings()
     {
         using var c = Open();
-        return Meta(c, "mapping") is { } json ? JsonSerializer.Deserialize<ResumeMapping>(json) : null;
+        return new ResumeSettings(Meta(c, "file_path") ?? "",
+            int.TryParse(Meta(c, "rse_color"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var color) ? color : ResumeSettings.DefaultRseColor,
+            Meta(c, "delete_imported") != "false");
     }
 
-    public void SaveMapping(ResumeMapping mapping)
+    public void SaveSettings(ResumeSettings settings)
     {
         using var c = Open();
-        SetMeta(c, null, "mapping", JsonSerializer.Serialize(mapping));
+        using var t = c.BeginTransaction();
+        SetMeta(c, t, "file_path", settings.FilePath.Trim());
+        SetMeta(c, t, "rse_color", settings.RseColor.ToString(CultureInfo.InvariantCulture));
+        SetMeta(c, t, "delete_imported", settings.DeleteImported ? "true" : "false");
+        t.Commit();
     }
 
     public void RecordError(string message)
@@ -98,98 +115,112 @@ public sealed class ResumeStore
         SetMeta(c, null, "last_error_utc", U(DateTime.UtcNow));
     }
 
+    public void RecordSummary(string summary)
+    {
+        using var c = Open();
+        SetMeta(c, null, "last_summary", summary);
+    }
+
     /// <summary>
-    /// Remplace la copie par ce qui vient d'être lu : textes nouveaux ou modifiés enregistrés, textes disparus de StudioV retirés.
+    /// Ajoute ou met à jour les post-it lus (par NumPI). Renvoie le résultat et les NumPI désormais identiques ici,
+    /// les seuls qu'on peut retirer du fichier copie.
     /// </summary>
-    public async Task<ResumeImportResult> ReplaceAsync(IEnumerable<(int Patient, string Field, string Text)> rows, int skipped, CancellationToken ct = default)
+    public async Task<(ResumeImportResult Result, List<int> Stored)> UpsertAsync(IEnumerable<StudioPostIt> rows, int rseColor, CancellationToken ct = default)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         await Gate.WaitAsync(ct);
         try
         {
             using var c = Open();
-            var existing = new Dictionary<(int, string), string>();
+            var existing = new Dictionary<int, string>();
             using (var read = c.CreateCommand())
             {
-                read.CommandText = "SELECT patient_id, field, hash FROM resume";
+                read.CommandText = "SELECT num_pi, hash FROM postit";
                 using var r = read.ExecuteReader();
-                while (r.Read()) existing[(r.GetInt32(0), r.GetString(1))] = r.GetString(2);
+                while (r.Read()) existing[r.GetInt32(0)] = r.GetString(1);
             }
             using var t = c.BeginTransaction();
             var now = U(DateTime.UtcNow);
-            int readCount = 0, added = 0, changed = 0, unchanged = 0, rtf = 0;
-            var seen = new HashSet<(int, string)>();
+            int readCount = 0, added = 0, changed = 0, unchanged = 0, rse = 0, formatted = 0, skipped = 0;
+            var stored = new List<int>();
+            var seen = new HashSet<int>();
             using var upsert = c.CreateCommand();
             upsert.Transaction = t;
             upsert.CommandText = """
-                INSERT INTO resume(patient_id, field, text, hash, imported_utc) VALUES($p, $f, $t, $h, $u)
-                ON CONFLICT(patient_id, field) DO UPDATE SET text = excluded.text, hash = excluded.hash, imported_utc = excluded.imported_utc
+                INSERT INTO postit(num_pi, patient_id, date_pi, color, text, hash, imported_utc) VALUES($n, $p, $d, $c, $t, $h, $u)
+                ON CONFLICT(num_pi) DO UPDATE SET patient_id = excluded.patient_id, date_pi = excluded.date_pi, color = excluded.color,
+                    text = excluded.text, hash = excluded.hash, imported_utc = excluded.imported_utc
                 """;
-            var pP = upsert.Parameters.Add("$p", SqliteType.Integer); var pF = upsert.Parameters.Add("$f", SqliteType.Text);
+            var pN = upsert.Parameters.Add("$n", SqliteType.Integer); var pP = upsert.Parameters.Add("$p", SqliteType.Integer);
+            var pD = upsert.Parameters.Add("$d", SqliteType.Text); var pC = upsert.Parameters.Add("$c", SqliteType.Integer);
             var pT = upsert.Parameters.Add("$t", SqliteType.Text); var pH = upsert.Parameters.Add("$h", SqliteType.Text);
             var pU = upsert.Parameters.Add("$u", SqliteType.Text);
-            foreach (var (patient, field, text) in rows)
+            foreach (var row in rows)
             {
                 ct.ThrowIfCancellationRequested();
-                if (patient <= 0 || string.IsNullOrWhiteSpace(text)) continue;
-                var key = (patient, field);
-                if (!seen.Add(key)) continue; // doublon dans Access : la première ligne compte
+                if (row.NumPI <= 0 || row.Patient <= 0 || string.IsNullOrWhiteSpace(row.Text) || !seen.Add(row.NumPI)) { skipped++; continue; }
                 readCount++;
-                if (text.TrimStart().StartsWith("{\\rtf", StringComparison.Ordinal)) rtf++;
-                var hash = Hash(text);
-                if (existing.TryGetValue(key, out var old) && old == hash) { unchanged++; continue; }
-                if (existing.ContainsKey(key)) changed++; else added++;
-                pP.Value = patient; pF.Value = field; pT.Value = text; pH.Value = hash; pU.Value = now;
+                if (row.Color == rseColor) rse++;
+                if (IsFormatted(row.Text)) formatted++;
+                var hash = Hash(row);
+                stored.Add(row.NumPI);
+                if (existing.TryGetValue(row.NumPI, out var old) && old == hash) { unchanged++; continue; }
+                if (existing.ContainsKey(row.NumPI)) changed++; else added++;
+                pN.Value = row.NumPI; pP.Value = row.Patient; pD.Value = row.Date is DateTime d ? d.ToString("s", CultureInfo.InvariantCulture) : DBNull.Value;
+                pC.Value = row.Color is int color ? color : DBNull.Value; pT.Value = row.Text; pH.Value = hash; pU.Value = now;
                 upsert.ExecuteNonQuery();
             }
-            var removed = 0;
-            using (var delete = c.CreateCommand())
-            {
-                delete.Transaction = t;
-                delete.CommandText = "DELETE FROM resume WHERE patient_id = $p AND field = $f";
-                var dP = delete.Parameters.Add("$p", SqliteType.Integer); var dF = delete.Parameters.Add("$f", SqliteType.Text);
-                foreach (var key in existing.Keys.Where(k => !seen.Contains(k)))
-                {
-                    dP.Value = key.Item1; dF.Value = key.Item2;
-                    removed += delete.ExecuteNonQuery();
-                }
-            }
-            var result = new ResumeImportResult(readCount, added, changed, unchanged, removed, rtf, skipped, clock.Elapsed);
+            var result = new ResumeImportResult(readCount, added, changed, unchanged, rse, formatted, skipped, 0, false, clock.Elapsed);
             SetMeta(c, t, "last_import_utc", now);
             SetMeta(c, t, "last_summary", result.Summary);
             SetMeta(c, t, "last_error", "");
             t.Commit();
-            return result;
+            return (result, stored);
         }
         finally { Gate.Release(); }
     }
 
-    /// <summary>Résumé d'un patient (toutes ses colonnes).</summary>
-    public List<ResumeText> For(int patientId)
+    /// <summary>Post-it d'un patient, du plus récent au plus ancien.</summary>
+    public List<ImportedPostIt> For(int patientId)
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT field, text, imported_utc FROM resume WHERE patient_id = $p ORDER BY field";
+        cmd.CommandText = "SELECT num_pi, date_pi, color, text, imported_utc FROM postit WHERE patient_id = $p ORDER BY date_pi DESC, num_pi DESC";
         cmd.Parameters.AddWithValue("$p", patientId);
         using var r = cmd.ExecuteReader();
-        var list = new List<ResumeText>();
-        while (r.Read()) list.Add(new ResumeText(r.GetString(0), r.GetString(1), P(r.GetString(2))));
+        var list = new List<ImportedPostIt>();
+        while (r.Read())
+            list.Add(new ImportedPostIt(r.GetInt32(0), r.IsDBNull(1) ? null : DateTime.Parse(r.GetString(1), CultureInfo.InvariantCulture),
+                r.IsDBNull(2) ? null : r.GetInt32(2), r.GetString(3), P(r.GetString(4))));
         return list;
+    }
+
+    /// <summary>NumPI présents ici, avec leur couleur (comparaison avec StudioV).</summary>
+    public Dictionary<int, int?> NumPIs()
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT num_pi, color FROM postit";
+        using var r = cmd.ExecuteReader();
+        var all = new Dictionary<int, int?>();
+        while (r.Read()) all[r.GetInt32(0)] = r.IsDBNull(1) ? null : r.GetInt32(1);
+        return all;
     }
 
     public ResumeStats Stats()
     {
+        var rseColor = Settings().RseColor;
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT field, COUNT(*), COUNT(DISTINCT patient_id), SUM(LENGTH(text)) FROM resume GROUP BY field";
-        var perField = new Dictionary<string, int>();
-        long characters = 0; int texts = 0;
-        using (var r = cmd.ExecuteReader())
-            while (r.Read()) { perField[r.GetString(0)] = r.GetInt32(1); texts += r.GetInt32(1); characters += r.IsDBNull(3) ? 0 : r.GetInt64(3); }
-        using var patients = c.CreateCommand();
-        patients.CommandText = "SELECT COUNT(DISTINCT patient_id) FROM resume";
-        var count = Convert.ToInt32(patients.ExecuteScalar(), CultureInfo.InvariantCulture);
-        return new ResumeStats(count, texts, characters, perField, Meta(c, "last_import_utc") is { } last ? P(last) : null,
-            Meta(c, "last_summary") ?? "", Meta(c, "last_error") ?? "");
+        cmd.CommandText = """
+            SELECT COUNT(*), COUNT(DISTINCT patient_id), SUM(color = $c), COUNT(DISTINCT CASE WHEN color = $c THEN patient_id END),
+                   COALESCE(SUM(LENGTH(text)), 0), COALESCE(MIN(num_pi), 0), COALESCE(MAX(num_pi), 0) FROM postit
+            """;
+        cmd.Parameters.AddWithValue("$c", rseColor);
+        using var r = cmd.ExecuteReader();
+        r.Read();
+        int I(int i) => r.IsDBNull(i) ? 0 : Convert.ToInt32(r.GetValue(i), CultureInfo.InvariantCulture);
+        return new ResumeStats(I(0), I(1), I(2), I(3), r.GetInt64(4), I(5), I(6),
+            Meta(c, "last_import_utc") is { } last ? P(last) : null, Meta(c, "last_summary") ?? "", Meta(c, "last_error") ?? "");
     }
 }

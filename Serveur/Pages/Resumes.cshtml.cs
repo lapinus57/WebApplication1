@@ -1,5 +1,4 @@
 using ChatServeur.Resumes;
-using EyeChat.Fundus;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -7,71 +6,82 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace Serveur.Pages;
 
 /// <summary>
-/// Import des résumés des patients depuis StudioV (base Access, lecture seule) vers le serveur du cabinet (data\resumes.db).
-/// Première étape du post-it « résumé » : la présentation sur les postes viendra ensuite.
+/// Import des post-it de StudioV (résumés RSE) depuis un fichier copie de la table tPostIT, vers le serveur du cabinet
+/// (data\resumes.db). La base de StudioV n'est jamais modifiée ; seules les lignes importées sont retirées du fichier copie.
 /// </summary>
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class ResumesModel(ResumeStore store, IResumeSource source, ILogger<ResumesModel> logger) : PageModel
 {
-    [BindProperty(SupportsGet = true)] public string Table { get; set; } = "";
-    [BindProperty] public string PatientColumn { get; set; } = "";
-    [BindProperty] public List<string> Fields { get; set; } = new();
-    [BindProperty] public bool Nightly { get; set; } = true;
+    [BindProperty] public string FilePath { get; set; } = "";
+    [BindProperty] public int RseColor { get; set; } = ResumeSettings.DefaultRseColor;
+    [BindProperty] public bool DeleteImported { get; set; } = true;
     [BindProperty(SupportsGet = true)] public int? Patient { get; set; }
 
-    public List<string> Tables { get; private set; } = new();
-    public List<FoField> Columns { get; private set; } = new();
-    public ResumeStats Stats { get; private set; } = new(0, 0, 0, new(), null, "", "");
-    public List<ResumeText> PatientTexts { get; private set; } = new();
+    public ResumeStats Stats { get; private set; } = null!;
+    public List<ImportedPostIt> PatientPostIts { get; private set; } = new();
+    public ResumeComparison? Comparison { get; private set; }
+    public string StudioPath { get; private set; } = "";
     public string Notice { get; private set; } = "";
     public string Error { get; private set; } = "";
-    public bool Suggested { get; private set; }
 
-    public void OnGet() => Load(fromSaved: true);
+    public void OnGet()
+    {
+        var s = store.Settings();
+        FilePath = s.FilePath; RseColor = s.RseColor; DeleteImported = s.DeleteImported;
+        Load();
+    }
 
-    /// <summary>Tables, colonnes et réglages : enregistrés, sinon proposés d'après la base.</summary>
-    private void Load(bool fromSaved)
+    private void Load()
     {
         Stats = store.Stats();
-        IReadOnlyList<FoField> schema;
-        try { schema = source.Schema(); }
-        catch (Exception ex) { Error = "Base Access de StudioV illisible : " + ex.Message + " (page Réglages Access)."; schema = Array.Empty<FoField>(); }
-        Tables = schema.Select(f => f.Table).Distinct().OrderBy(t => t).ToList();
-        if (fromSaved)
-        {
-            var saved = store.Mapping();
-            var mapping = saved ?? ResumeImport.Suggest(schema);
-            Suggested = saved == null && mapping.IsComplete;
-            if (Table.Length == 0 || Table == mapping.Table)
-            {
-                Table = mapping.Table; PatientColumn = mapping.PatientColumn; Fields = mapping.Fields; Nightly = saved?.Nightly ?? true;
-            }
-        }
-        Columns = schema.Where(f => f.Table == Table).OrderBy(f => f.Name).ToList();
-        if (Patient is int id && id > 0) PatientTexts = store.For(id);
+        try { StudioPath = source.StudioDatabasePath(); } catch (Exception) { StudioPath = ""; }
+        if (Patient is int id && id > 0) PatientPostIts = store.For(id);
     }
+
+    private ResumeSettings Current() => new((FilePath ?? "").Trim().Trim('"'), RseColor > 0 ? RseColor : ResumeSettings.DefaultRseColor, DeleteImported);
 
     public async Task<IActionResult> OnPostImportAsync(CancellationToken ct)
     {
-        var mapping = new ResumeMapping { Table = Table ?? "", PatientColumn = PatientColumn ?? "", Fields = (Fields ?? new()).Distinct().ToList(), Nightly = Nightly };
+        var settings = Current();
+        store.SaveSettings(settings);
+        FilePath = settings.FilePath; RseColor = settings.RseColor;
         try
         {
-            store.SaveMapping(mapping);
-            var result = await ResumeImport.RunAsync(source, store, mapping, ct);
-            logger.LogInformation("Résumés importés par {User} : {Summary}", User.Identity?.Name, result.Summary);
+            var result = await ResumeImport.RunAsync(source, store, settings, ct);
+            logger.LogInformation("Post-it de StudioV importés par {User} : {Summary}", User.Identity?.Name, result.Summary);
             Notice = "Import terminé : " + result.Summary;
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { Error = "Import impossible : " + ex.Message; }
-        Load(fromSaved: false);
+        ModelState.Clear();
+        Load();
         return Page();
     }
 
     public IActionResult OnPostSave()
     {
-        store.SaveMapping(new ResumeMapping { Table = Table ?? "", PatientColumn = PatientColumn ?? "", Fields = (Fields ?? new()).Distinct().ToList(), Nightly = Nightly });
+        var settings = Current();
+        store.SaveSettings(settings);
+        FilePath = settings.FilePath; RseColor = settings.RseColor;
         Notice = "Réglages enregistrés.";
-        Load(fromSaved: false);
+        ModelState.Clear();
+        Load();
+        return Page();
+    }
+
+    /// <summary>Compare les NumPI de StudioV (lecture seule, sans texte) avec ceux déjà dans EyeChat.</summary>
+    public async Task<IActionResult> OnPostCompareAsync(CancellationToken ct)
+    {
+        var settings = store.Settings();
+        FilePath = settings.FilePath; RseColor = settings.RseColor; DeleteImported = settings.DeleteImported;
+        try
+        {
+            var studio = await Task.Run(() => source.StudioNumPIs(ct), ct);
+            Comparison = ResumeImport.Compare(studio, store.NumPIs(), settings.RseColor);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { Error = "Comparaison impossible (base de StudioV) : " + ex.Message; }
+        ModelState.Clear();
+        Load();
         return Page();
     }
 }

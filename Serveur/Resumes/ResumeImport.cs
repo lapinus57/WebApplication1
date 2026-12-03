@@ -1,85 +1,179 @@
+using System.Data;
 using System.Data.OleDb;
 using System.Globalization;
 using EyeChat.Data;
-using EyeChat.Fundus;
 
 namespace ChatServeur.Resumes;
 
-/// <summary>Lecture des résumés dans la base de StudioV (remplaçable dans les tests).</summary>
+/// <summary>Accès aux post-it de StudioV (remplaçable dans les tests).</summary>
 public interface IResumeSource
 {
-    /// <summary>Tables et colonnes de la base (sans contenu).</summary>
-    IReadOnlyList<FoField> Schema();
-    /// <summary>Textes des colonnes choisies, par patient ; <paramref name="skipped"/> : lignes sans numéro de patient lisible.</summary>
-    List<(int Patient, string Field, string Text)> Read(ResumeMapping mapping, out int skipped, CancellationToken ct);
+    /// <summary>Base Access de StudioV (jamais modifiée) : le fichier copie doit être un autre fichier.</summary>
+    string StudioDatabasePath();
+    /// <summary>Post-it du fichier copie (table tPostIT importée par le cabinet).</summary>
+    List<StudioPostIt> ReadFile(string path, CancellationToken ct);
+    /// <summary>Retire ces NumPI du fichier copie ; renvoie le nombre de lignes supprimées.</summary>
+    int DeleteFromFile(string path, IReadOnlyCollection<int> numPIs, CancellationToken ct);
+    /// <summary>NumPI et couleur de tous les post-it de StudioV, lus en lecture seule (sans texte).</summary>
+    Dictionary<int, int?> StudioNumPIs(CancellationToken ct);
 }
 
-/// <summary>Base Access de StudioV, ouverte en lecture seule avec les réglages Access du serveur.</summary>
+/// <summary>Fichiers Access : la copie (lecture, puis suppression des lignes importées) et StudioV (lecture seule).</summary>
 public sealed class AccessResumeSource(ChatServeur.Fundus.FoAccessReader reader) : IResumeSource
 {
-    public IReadOnlyList<FoField> Schema() => reader.Inspect();
+    private const string Table = "tPostIT";
+    private static readonly string[] Required = { "NumPI", "CodePat", "MessageText" };
 
-    public List<(int Patient, string Field, string Text)> Read(ResumeMapping mapping, out int skipped, CancellationToken ct)
+    public string StudioDatabasePath() => reader.DescribeSource().Path;
+
+    /// <summary>Ouvre le fichier copie : d'abord sans sécurité (fichier créé par Access), sinon avec celle de StudioV.</summary>
+    private OleDbConnection OpenCopy(string path, bool write)
     {
-        static string Q(string name) => "[" + name.Replace("]", "]]") + "]";
-        using var connection = ReadOnlyAccess.Open(reader.AccessOptions());
+        if (!File.Exists(path)) throw new FileNotFoundException("Fichier introuvable pour le serveur : " + path + " (chemin vu depuis le serveur, droits du compte du service).");
+        var studio = reader.AccessOptions();
+        Exception? first = null;
+        foreach (var options in new[] { studio with { DatabasePath = path, WorkgroupPath = "", UserName = "", Password = "" }, studio with { DatabasePath = path } })
+        {
+            try
+            {
+                return write ? OpenWritable(options) : ReadOnlyAccess.Open(options);
+            }
+            catch (Exception ex) when (ex is OleDbException or InvalidOperationException) { first ??= ex; }
+        }
+        throw first!;
+    }
+
+    /// <summary>Comme <see cref="ReadOnlyAccess.Open"/>, mais en écriture : réservé au fichier copie.</summary>
+    private static OleDbConnection OpenWritable(AccessReadOptions options)
+    {
+        foreach (var provider in new[] { options.Provider, "Microsoft.ACE.OLEDB.16.0", "Microsoft.ACE.OLEDB.12.0" }
+            .Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var builder = new OleDbConnectionStringBuilder { Provider = provider, DataSource = options.DatabasePath };
+            builder["Persist Security Info"] = false;
+            if (!string.IsNullOrWhiteSpace(options.WorkgroupPath)) builder["Jet OLEDB:System Database"] = options.WorkgroupPath;
+            if (!string.IsNullOrWhiteSpace(options.UserName)) builder["User ID"] = options.UserName;
+            if (!string.IsNullOrWhiteSpace(options.Password)) builder["Password"] = options.Password;
+            var connection = new OleDbConnection(builder.ConnectionString);
+            try { connection.Open(); return connection; }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("not registered", StringComparison.OrdinalIgnoreCase)) { connection.Dispose(); }
+            catch { connection.Dispose(); throw; }
+        }
+        throw new InvalidOperationException("Aucun fournisseur Access OLE DB compatible pour écrire dans le fichier copie.");
+    }
+
+    private static string FindTable(OleDbConnection connection)
+    {
+        var tables = connection.GetOleDbSchemaTable(OleDbSchemaGuid.Tables, new object?[] { null, null, null, "TABLE" })!.Rows.Cast<DataRow>()
+            .Select(r => Convert.ToString(r["TABLE_NAME"]) ?? "").Where(n => n.Length > 0 && !n.StartsWith("MSys", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(n => string.Equals(n, Table, StringComparison.OrdinalIgnoreCase) ? 0 : 1).ToList();
+        foreach (var table in tables)
+        {
+            var columns = connection.GetOleDbSchemaTable(OleDbSchemaGuid.Columns, new object?[] { null, null, table, null })!.Rows.Cast<DataRow>()
+                .Select(r => Convert.ToString(r["COLUMN_NAME"]) ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (Required.All(columns.Contains)) return table;
+        }
+        throw new InvalidDataException("Aucune table avec les colonnes NumPI, CodePat et MessageText dans ce fichier.");
+    }
+
+    private static int? Int(object value)
+    {
+        if (value is DBNull) return null;
+        try { return Convert.ToInt32(value, CultureInfo.InvariantCulture); } catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException) { return null; }
+    }
+
+    public List<StudioPostIt> ReadFile(string path, CancellationToken ct)
+    {
+        using var connection = OpenCopy(path, write: false);
+        var table = FindTable(connection);
         using var command = connection.CreateCommand();
-        command.CommandText = $"SELECT {Q(mapping.PatientColumn)}, {string.Join(", ", mapping.Fields.Select(Q))} FROM {Q(mapping.Table)}";
+        command.CommandText = $"SELECT * FROM [{table}]";
         using var r = command.ExecuteReader()!;
-        var rows = new List<(int, string, string)>();
-        skipped = 0;
+        int Column(string name) { for (var i = 0; i < r.FieldCount; i++) if (string.Equals(r.GetName(i), name, StringComparison.OrdinalIgnoreCase)) return i; return -1; }
+        int num = Column("NumPI"), pat = Column("CodePat"), date = Column("DatePI"), color = Column("CouleurFond"), text = Column("MessageText");
+        var rows = new List<StudioPostIt>();
         while (r.Read())
         {
             ct.ThrowIfCancellationRequested();
-            var raw = r.IsDBNull(0) ? "" : Convert.ToString(r.GetValue(0), CultureInfo.InvariantCulture) ?? "";
-            if (!int.TryParse(raw.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var patient) || patient <= 0) { skipped++; continue; }
-            for (var i = 0; i < mapping.Fields.Count; i++)
-            {
-                if (r.IsDBNull(i + 1)) continue;
-                var text = Convert.ToString(r.GetValue(i + 1), CultureInfo.InvariantCulture) ?? "";
-                if (text.Trim().Length > 0) rows.Add((patient, mapping.Fields[i], text));
-            }
+            rows.Add(new StudioPostIt(Int(r.GetValue(num)) ?? 0, Int(r.GetValue(pat)) ?? 0,
+                date >= 0 && r.GetValue(date) is DateTime d ? d : null, color >= 0 ? Int(r.GetValue(color)) : null,
+                r.IsDBNull(text) ? "" : Convert.ToString(r.GetValue(text), CultureInfo.InvariantCulture) ?? ""));
         }
         return rows;
     }
+
+    public int DeleteFromFile(string path, IReadOnlyCollection<int> numPIs, CancellationToken ct)
+    {
+        using var connection = OpenCopy(path, write: true);
+        var table = FindTable(connection);
+        var deleted = 0;
+        foreach (var chunk in numPIs.Chunk(200))
+        {
+            ct.ThrowIfCancellationRequested();
+            using var command = connection.CreateCommand();
+            command.CommandText = $"DELETE FROM [{table}] WHERE [NumPI] IN ({string.Join(",", chunk.Select(n => n.ToString(CultureInfo.InvariantCulture)))})";
+            deleted += command.ExecuteNonQuery();
+        }
+        return deleted;
+    }
+
+    public Dictionary<int, int?> StudioNumPIs(CancellationToken ct)
+    {
+        using var connection = ReadOnlyAccess.Open(reader.AccessOptions());
+        using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT [NumPI], [CouleurFond] FROM [{Table}]";
+        using var r = command.ExecuteReader()!;
+        var all = new Dictionary<int, int?>();
+        while (r.Read())
+        {
+            ct.ThrowIfCancellationRequested();
+            if (Int(r.GetValue(0)) is int n) all[n] = Int(r.GetValue(1));
+        }
+        return all;
+    }
+}
+
+/// <summary>Comparaison des NumPI entre StudioV et la copie d'EyeChat (nombres seulement).</summary>
+public sealed record ResumeComparison(int Studio, int StudioRse, int Both, int OnlyStudio, int OnlyStudioRse, int OnlyEyeChat, List<int> MissingRseSample)
+{
+    public string Summary => $"StudioV : {Studio:N0} post-it dont {StudioRse:N0} RSE. Dans les deux : {Both:N0}. "
+        + $"Pas encore dans EyeChat : {OnlyStudio:N0} (dont {OnlyStudioRse:N0} RSE). Dans EyeChat mais plus dans StudioV : {OnlyEyeChat:N0}.";
 }
 
 public static class ResumeImport
 {
-    /// <summary>Colonnes de texte d'Access (texte court et mémo).</summary>
-    public static bool IsText(FoField field) => field.DataType is 130 or 129 or 202 or 203 or 200 or 201;
-
-    private static readonly string[] PatientColumns = { "Code patient", "Code Patient", "CodePatient", "N° patient", "Num patient", "IdPatient", "Patient" };
-    private static readonly string[] ResumeColumns = { "RSE", "ROD", "ROG" };
-
-    /// <summary>
-    /// Proposition : la table qui a des colonnes « RSE », « ROD » ou « ROG » (vues dans les résumés), sinon une table dont le nom
-    /// évoque un résumé ; colonne du patient par son nom habituel dans StudioV.
-    /// </summary>
-    public static ResumeMapping Suggest(IReadOnlyList<FoField> schema)
+    /// <summary>Même fichier ? Chemins identiques, ou même nom, même taille et même date de modification.</summary>
+    public static bool SameFile(string a, string b)
     {
-        var tables = schema.GroupBy(f => f.Table).ToList();
-        var best = tables.Select(t => (Table: t.Key, Fields: t.ToList(),
-                Score: t.Count(f => ResumeColumns.Contains(f.Name, StringComparer.OrdinalIgnoreCase)) * 10
-                    + (t.Key.Contains("sum", StringComparison.OrdinalIgnoreCase) || t.Key.Contains("rsm", StringComparison.OrdinalIgnoreCase) ? 3 : 0)))
-            .Where(t => t.Score > 0).OrderByDescending(t => t.Score).FirstOrDefault();
-        if (best.Table == null) return new ResumeMapping();
-        var patient = PatientColumns.Select(n => best.Fields.FirstOrDefault(f => f.Name.Equals(n, StringComparison.OrdinalIgnoreCase))?.Name)
-            .FirstOrDefault(n => n != null) ?? "";
-        var fields = best.Fields.Where(f => ResumeColumns.Contains(f.Name, StringComparer.OrdinalIgnoreCase)).Select(f => f.Name).ToList();
-        if (fields.Count == 0) fields = best.Fields.Where(f => IsText(f) && f.Name != patient).Select(f => f.Name).ToList();
-        return new ResumeMapping { Table = best.Table, PatientColumn = patient, Fields = fields };
-    }
-
-    /// <summary>Lit les résumés dans StudioV et met à jour la copie du serveur.</summary>
-    public static async Task<ResumeImportResult> RunAsync(IResumeSource source, ResumeStore store, ResumeMapping mapping, CancellationToken ct = default)
-    {
-        if (!mapping.IsComplete) throw new InvalidOperationException("Choisissez la table, la colonne du patient et au moins une colonne de texte.");
+        if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b)) return false;
         try
         {
-            int skipped = 0;
-            var rows = await Task.Run(() => source.Read(mapping, out skipped, ct), ct);
-            return await store.ReplaceAsync(rows, skipped, ct);
+            if (string.Equals(Path.GetFullPath(a.Trim()), Path.GetFullPath(b.Trim()), StringComparison.OrdinalIgnoreCase)) return true;
+            FileInfo fa = new(a.Trim()), fb = new(b.Trim());
+            return fa.Exists && fb.Exists && string.Equals(fa.Name, fb.Name, StringComparison.OrdinalIgnoreCase)
+                && fa.Length == fb.Length && fa.LastWriteTimeUtc == fb.LastWriteTimeUtc;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>
+    /// Importe les post-it du fichier copie, puis (si demandé) supprime de ce fichier ceux qui sont bien enregistrés.
+    /// Refusé si le fichier est la base de StudioV : on ne touche jamais aux post-it de StudioV.
+    /// </summary>
+    public static async Task<ResumeImportResult> RunAsync(IResumeSource source, ResumeStore store, ResumeSettings settings, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(settings.FilePath)) throw new InvalidOperationException("Indiquez le chemin du fichier copie (par exemple Tpostit.accdb).");
+        if (SameFile(settings.FilePath, source.StudioDatabasePath()))
+            throw new InvalidOperationException("Ce fichier est la base de StudioV : import refusé. Indiquez le fichier copie (Tpostit.accdb).");
+        try
+        {
+            var rows = await Task.Run(() => source.ReadFile(settings.FilePath, ct), ct);
+            var (result, stored) = await store.UpsertAsync(rows, settings.RseColor, ct);
+            if (!settings.DeleteImported) return result;
+            var deleted = await Task.Run(() => source.DeleteFromFile(settings.FilePath, stored, ct), ct);
+            result = result with { Deleted = deleted, DeleteAsked = true };
+            store.RecordSummary(result.Summary);
+            return result;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -87,34 +181,12 @@ public static class ResumeImport
             throw;
         }
     }
-}
 
-/// <summary>Import automatique chaque nuit (après 3 h 30), si c'est coché sur la page Résumés.</summary>
-public sealed class ResumeNightly(IServiceScopeFactory scopes, ResumeStore store, ILogger<ResumeNightly> logger) : BackgroundService
-{
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    public static ResumeComparison Compare(Dictionary<int, int?> studio, Dictionary<int, int?> eyeChat, int rseColor)
     {
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            try { await Task.Delay(TimeSpan.FromMinutes(20), stoppingToken); } catch (OperationCanceledException) { return; }
-            try
-            {
-                var mapping = store.Mapping();
-                var now = DateTime.Now;
-                if (mapping is not { Nightly: true, IsComplete: true } || now.Hour < 3 || now.Hour >= 6) continue;
-                if (store.Stats().LastImportUtc is DateTime last && last.ToLocalTime().Date == now.Date) continue;
-                using var scope = scopes.CreateScope();
-                var source = scope.ServiceProvider.GetRequiredService<IResumeSource>();
-                var result = await ResumeImport.RunAsync(source, store, mapping, stoppingToken);
-                logger.LogInformation("Résumés importés cette nuit : {Summary}", result.Summary);
-                ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Timing, "resumes.import", "", result.Duration.TotalMilliseconds);
-            }
-            catch (OperationCanceledException) { return; }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Import des résumés impossible cette nuit.");
-                ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Error, "resumes.import", EyeChat.Telemetry.TelemetryScrub.Error(ex));
-            }
-        }
+        var missing = studio.Keys.Where(n => !eyeChat.ContainsKey(n)).ToList();
+        return new ResumeComparison(studio.Count, studio.Count(s => s.Value == rseColor), studio.Keys.Count(eyeChat.ContainsKey), missing.Count,
+            missing.Count(n => studio[n] == rseColor), eyeChat.Keys.Count(n => !studio.ContainsKey(n)),
+            missing.Where(n => studio[n] == rseColor).Order().Take(30).ToList());
     }
 }
