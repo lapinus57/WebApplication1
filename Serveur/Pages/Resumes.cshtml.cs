@@ -16,6 +16,8 @@ public sealed class ResumesModel(ResumeStore store, IResumeSource source, ILogge
     [BindProperty] public string FilePath { get; set; } = "";
     [BindProperty] public int RseColor { get; set; } = ResumeSettings.DefaultRseColor;
     [BindProperty] public bool DeleteImported { get; set; } = true;
+    [BindProperty] public bool RseOnly { get; set; } = true;
+    public int Others { get; private set; }
     [BindProperty(SupportsGet = true)] public int? Patient { get; set; }
 
     public ResumeStats Stats { get; private set; } = null!;
@@ -28,18 +30,19 @@ public sealed class ResumesModel(ResumeStore store, IResumeSource source, ILogge
     public void OnGet()
     {
         var s = store.Settings();
-        FilePath = s.FilePath; RseColor = s.RseColor; DeleteImported = s.DeleteImported;
+        FilePath = s.FilePath; RseColor = s.RseColor; DeleteImported = s.DeleteImported; RseOnly = s.RseOnly;
         Load();
     }
 
     private void Load()
     {
         Stats = store.Stats();
+        Others = Stats.PostIts - Stats.Rse;
         try { StudioPath = source.StudioDatabasePath(); } catch (Exception) { StudioPath = ""; }
         if (Patient is int id && id > 0) PatientPostIts = store.For(id);
     }
 
-    private ResumeSettings Current() => new((FilePath ?? "").Trim().Trim('"'), RseColor > 0 ? RseColor : ResumeSettings.DefaultRseColor, DeleteImported);
+    private ResumeSettings Current() => new((FilePath ?? "").Trim().Trim('"'), RseColor > 0 ? RseColor : ResumeSettings.DefaultRseColor, DeleteImported, RseOnly);
 
     public async Task<IActionResult> OnPostImportAsync(CancellationToken ct)
     {
@@ -69,11 +72,37 @@ public sealed class ResumesModel(ResumeStore store, IResumeSource source, ILogge
         return Page();
     }
 
+    /// <summary>Retire de la copie du serveur les post-it qui ne sont pas des RSE (importés avant le choix « seulement les RSE »).</summary>
+    public async Task<IActionResult> OnPostRemoveOthersAsync(CancellationToken ct)
+    {
+        var settings = store.Settings();
+        FilePath = settings.FilePath; RseColor = settings.RseColor; DeleteImported = settings.DeleteImported; RseOnly = settings.RseOnly;
+        var removed = await store.RemoveOthersAsync(settings.RseColor, ct);
+        logger.LogInformation("{Count} post-it non RSE retirés de la copie du serveur par {User}.", removed, User.Identity?.Name);
+        Notice = $"{removed:N0} post-it non RSE retirés de la copie du serveur (StudioV n'est pas touché).";
+        ModelState.Clear();
+        Load();
+        return Page();
+    }
+
+    /// <summary>Remise à zéro de l'import : la copie du serveur est vidée pour recommencer (réglages gardés).</summary>
+    public async Task<IActionResult> OnPostResetAsync(CancellationToken ct)
+    {
+        var settings = store.Settings();
+        FilePath = settings.FilePath; RseColor = settings.RseColor; DeleteImported = settings.DeleteImported; RseOnly = settings.RseOnly;
+        var removed = await store.ResetAsync(ct);
+        logger.LogWarning("Import des post-it remis à zéro par {User} : {Count} post-it effacés de la copie du serveur.", User.Identity?.Name, removed);
+        Notice = $"Import remis à zéro : {removed:N0} post-it effacés de la copie du serveur. StudioV et le fichier copie ne sont pas touchés.";
+        ModelState.Clear();
+        Load();
+        return Page();
+    }
+
     /// <summary>Compare les NumPI de StudioV (lecture seule, sans texte) avec ceux déjà dans EyeChat.</summary>
     public async Task<IActionResult> OnPostCompareAsync(CancellationToken ct)
     {
         var settings = store.Settings();
-        FilePath = settings.FilePath; RseColor = settings.RseColor; DeleteImported = settings.DeleteImported;
+        FilePath = settings.FilePath; RseColor = settings.RseColor; DeleteImported = settings.DeleteImported; RseOnly = settings.RseOnly;
         try
         {
             var studio = await Task.Run(() => source.StudioNumPIs(ct), ct);

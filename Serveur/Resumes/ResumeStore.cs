@@ -12,16 +12,18 @@ public sealed record StudioPostIt(int NumPI, int Patient, DateTime? Date, int? C
 public sealed record ImportedPostIt(int NumPI, DateTime? Date, int? Color, string Text, DateTime ImportedUtc);
 
 /// <summary>Réglages de l'import : fichier copie de tPostIT, couleur des RSE, suppression dans la copie.</summary>
-public sealed record ResumeSettings(string FilePath, int RseColor, bool DeleteImported)
+/// <param name="RseOnly">N'importer (et ne supprimer du fichier copie) que les post-it de la couleur des RSE.</param>
+public sealed record ResumeSettings(string FilePath, int RseColor, bool DeleteImported, bool RseOnly = true)
 {
     /// <summary>Couleur de fond des post-it RSE dans StudioV (vert clair).</summary>
     public const int DefaultRseColor = 12648392;
 }
 
 /// <summary>Résultat d'un import.</summary>
-public sealed record ResumeImportResult(int Read, int Added, int Changed, int Unchanged, int Rse, int Formatted, int Skipped, int Deleted, bool DeleteAsked, TimeSpan Duration)
+public sealed record ResumeImportResult(int Read, int Added, int Changed, int Unchanged, int Rse, int Formatted, int Skipped, int Deleted, bool DeleteAsked, TimeSpan Duration, int Other = 0)
 {
     public string Summary => $"{Read:N0} post-it lus : {Added:N0} nouveaux, {Changed:N0} modifiés, {Unchanged:N0} déjà là ; {Rse:N0} RSE (couleur)"
+        + (Other > 0 ? $", {Other:N0} autres post-it (pas RSE) laissés dans le fichier" : "")
         + (Formatted > 0 ? $", {Formatted:N0} avec mise en forme (gardée telle quelle)" : "")
         + (Skipped > 0 ? $", {Skipped:N0} vides ou sans patient laissés dans le fichier" : "")
         + (DeleteAsked ? $" ; {Deleted:N0} supprimés du fichier copie" : "")
@@ -95,7 +97,7 @@ public sealed class ResumeStore
         using var c = Open();
         return new ResumeSettings(Meta(c, "file_path") ?? "",
             int.TryParse(Meta(c, "rse_color"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var color) ? color : ResumeSettings.DefaultRseColor,
-            Meta(c, "delete_imported") != "false");
+            Meta(c, "delete_imported") != "false", Meta(c, "rse_only") != "false");
     }
 
     public void SaveSettings(ResumeSettings settings)
@@ -105,6 +107,7 @@ public sealed class ResumeStore
         SetMeta(c, t, "file_path", settings.FilePath.Trim());
         SetMeta(c, t, "rse_color", settings.RseColor.ToString(CultureInfo.InvariantCulture));
         SetMeta(c, t, "delete_imported", settings.DeleteImported ? "true" : "false");
+        SetMeta(c, t, "rse_only", settings.RseOnly ? "true" : "false");
         t.Commit();
     }
 
@@ -125,7 +128,7 @@ public sealed class ResumeStore
     /// Ajoute ou met à jour les post-it lus (par NumPI). Renvoie le résultat et les NumPI désormais identiques ici,
     /// les seuls qu'on peut retirer du fichier copie.
     /// </summary>
-    public async Task<(ResumeImportResult Result, List<int> Stored)> UpsertAsync(IEnumerable<StudioPostIt> rows, int rseColor, CancellationToken ct = default)
+    public async Task<(ResumeImportResult Result, List<int> Stored)> UpsertAsync(IEnumerable<StudioPostIt> rows, int rseColor, bool rseOnly = false, CancellationToken ct = default)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         await Gate.WaitAsync(ct);
@@ -141,7 +144,7 @@ public sealed class ResumeStore
             }
             using var t = c.BeginTransaction();
             var now = U(DateTime.UtcNow);
-            int readCount = 0, added = 0, changed = 0, unchanged = 0, rse = 0, formatted = 0, skipped = 0;
+            int readCount = 0, added = 0, changed = 0, unchanged = 0, rse = 0, formatted = 0, skipped = 0, other = 0;
             var stored = new List<int>();
             var seen = new HashSet<int>();
             using var upsert = c.CreateCommand();
@@ -158,6 +161,7 @@ public sealed class ResumeStore
             foreach (var row in rows)
             {
                 ct.ThrowIfCancellationRequested();
+                if (rseOnly && row.Color != rseColor) { other++; continue; }
                 if (row.NumPI <= 0 || row.Patient <= 0 || string.IsNullOrWhiteSpace(row.Text) || !seen.Add(row.NumPI)) { skipped++; continue; }
                 readCount++;
                 if (row.Color == rseColor) rse++;
@@ -170,12 +174,47 @@ public sealed class ResumeStore
                 pC.Value = row.Color is int color ? color : DBNull.Value; pT.Value = row.Text; pH.Value = hash; pU.Value = now;
                 upsert.ExecuteNonQuery();
             }
-            var result = new ResumeImportResult(readCount, added, changed, unchanged, rse, formatted, skipped, 0, false, clock.Elapsed);
+            var result = new ResumeImportResult(readCount, added, changed, unchanged, rse, formatted, skipped, 0, false, clock.Elapsed, other);
             SetMeta(c, t, "last_import_utc", now);
             SetMeta(c, t, "last_summary", result.Summary);
             SetMeta(c, t, "last_error", "");
             t.Commit();
             return (result, stored);
+        }
+        finally { Gate.Release(); }
+    }
+
+    /// <summary>Retire de la copie du serveur les post-it qui n'ont pas la couleur des RSE ; renvoie leur nombre.</summary>
+    public async Task<int> RemoveOthersAsync(int rseColor, CancellationToken ct = default)
+    {
+        await Gate.WaitAsync(ct);
+        try
+        {
+            using var c = Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "DELETE FROM postit WHERE color IS NULL OR color <> $c";
+            cmd.Parameters.AddWithValue("$c", rseColor);
+            return cmd.ExecuteNonQuery();
+        }
+        finally { Gate.Release(); }
+    }
+
+    /// <summary>Remise à zéro : vide la copie du serveur (les réglages sont gardés) ; renvoie le nombre de post-it effacés.</summary>
+    public async Task<int> ResetAsync(CancellationToken ct = default)
+    {
+        await Gate.WaitAsync(ct);
+        try
+        {
+            using var c = Open();
+            using var t = c.BeginTransaction();
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = t;
+            cmd.CommandText = "DELETE FROM postit";
+            var removed = cmd.ExecuteNonQuery();
+            cmd.CommandText = "DELETE FROM meta WHERE key IN ('last_import_utc', 'last_summary', 'last_error', 'last_error_utc')";
+            cmd.ExecuteNonQuery();
+            t.Commit();
+            return removed;
         }
         finally { Gate.Release(); }
     }

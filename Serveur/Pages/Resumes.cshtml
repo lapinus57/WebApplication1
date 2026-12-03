@@ -24,6 +24,18 @@
             <p class="registry-help">@Model.Stats.LastSummary</p>
         }
         else { <p>Pas encore d'import.</p> }
+        @if (Model.Stats.PostIts > 0)
+        {
+            <form method="post" asp-page-handler="Reset" class="registry-filters">
+                <button class="secondary" type="submit" onclick="return confirm('Effacer les @Model.Stats.PostIts.ToString("N0") post-it de la copie du serveur pour recommencer l\'import ? StudioV et le fichier copie ne sont pas touchés.')">Remettre l'import à zéro</button>
+            </form>
+        }
+        @if (Model.Others > 0)
+        {
+            <form method="post" asp-page-handler="RemoveOthers" class="registry-filters">
+                <button class="secondary" type="submit" onclick="return confirm('Retirer de la copie du serveur les @Model.Others.ToString("N0") post-it qui ne sont pas des RSE ? StudioV n\'est pas touché.')">Retirer les @Model.Others.ToString("N0") post-it non RSE</button>
+            </form>
+        }
         @if (Model.Stats.LastError.Length > 0) { <div class="registry-error" role="alert">Dernière erreur : @Model.Stats.LastError</div> }
     </section>
 
@@ -35,6 +47,7 @@
                     <input name="FilePath" value="@Model.FilePath" required maxlength="400" placeholder="D:\StudioV\Tpostit.accdb" /></label>
                 <label>Couleur de fond des RSE (CouleurFond)<input name="RseColor" type="number" min="1" value="@Model.RseColor" /></label>
             </div>
+            <label class="registry-check"><input type="checkbox" name="RseOnly" value="true" @(Model.RseOnly ? "checked" : "") />Seulement les RSE (post-it de cette couleur) : les autres restent dans le fichier copie<input type="hidden" name="RseOnly" value="false" /></label>
             <label class="registry-check"><input type="checkbox" name="DeleteImported" value="true" @(Model.DeleteImported ? "checked" : "") />Supprimer du fichier copie les post-it importés<input type="hidden" name="DeleteImported" value="false" /></label>
             <div class="registry-filters">
                 <button type="submit">Importer</button>

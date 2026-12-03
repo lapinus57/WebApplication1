@@ -22,18 +22,25 @@ try
     var rseColor = ChatServeur.Resumes.ResumeSettings.DefaultRseColor;
     var copyPath = Path.Combine(folder, "Tpostit.accdb");
     var importOne = await ChatServeur.Resumes.ResumeImport.RunAsync(copy, resumes, new(copyPath, rseColor, true));
-    Check(importOne is { Read: 3, Added: 3, Rse: 2, Formatted: 1, Skipped: 2, Deleted: 3 } && copy.Rows.Select(r => r.NumPI).Order().SequenceEqual(new[] { 13, 14 })
-        && resumes.For(7).Select(p => p.NumPI).SequenceEqual(new[] { 11, 10 }), "Post-it : import, puis seuls les post-it enregistrés sont retirés du fichier copie");
+    Check(importOne is { Read: 2, Added: 2, Rse: 2, Formatted: 1, Other: 2, Skipped: 1, Deleted: 2 } && copy.Rows.Select(r => r.NumPI).Order().SequenceEqual(new[] { 12, 13, 14 })
+        && resumes.For(7).Select(p => p.NumPI).SequenceEqual(new[] { 11, 10 }) && resumes.For(8).Count == 0,
+        "Post-it : seuls les RSE sont importés et retirés du fichier copie, les autres y restent");
     copy.Rows.Add(new(10, 7, new DateTime(2020, 1, 2), rseColor, "RSE corrigé"));
     var importTwo = await ChatServeur.Resumes.ResumeImport.RunAsync(copy, resumes, new(copyPath, rseColor, false));
-    Check(importTwo is { Read: 1, Changed: 1, Deleted: 0, DeleteAsked: false } && copy.Rows.Count == 3 && resumes.Stats() is { PostIts: 3, Patients: 2, Rse: 2, MinNumPI: 10, MaxNumPI: 12 }
+    Check(importTwo is { Read: 1, Changed: 1, Deleted: 0, DeleteAsked: false } && copy.Rows.Count == 4 && resumes.Stats() is { PostIts: 2, Patients: 1, Rse: 2, MinNumPI: 10, MaxNumPI: 11 }
         && resumes.For(7).Last().Text == "RSE corrigé", "Post-it : réimport sans suppression, rien n'est retiré de la copie du serveur");
     var studioRefused = false;
     try { await ChatServeur.Resumes.ResumeImport.RunAsync(copy, resumes, new(copy.StudioDatabasePath(), rseColor, true)); }
     catch (InvalidOperationException ex) { studioRefused = ex.Message.Contains("base de StudioV"); }
-    Check(studioRefused && copy.Rows.Count == 3, "Post-it : import refusé sur la base de StudioV elle-même");
+    Check(studioRefused && copy.Rows.Count == 4, "Post-it : import refusé sur la base de StudioV elle-même");
     var cmp = ChatServeur.Resumes.ResumeImport.Compare(copy.StudioNumPIs(default), resumes.NumPIs(), rseColor);
-    Check(cmp is { Studio: 4, StudioRse: 3, Both: 2, OnlyStudio: 2, OnlyStudioRse: 1, OnlyEyeChat: 1 } && cmp.MissingRseSample.SequenceEqual(new[] { 20 }), "Post-it : comparaison des NumPI avec StudioV");
+    Check(cmp is { Studio: 4, StudioRse: 3, Both: 2, OnlyStudio: 2, OnlyStudioRse: 1, OnlyEyeChat: 0 } && cmp.MissingRseSample.SequenceEqual(new[] { 20 }), "Post-it : comparaison des NumPI avec StudioV");
+    var importAll = await ChatServeur.Resumes.ResumeImport.RunAsync(copy, resumes, new(copyPath, rseColor, false, RseOnly: false));
+    Check(importAll is { Read: 2, Added: 1, Other: 0 } && await resumes.RemoveOthersAsync(rseColor) == 1 && resumes.Stats() is { PostIts: 2, Rse: 2 },
+        "Post-it : les post-it non RSE peuvent être retirés de la copie du serveur");
+    resumes.SaveSettings(new(copyPath, rseColor, true));
+    Check(await resumes.ResetAsync() == 2 && resumes.Stats() is { PostIts: 0, LastImportUtc: null } && resumes.Settings().FilePath == copyPath,
+        "Post-it : remise à zéro de l'import, réglages gardés");
 
     // Photo Vitale
     var vitale = new List<VitaleRow>
@@ -474,13 +481,14 @@ try
     var resumeImport = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/Resumes?handler=Import", new FormUrlEncodedContent(new[]
     {
         new KeyValuePair<string, string>("__RequestVerificationToken", Token(resumesPage)), new("FilePath", "\"C:\\copie\\Tpostit.accdb\""),
-        new("RseColor", "12648392"), new("DeleteImported", "true"), new("DeleteImported", "false"),
+        new("RseColor", "12648392"), new("RseOnly", "true"), new("RseOnly", "false"), new("DeleteImported", "true"), new("DeleteImported", "false"),
     }))).Content.ReadAsStringAsync());
     var resumeStore = app.Services.GetRequiredService<ChatServeur.Resumes.ResumeStore>();
-    Check(resumeImport.Contains("Import terminé : 3 post-it lus") && resumeImport.Contains("3 supprimés du fichier copie") && resumeStore.Stats().Rse == 2
-        && resumeStore.Settings() is { FilePath: "C:\\copie\\Tpostit.accdb", DeleteImported: true }, "Page Résumés : import et réglages enregistrés");
+    Check(resumeImport.Contains("Import terminé : 2 post-it lus") && resumeImport.Contains("2 autres post-it (pas RSE) laissés dans le fichier") && resumeImport.Contains("2 supprimés du fichier copie") && resumeStore.Stats().Rse == 2
+        && resumeStore.Settings() is { FilePath: "C:\\copie\\Tpostit.accdb", DeleteImported: true, RseOnly: true }, "Page Résumés : import et réglages enregistrés");
     var resumeOne = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Resumes?Patient=7"));
     Check(resumeOne.Contains("RSE du 02/01/2020") && resumeOne.Contains("IVT OD n°3"), "Page Résumés : post-it d'un patient");
+    Check(resumeOne.Contains("Remettre l'import à zéro") && !resumeOne.Contains("post-it non RSE</button>"), "Page Résumés : bouton de remise à zéro, rien de non RSE à retirer");
     var resumeCmp = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/Resumes?handler=Compare", new FormUrlEncodedContent(new[]
         { new KeyValuePair<string, string>("__RequestVerificationToken", Token(resumesPage)) }))).Content.ReadAsStringAsync());
     Check(resumeCmp.Contains("Pas encore dans EyeChat : 2 (dont 1 RSE)") && resumeCmp.Contains(": 20"), "Page Résumés : comparaison avec StudioV");

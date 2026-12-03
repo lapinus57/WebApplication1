@@ -163,7 +163,8 @@ public static class ResumeImport
     }
 
     /// <summary>
-    /// Importe les post-it du fichier copie, puis (si demandé) supprime de ce fichier ceux qui sont bien enregistrés.
+    /// Importe les post-it du fichier copie (seulement les RSE si demandé), puis (si demandé) supprime de ce fichier ceux qui
+    /// sont bien enregistrés ; les autres y restent.
     /// Refusé si le fichier est la base de StudioV : on ne touche jamais aux post-it de StudioV.
     /// </summary>
     public static async Task<ResumeImportResult> RunAsync(IResumeSource source, ResumeStore store, ResumeSettings settings, CancellationToken ct = default)
@@ -174,7 +175,7 @@ public static class ResumeImport
         try
         {
             var rows = await Task.Run(() => source.ReadFile(settings.FilePath, ct), ct);
-            var (result, stored) = await store.UpsertAsync(rows, settings.RseColor, ct);
+            var (result, stored) = await store.UpsertAsync(rows, settings.RseColor, settings.RseOnly, ct);
             if (!settings.DeleteImported) return result;
             var deleted = await Task.Run(() => source.DeleteFromFile(settings.FilePath, stored, ct), ct);
             result = result with { Deleted = deleted, DeleteAsked = true };
