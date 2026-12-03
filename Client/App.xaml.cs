@@ -397,7 +397,7 @@ namespace Client
                 }
                 _studioWatcher.DossierClosed += () => m_window?.DispatcherQueue.TryEnqueue(async () =>
                 {
-                    if (_dayPostIt != null) await _dayPostIt.HideForClosedDossierAsync();
+                    if (_dayPostIt != null) await _dayPostIt.HideForClosedDossierAsync(checkExamList: true);
                 });
                 if (!_studioWatcher.Start()) { _studioWatcher.Dispose(); _studioWatcher = null; return; }
                 if (_studioWatcher.StartConsultation is int current)

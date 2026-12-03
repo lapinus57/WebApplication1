@@ -58,6 +58,45 @@ namespace EyeChat.SmsMail
         public static readonly string[] CommonDelays = { "1", "1,5", "2", "6-1", "4-8-12" };
         public static readonly string[] Ordonnances = { "LUN", "LEN", "GOU" };
 
+        /// <summary>Cotations d'un examen fait par l'orthoptiste : le patient doit être dans la liste des patients d'EyeChat.</summary>
+        public static readonly string[] ExamCotations = { "OR", "V3F" };
+
+        /// <summary>La cotation contient-elle un examen (« OR », « CS V3F », « OR+CV ») ?</summary>
+        public static string? ExamIn(string? cotation)
+            => (cotation ?? string.Empty).ToUpperInvariant().Split(new[] { ' ', '+', ',', ';', '/', '-' }, StringSplitOptions.RemoveEmptyEntries)
+                .FirstOrDefault(code => ExamCotations.Contains(code));
+
+        /// <summary>
+        /// Le patient du post-it (« Jean HUMBERT ») est-il dans la liste des patients d'EyeChat (nom et prénom saisis à la main) ?
+        /// Comparaison sans accents ni majuscules ; le nom doit correspondre, et le prénom aussi s'il a été saisi.
+        /// </summary>
+        public static bool InExamList(string? postItName, IEnumerable<(string LastName, string FirstName)> listed)
+        {
+            var words = Words(postItName);
+            if (words.Count == 0) return true; // rien à comparer : pas d'alerte
+            foreach (var (last, first) in listed)
+            {
+                var lastWords = Words(last);
+                if (lastWords.Count == 0 || !lastWords.All(words.Contains)) continue;
+                var firstWords = Words(first);
+                if (firstWords.Count == 0 || firstWords.Any(words.Contains)) return true;
+            }
+            return false;
+        }
+
+        private static List<string> Words(string? text)
+        {
+            var normalized = (text ?? string.Empty).Normalize(System.Text.NormalizationForm.FormD);
+            var letters = new System.Text.StringBuilder();
+            foreach (var ch in normalized)
+            {
+                var category = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch);
+                if (category == System.Globalization.UnicodeCategory.NonSpacingMark) continue;
+                letters.Append(char.IsLetter(ch) ? char.ToUpperInvariant(ch) : ' ');
+            }
+            return letters.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        }
+
         /// <summary>« 2 » : on ne fixe pas le rendez-vous, il ne peut donc pas être suivi de « ok ».</summary>
         public static bool CanBeFixed(string? delay)
         {

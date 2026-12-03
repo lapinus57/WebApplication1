@@ -454,6 +454,16 @@ try
     var together = await secretariat.InvokeAsync<Client.SmsMail.Services.FamilyCard>("FamilyCardGetWith", 602, new List<int> { 777, 601, 777 });
     Check(together.Members.Select(m => m.PatientId).OrderBy(x => x).SequenceEqual(new[] { 601, 602, 777 }) && together.PatientId == 602,
         "Fiche avec une personne ajoutée à la main : famille + personne, sans doublon");
+    var aloneWithFamilyMember = await secretariat.InvokeAsync<Client.SmsMail.Services.FamilyCard>("FamilyCardGetWith", 777, new List<int> { 602 });
+    Check(aloneWithFamilyMember.Members.Select(m => m.PatientId).OrderBy(x => x).SequenceEqual(new[] { 602, 777 }),
+        "Personne d'une autre famille ajoutée : la fiche garde ses personnes");
+    // Cotation OR / V3F : le patient doit être dans la liste des patients d'EyeChat.
+    Check(EyeChat.SmsMail.DayPostItLine.ExamIn("CS OR") == "OR" && EyeChat.SmsMail.DayPostItLine.ExamIn("v3f+cv") == "V3F"
+        && EyeChat.SmsMail.DayPostItLine.ExamIn("CS CV") == null && EyeChat.SmsMail.DayPostItLine.ExamIn("ORTHO") == null, "Cotations d'examen reconnues");
+    var listed = new[] { ("Humbert", "Jean"), ("DÉSIRÉ", "") };
+    Check(EyeChat.SmsMail.DayPostItLine.InExamList("Jean HUMBERT", listed) && EyeChat.SmsMail.DayPostItLine.InExamList("Anne DESIRE", listed)
+        && !EyeChat.SmsMail.DayPostItLine.InExamList("Liliane HUMBERT", listed) && !EyeChat.SmsMail.DayPostItLine.InExamList("Robert DILINGER", listed),
+        "Liste des patients : nom et prénom comparés sans accents ni majuscules");
     var mailedTogether = await secretariat.InvokeAsync<string>("FamilyCardSendMailWith", 602, "ana@example.fr", new List<int>(), new List<int> { 777 });
     Check(mailedTogether.StartsWith("Fiche famille"), "Envoi par mail de la fiche avec la personne ajoutée");
     Check(alone.Members.Single().PatientId == 777 && Client.SmsMail.Services.FamilyCardDocument.Html(alone).Contains("Aucun rendez-vous à venir"), "Personne seule sans RDV");

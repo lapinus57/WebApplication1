@@ -144,32 +144,45 @@ namespace Client.Pages
 
         private async void FamilyCardResults_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (FamilyCardResults.SelectedItem is not FamilyCardCandidate chosen) return;
+            if (_clearingSelection || FamilyCardResults.SelectedItem is not FamilyCardCandidate chosen) return;
             if (_addingPerson && _familyCard != null)
             {
-                _addingPerson = false;
-                FamilyCardAddButton.Content = "+ personne";
+                // Le mode ajout reste actif jusqu'à « Terminer l'ajout » : on peut ajouter plusieurs personnes de la liste (toute
+                // une famille). Avant, il s'arrêtait après la première, et cliquer sur un deuxième membre de la famille trouvée
+                // ouvrait SA fiche à la place : les personnes déjà sur la fiche disparaissaient.
+                ClearResultSelection();
                 if (chosen.PatientId == _familyCard.PatientId || _familyCard.Members.Any(m => m.PatientId == chosen.PatientId))
                 {
                     _familyCardExcluded.Remove(chosen.PatientId); // déjà sur la fiche : recochée
                     ShowFamilyCardMembers();
                     RefreshFamilyCardPreview();
-                    FamilyCardStatus.Text = $"{chosen.Name} est déjà sur la fiche.";
+                    FamilyCardStatus.Text = $"{chosen.Name} est déjà sur la fiche. Choisissez une autre personne, ou « Terminer l'ajout ».";
                     return;
                 }
                 Services.Telemetry.Usage("fiche.plus-personne");
                 var added = _familyCardAdded.Append(chosen.PatientId).ToList();
-                await LoadFamilyCardAsync(_familyCard.PatientId, added);
+                await LoadFamilyCardAsync(_familyCard.PatientId, added, keepAdding: true);
+                FamilyCardStatus.Text = $"{chosen.Name} ajouté(e) à la fiche. Choisissez une autre personne à ajouter, ou « Terminer l'ajout ».";
                 return;
             }
             await LoadFamilyCardAsync(chosen.PatientId);
+        }
+
+        private bool _clearingSelection;
+
+        /// <summary>Désélectionne la personne choisie sans déclencher un nouveau choix (elle peut être rechoisie ensuite).</summary>
+        private void ClearResultSelection()
+        {
+            _clearingSelection = true;
+            try { FamilyCardResults.SelectedIndex = -1; }
+            finally { _clearingSelection = false; }
         }
 
         private void FamilyCardAdd_Click(object sender, RoutedEventArgs e)
         {
             if (_familyCard == null) return;
             _addingPerson = !_addingPerson;
-            FamilyCardAddButton.Content = _addingPerson ? "Annuler l'ajout" : "+ personne";
+            FamilyCardAddButton.Content = _addingPerson ? "Terminer l'ajout" : "+ personne";
             FamilyCardStatus.Text = _addingPerson
                 ? "Cherchez la personne à ajouter (nom, prénom ou date de naissance) puis choisissez-la : ses rendez-vous s'ajoutent à cette fiche."
                 : "";
@@ -184,13 +197,13 @@ namespace Client.Pages
         /// <summary>Fiche RDV de la famille du patient (ouverte aussi depuis le post-it du jour, après « RDV fixés ? »).</summary>
         /// <param name="added">Personnes hors famille à mettre aussi sur la fiche (membres ajoutés au post-it, « + personne ») ;
         /// sans elle, une nouvelle fiche ne garde pas les ajouts de la précédente.</param>
-        public async Task LoadFamilyCardAsync(int patientId, IEnumerable<int>? added = null)
+        public async Task LoadFamilyCardAsync(int patientId, IEnumerable<int>? added = null, bool keepAdding = false)
         {
             var keepExcluded = _familyCard?.PatientId == patientId && added != null;
             _familyCardAdded.Clear();
             foreach (var id in added ?? Enumerable.Empty<int>()) if (id != patientId) _familyCardAdded.Add(id);
-            _addingPerson = false;
-            FamilyCardAddButton.Content = "+ personne";
+            _addingPerson = keepAdding;
+            FamilyCardAddButton.Content = keepAdding ? "Terminer l'ajout" : "+ personne";
             FamilyCardPrintButton.IsEnabled = FamilyCardMailButton.IsEnabled = FamilyCardAddButton.IsEnabled = false;
             FamilyCardStatus.Text = "Création de la fiche : lecture des rendez-vous à venir sur le serveur…";
             using var action = Services.Telemetry.Begin("fiche.creation");

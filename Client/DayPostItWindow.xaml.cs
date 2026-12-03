@@ -242,10 +242,42 @@ namespace Client
         private static extern bool ShowWindow(IntPtr window, int command);
 
         /// <summary>Dossier fermé dans StudioV : enregistre et cache la fenêtre.</summary>
-        public async Task HideForClosedDossierAsync()
+        /// <param name="checkExamList">Fermeture du dossier dans StudioV : vérifier qu'un patient coté OR ou V3F est bien dans la
+        /// liste des patients d'EyeChat (examen de l'orthoptiste).</param>
+        public async Task HideForClosedDossierAsync(bool checkExamList = false)
         {
+            var line = _note == null ? null : _correcting == null ? CurrentLine() : _note.Lines.FirstOrDefault(l => l.PatientId == _note.PatientId);
             await SaveAllAsync();
             if (_appWindow.IsVisible) _appWindow.Hide();
+            if (checkExamList && line != null) await CheckExamListAsync(line);
+        }
+
+        /// <summary>
+        /// Cotation OR ou V3F : le patient doit être dans la liste des patients d'EyeChat (examens du jour, en attente ou faits).
+        /// Absent → notification Windows, pour le déclarer avant de l'oublier.
+        /// </summary>
+        private async Task CheckExamListAsync(DayPostItLine line)
+        {
+            var exam = DayPostItLine.ExamIn(line.Cotation);
+            if (exam == null || string.IsNullOrWhiteSpace(line.Name)) return;
+            try
+            {
+                var waiting = await Server().InvokeAsync<List<Client.Models.Patient>>("GetPatients");
+                var done = await Server().InvokeAsync<List<Client.Models.Patient>>("GetArchivedPatients");
+                var listed = waiting.Concat(done).Select(p => (p.LastName ?? "", p.FirstName ?? ""));
+                if (DayPostItLine.InExamList(line.Name, listed))
+                {
+                    Services.Telemetry.Decision("postit.verif-liste", "présent");
+                    return;
+                }
+                Services.Telemetry.Decision("postit.verif-liste", "absent → alerte");
+                var notification = new Microsoft.Windows.AppNotifications.Builder.AppNotificationBuilder()
+                    .AddText("Patient absent de la liste EyeChat")
+                    .AddText($"{line.Name} est coté {exam} mais n'est pas dans la liste des patients d'EyeChat. Pensez à l'ajouter.")
+                    .BuildNotification();
+                Helpers.Notifications.Show(notification, "Vérification de la liste des patients");
+            }
+            catch (Exception ex) { Services.Telemetry.Error("postit.verif-liste", ex); } // serveur indisponible : pas de vérification
         }
 
         /// <summary>Un autre poste a modifié un post-it : relecture si c'est celui affiché et qu'il n'est pas en cours de saisie.</summary>
