@@ -31,6 +31,8 @@ public sealed class AccessResumeSource(ChatServeur.Fundus.FoAccessReader reader)
     {
         if (!File.Exists(path)) throw new FileNotFoundException("Fichier introuvable pour le serveur : " + path + " (chemin vu depuis le serveur, droits du compte du service).");
         var studio = reader.AccessOptions();
+        // StudioV est souvent lu avec Jet 4.0, qui ne sait pas ouvrir un .accdb : ACE d'abord pour la copie.
+        if (Path.GetExtension(path).Equals(".accdb", StringComparison.OrdinalIgnoreCase)) studio = studio with { Provider = "Microsoft.ACE.OLEDB.16.0" };
         Exception? first = null;
         foreach (var options in new[] { studio with { DatabasePath = path, WorkgroupPath = "", UserName = "", Password = "" }, studio with { DatabasePath = path } })
         {
@@ -40,6 +42,10 @@ public sealed class AccessResumeSource(ChatServeur.Fundus.FoAccessReader reader)
             }
             catch (Exception ex) when (ex is OleDbException or InvalidOperationException) { first ??= ex; }
         }
+        if (first is OleDbException && first.Message.Contains("Unrecognized database format", StringComparison.OrdinalIgnoreCase)
+            || first is InvalidOperationException && first.Message.Contains("fournisseur", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(first.Message + " Le serveur n'a pas le pilote Access pour les .accdb (ACE, de même architecture que le serveur) : "
+                + "dans Access, enregistrez la copie au format .mdb (Access 2002-2003) et indiquez ce fichier, ou installez « Microsoft Access Database Engine ».", first);
         throw first!;
     }
 
