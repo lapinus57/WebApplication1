@@ -221,6 +221,7 @@ app.Use(async (context, next) =>
         context.Request.Path.StartsWithSegments("/SmsMail") ||
         context.Request.Path.StartsWithSegments("/FicheRdv") ||
         context.Request.Path.StartsWithSegments("/Resumes") ||
+        context.Request.Path.StartsWithSegments("/TriPostIt") ||
         context.Request.Path.StartsWithSegments("/Diagnostic") ||
         context.Request.Path.StartsWithSegments("/Login") ||
         context.Request.Path.StartsWithSegments("/Logout");

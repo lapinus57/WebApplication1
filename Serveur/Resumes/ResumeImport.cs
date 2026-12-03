@@ -140,10 +140,11 @@ public sealed class AccessResumeSource(ChatServeur.Fundus.FoAccessReader reader)
 }
 
 /// <summary>Comparaison des NumPI entre StudioV et la copie d'EyeChat (nombres seulement).</summary>
-public sealed record ResumeComparison(int Studio, int StudioRse, int Both, int OnlyStudio, int OnlyStudioRse, int OnlyEyeChat, List<int> MissingRseSample)
+public sealed record ResumeComparison(int Studio, int StudioRse, int Both, int OnlyStudio, int OnlyStudioRse, int OnlyEyeChat, List<int> MissingRseSample, int Discarded = 0)
 {
     public string Summary => $"StudioV : {Studio:N0} post-it dont {StudioRse:N0} RSE. Dans les deux : {Both:N0}. "
-        + $"Pas encore dans EyeChat : {OnlyStudio:N0} (dont {OnlyStudioRse:N0} RSE). Dans EyeChat mais plus dans StudioV : {OnlyEyeChat:N0}.";
+        + (Discarded > 0 ? $"Jugés inutiles au tri : {Discarded:N0}. " : "")
+        + $"Pas encore dans EyeChat{(Discarded > 0 ? " ni triés" : "")} : {OnlyStudio:N0} (dont {OnlyStudioRse:N0} RSE). Dans EyeChat mais plus dans StudioV : {OnlyEyeChat:N0}.";
 }
 
 public static class ResumeImport
@@ -189,11 +190,12 @@ public static class ResumeImport
         }
     }
 
-    public static ResumeComparison Compare(Dictionary<int, int?> studio, Dictionary<int, int?> eyeChat, int rseColor)
+    public static ResumeComparison Compare(Dictionary<int, int?> studio, Dictionary<int, int?> eyeChat, int rseColor, IReadOnlySet<int>? discarded = null)
     {
-        var missing = studio.Keys.Where(n => !eyeChat.ContainsKey(n)).ToList();
+        discarded ??= new HashSet<int>();
+        var missing = studio.Keys.Where(n => !eyeChat.ContainsKey(n) && !discarded.Contains(n)).ToList();
         return new ResumeComparison(studio.Count, studio.Count(s => s.Value == rseColor), studio.Keys.Count(eyeChat.ContainsKey), missing.Count,
             missing.Count(n => studio[n] == rseColor), eyeChat.Keys.Count(n => !studio.ContainsKey(n)),
-            missing.Where(n => studio[n] == rseColor).Order().Take(30).ToList());
+            missing.Where(n => studio[n] == rseColor).Order().Take(30).ToList(), studio.Keys.Count(discarded.Contains));
     }
 }

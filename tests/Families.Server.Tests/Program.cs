@@ -41,6 +41,27 @@ try
     resumes.SaveSettings(new(copyPath, rseColor, true));
     Check(await resumes.ResetAsync() == 2 && resumes.Stats() is { PostIts: 0, LastImportUtc: null } && resumes.Settings().FilePath == copyPath,
         "Post-it : remise à zéro de l'import, réglages gardés");
+    // Tri du reste : textes semblables regroupés (chiffres, accents, ponctuation confondus).
+    Check(ChatServeur.Resumes.PostItTriage.Key("Rappeler le 12/03/2024 !") == ChatServeur.Resumes.PostItTriage.Key("rappeler LE 5/4/24")
+        && ChatServeur.Resumes.PostItTriage.Key("Dilatation à prévoir, OD") == "dilatation a prevoir od"
+        && ChatServeur.Resumes.PostItTriage.Key("Dilatation à prévoir, OD", ChatServeur.Resumes.TriageGrouping.Mot) == "dilatation", "Tri : clé de regroupement");
+    var triRows = new List<ChatServeur.Resumes.StudioPostIt>
+    {
+        new(30, 5, new DateTime(2024, 3, 12), 65535, "Rappeler le 12/03"), new(31, 6, new DateTime(2024, 4, 5), 65535, "rappeler le 5/04"),
+        new(32, 7, null, 255, "Allergie pénicilline"), new(33, 8, null, 255, "Rappeler le 1/1"),
+    };
+    var triGroups = ChatServeur.Resumes.PostItTriage.Groups(triRows, new HashSet<int> { 33 }, ChatServeur.Resumes.TriageGrouping.Texte);
+    Check(triGroups.Count == 2 && triGroups[0] is { Count: 2, Sample: "rappeler le 5/04" } && triGroups[1].Key == "allergie penicilline"
+        && ChatServeur.Resumes.PostItTriage.Groups(triRows, new HashSet<int>(), ChatServeur.Resumes.TriageGrouping.Texte, "PENICILLINE").Single().Count == 1
+        && ChatServeur.Resumes.PostItTriage.Groups(triRows, new HashSet<int>(), ChatServeur.Resumes.TriageGrouping.Texte, null, 255).Sum(g => g.Count) == 2,
+        "Tri : groupes (déjà décidés exclus), recherche sans accents, filtre par couleur");
+    Check(await resumes.DiscardAsync(new[] { 30, 31, 31 }) == 2 && resumes.Discarded().SetEquals(new[] { 30, 31 }) && resumes.Stats().Discarded == 2
+        && ChatServeur.Resumes.ResumeImport.Compare(new() { [30] = 65535, [40] = 1 }, new(), rseColor, resumes.Discarded()) is { Discarded: 1, OnlyStudio: 1 }
+        && resumes.ClearDiscarded() == 2, "Tri : post-it jugés inutiles retenus, comptés à part dans la comparaison, remis à trier");
+    var kept = await resumes.UpsertAsync(new[] { triRows[2] }, rseColor, rseOnly: false, kind: "utile");
+    await resumes.UpsertAsync(new[] { triRows[2] }, rseColor, rseOnly: false);
+    Check(kept.Stored.Single() == 32 && resumes.For(7).Single().Kind == "utile" && resumes.Stats().Useful == 1 && await resumes.RemoveOthersAsync(rseColor) == 0,
+        "Tri : post-it utile gardé (et pas retiré avec les non RSE)");
 
     // Photo Vitale
     var vitale = new List<VitaleRow>
@@ -492,6 +513,22 @@ try
     var resumeCmp = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/Resumes?handler=Compare", new FormUrlEncodedContent(new[]
         { new KeyValuePair<string, string>("__RequestVerificationToken", Token(resumesPage)) }))).Content.ReadAsStringAsync());
     Check(resumeCmp.Contains("Pas encore dans EyeChat : 2 (dont 1 RSE)") && resumeCmp.Contains(": 20"), "Page Résumés : comparaison avec StudioV");
+    // Page Tri des post-it : groupes du fichier copie, décision « inutiles » puis « utiles ».
+    var triPage = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/TriPostIt"));
+    Check(triPage.Contains("<strong>3</strong> post-it à trier") && triPage.Contains("value=\"rappeler\"") && triPage.Contains("value=\"sans patient\"") && triPage.Contains("value=\"(vide)\""),
+        "Page Tri : post-it restés dans le fichier copie, regroupés");
+    var triDone = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/TriPostIt?handler=Decide", new FormUrlEncodedContent(new[]
+    {
+        new KeyValuePair<string, string>("__RequestVerificationToken", Token(triPage)), new("Keys", "rappeler"), new("decision", "inutile"), new("Grouping", "Texte"),
+    }))).Content.ReadAsStringAsync());
+    Check(triDone.Contains("1 post-it jugés inutiles, 1 retirés du fichier copie") && triDone.Contains("<strong>2</strong> post-it à trier")
+        && resumeStore.Stats().Discarded == 1, "Page Tri : groupe jugé inutile, retiré du fichier copie");
+    var triUseful = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/TriPostIt?handler=Decide", new FormUrlEncodedContent(new[]
+    {
+        new KeyValuePair<string, string>("__RequestVerificationToken", Token(triDone)), new("Keys", "sans patient"), new("decision", "utile"),
+    }))).Content.ReadAsStringAsync());
+    Check(triUseful.Contains("Cochez au moins un groupe") == false && resumeStore.Stats().Useful == 0 && triUseful.Contains("0 post-it jugés utiles"),
+        "Page Tri : un post-it sans patient n'est pas copié (ni retiré du fichier)");
     var progress = await http.GetStringAsync("/Families?handler=Progress");
     Check(progress.Contains("\"running\":false"), "Suivi du calcul en JSON");
     await app.StopAsync();

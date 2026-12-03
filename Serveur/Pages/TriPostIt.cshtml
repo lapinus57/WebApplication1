@@ -1,0 +1,103 @@
+@page
+@model Serveur.Pages.TriPostItModel
+@using ChatServeur.Resumes
+@{
+    ViewData["Title"] = "Tri des post-it";
+    string Link(int page, int? color = -1) => Url.Page("/TriPostIt", new { Q = Model.Q, Color = color == -1 ? Model.Color : color, Grouping = Model.Grouping, p = page })!;
+}
+<link rel="stylesheet" href="~/css/patient-registry.css" asp-append-version="true" />
+<section class="registry">
+    <header class="registry-heading">
+        <div><p class="registry-eyebrow">PATIENTS · RÉSUMÉS · TRI</p><h1>Tri des post-it</h1>
+            <p>Post-it restés dans le fichier copie (@Model.Settings.FilePath), regroupés par texte semblable (chiffres et dates confondus).
+               Cochez des groupes puis jugez-les : <strong>utiles</strong> (copiés sur le serveur avec les RSE) ou <strong>inutiles</strong>
+               (seul leur numéro est retenu pour ne plus les proposer).
+               @(Model.Settings.DeleteImported ? "Ils sont ensuite retirés du fichier copie : ce qui y reste est ce qu'il reste à trier." : "Le fichier copie n'est pas modifié (réglage de la page Résumés).")
+               La base de StudioV n'est jamais modifiée. <a asp-page="/Resumes">Page Résumés</a></p></div>
+    </header>
+    @if (Model.Error.Length > 0) { <div class="registry-error" role="alert">@Model.Error</div> }
+    @if (Model.Notice.Length > 0) { <div class="registry-notice" role="status">@Model.Notice</div> }
+
+    <section class="registry-card">
+        <p><strong>@Model.Remaining.ToString("N0")</strong> post-it à trier, en <strong>@Model.Groups.Count.ToString("N0")</strong> groupes@(Model.Q is { Length: > 0 } || Model.Color != null ? " (filtrés)" : "").
+           Déjà triés : @Model.Stats.Useful.ToString("N0") utiles, @Model.Stats.Discarded.ToString("N0") inutiles.</p>
+        <form method="get" class="registry-filters">
+            <label>Texte contenant<input name="Q" value="@Model.Q" maxlength="80" placeholder="rappeler, dilatation…" /></label>
+            <label>Regrouper par
+                <select name="Grouping">
+                    <option value="Texte" selected="@(Model.Grouping == TriageGrouping.Texte)">texte entier</option>
+                    <option value="Debut" selected="@(Model.Grouping == TriageGrouping.Debut)">début du texte (30 lettres)</option>
+                    <option value="Mot" selected="@(Model.Grouping == TriageGrouping.Mot)">premier mot</option>
+                </select>
+            </label>
+            @if (Model.Color != null) { <input type="hidden" name="Color" value="@Model.Color" /> }
+            <button class="secondary" type="submit">Afficher</button>
+        </form>
+        <p class="registry-help">Couleurs :
+            <a href="@Link(1, null)">toutes</a>
+            @foreach (var c in Model.Colors)
+            {
+                <text> · </text><a href="@Link(1, c.Key)" aria-current="@(Model.Color == c.Key ? "true" : null)"><span class="swatch" style="background:@TriPostItModel.Css(c.Key)"></span>@c.Key (@c.Value.ToString("N0"))</a>
+            }
+        </p>
+    </section>
+
+    @if (Model.Groups.Count > 0)
+    {
+        <form method="post" asp-page-handler="Decide">
+            <input type="hidden" name="Q" value="@Model.Q" /><input type="hidden" name="Color" value="@Model.Color" />
+            <input type="hidden" name="Grouping" value="@Model.Grouping" /><input type="hidden" name="p" value="@Model.PageNumber" />
+            <div class="registry-filters tri-actions">
+                <button type="submit" name="decision" value="utile">Utiles</button>
+                <button class="secondary" type="submit" name="decision" value="inutile">Inutiles</button>
+                <label class="registry-check"><input type="checkbox" id="tri-all" />Tout cocher sur cette page</label>
+            </div>
+            <div class="registry-table-wrap"><table class="registry-list tri-table">
+                <thead><tr><th></th><th>Nombre</th><th>Texte (exemple)</th><th>Dates</th><th>Couleurs</th></tr></thead>
+                <tbody>
+                @foreach (var g in Model.Shown)
+                {
+                    <tr>
+                        <td><input type="checkbox" name="Keys" value="@g.Key" aria-label="Choisir ce groupe" /></td>
+                        <td>@g.Count.ToString("N0")</td>
+                        <td>
+                            <details>
+                                <summary><span class="tri-sample">@(g.Key == PostItTriage.Empty ? "(texte vide)" : g.Sample.Length > 160 ? g.Sample[..160] + "…" : g.Sample)</span></summary>
+                                @foreach (var p in g.PostIts.Take(50))
+                                {
+                                    <div class="tri-one"><small class="registry-help">NumPI @p.NumPI · patient @p.Patient · @(p.Date?.ToString("dd/MM/yyyy") ?? "sans date")</small>
+                                        <pre class="resume-text">@p.Text</pre></div>
+                                }
+                                @if (g.Count > 50) { <p class="registry-help">… et @((g.Count - 50).ToString("N0")) autres.</p> }
+                            </details>
+                        </td>
+                        <td>@(g.First?.ToString("MM/yyyy") ?? "?")@(g.First != g.Last ? " – " + (g.Last?.ToString("MM/yyyy") ?? "?") : "")</td>
+                        <td>@foreach (var c in g.Colors) { <span class="swatch" title="@c.Key : @c.Value" style="background:@TriPostItModel.Css(c.Key)"></span> }</td>
+                    </tr>
+                }
+                </tbody>
+            </table></div>
+        </form>
+        @if (Model.Pages > 1)
+        {
+            <p class="registry-filters">Page @Math.Clamp(Model.PageNumber, 1, Model.Pages) sur @Model.Pages
+                @if (Model.PageNumber > 1) { <a href="@Link(Model.PageNumber - 1)">← précédente</a> }
+                @if (Model.PageNumber < Model.Pages) { <a href="@Link(Model.PageNumber + 1)">suivante →</a> }</p>
+        }
+    }
+    @if (Model.Stats.Discarded > 0)
+    {
+        <form method="post" asp-page-handler="UndoDiscarded" class="registry-filters">
+            <button class="secondary" type="submit" onclick="return confirm('Remettre à trier les post-it jugés inutiles ?')">Remettre à trier les @Model.Stats.Discarded.ToString("N0") post-it jugés inutiles</button>
+        </form>
+    }
+</section>
+<style>
+.swatch{display:inline-block;width:12px;height:12px;border:1px solid #8889;border-radius:3px;margin:0 4px -1px 2px}
+.tri-table td{vertical-align:top}.tri-table summary{cursor:pointer}.tri-sample{white-space:pre-wrap}
+.tri-one{margin-top:8px}.tri-actions{position:sticky;top:0;background:var(--surface,#fff);z-index:1;padding:6px 0}
+.resume-text{white-space:pre-wrap;font:13px/1.5 Consolas,"Cascadia Mono",monospace;background:var(--surface-2,#f6f7f9);border-radius:6px;padding:8px;max-height:320px;overflow:auto;margin:4px 0}
+</style>
+<script>
+document.getElementById('tri-all')?.addEventListener('change', e => document.querySelectorAll('input[name=Keys]').forEach(c => c.checked = e.target.checked));
+</script>

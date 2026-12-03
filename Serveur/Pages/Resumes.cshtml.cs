@@ -37,7 +37,7 @@ public sealed class ResumesModel(ResumeStore store, IResumeSource source, ILogge
     private void Load()
     {
         Stats = store.Stats();
-        Others = Stats.PostIts - Stats.Rse;
+        Others = Math.Max(0, Stats.PostIts - Stats.Rse - Stats.Useful);
         try { StudioPath = source.StudioDatabasePath(); } catch (Exception) { StudioPath = ""; }
         if (Patient is int id && id > 0) PatientPostIts = store.For(id);
     }
@@ -106,7 +106,7 @@ public sealed class ResumesModel(ResumeStore store, IResumeSource source, ILogge
         try
         {
             var studio = await Task.Run(() => source.StudioNumPIs(ct), ct);
-            Comparison = ResumeImport.Compare(studio, store.NumPIs(), settings.RseColor);
+            Comparison = ResumeImport.Compare(studio, store.NumPIs(), settings.RseColor, store.Discarded());
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { Error = "Comparaison impossible (base de StudioV) : " + ex.Message; }
         ModelState.Clear();

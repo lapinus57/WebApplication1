@@ -9,7 +9,8 @@ namespace ChatServeur.Resumes;
 public sealed record StudioPostIt(int NumPI, int Patient, DateTime? Date, int? Color, string Text);
 
 /// <summary>Post-it importé, tel que la page et le futur post-it résumé le lisent.</summary>
-public sealed record ImportedPostIt(int NumPI, DateTime? Date, int? Color, string Text, DateTime ImportedUtc);
+/// <param name="Kind">« utile » : gardé au tri des post-it ; vide : importé comme RSE.</param>
+public sealed record ImportedPostIt(int NumPI, DateTime? Date, int? Color, string Text, DateTime ImportedUtc, string Kind = "");
 
 /// <summary>Réglages de l'import : fichier copie de tPostIT, couleur des RSE, suppression dans la copie.</summary>
 /// <param name="RseOnly">N'importer (et ne supprimer du fichier copie) que les post-it de la couleur des RSE.</param>
@@ -32,7 +33,7 @@ public sealed record ResumeImportResult(int Read, int Added, int Changed, int Un
 
 /// <summary>Chiffres de la copie (sans contenu).</summary>
 public sealed record ResumeStats(int PostIts, int Patients, int Rse, int RsePatients, long Characters, int MinNumPI, int MaxNumPI,
-    DateTime? LastImportUtc, string LastSummary, string LastError);
+    DateTime? LastImportUtc, string LastSummary, string LastError, int Useful = 0, int Discarded = 0);
 
 /// <summary>
 /// Post-it de StudioV copiés sur le serveur du cabinet (data\resumes.db), un par NumPI : base du futur post-it résumé.
@@ -57,8 +58,15 @@ public sealed class ResumeStore
                 text TEXT NOT NULL, hash TEXT NOT NULL, imported_utc TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS postit_patient ON postit(patient_id);
             CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS discarded (num_pi INTEGER PRIMARY KEY, decided_utc TEXT NOT NULL);
             """;
         cmd.ExecuteNonQuery();
+        cmd.CommandText = "SELECT COUNT(*) FROM pragma_table_info('postit') WHERE name = 'kind'";
+        if (Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+        {
+            cmd.CommandText = "ALTER TABLE postit ADD COLUMN kind TEXT";
+            cmd.ExecuteNonQuery();
+        }
     }
 
     private SqliteConnection Open() { var c = new SqliteConnection(_connectionString); c.Open(); return c; }
@@ -128,7 +136,7 @@ public sealed class ResumeStore
     /// Ajoute ou met à jour les post-it lus (par NumPI). Renvoie le résultat et les NumPI désormais identiques ici,
     /// les seuls qu'on peut retirer du fichier copie.
     /// </summary>
-    public async Task<(ResumeImportResult Result, List<int> Stored)> UpsertAsync(IEnumerable<StudioPostIt> rows, int rseColor, bool rseOnly = false, CancellationToken ct = default)
+    public async Task<(ResumeImportResult Result, List<int> Stored)> UpsertAsync(IEnumerable<StudioPostIt> rows, int rseColor, bool rseOnly = false, CancellationToken ct = default, string? kind = null)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         await Gate.WaitAsync(ct);
@@ -150,14 +158,15 @@ public sealed class ResumeStore
             using var upsert = c.CreateCommand();
             upsert.Transaction = t;
             upsert.CommandText = """
-                INSERT INTO postit(num_pi, patient_id, date_pi, color, text, hash, imported_utc) VALUES($n, $p, $d, $c, $t, $h, $u)
+                INSERT INTO postit(num_pi, patient_id, date_pi, color, text, hash, imported_utc, kind) VALUES($n, $p, $d, $c, $t, $h, $u, $k)
                 ON CONFLICT(num_pi) DO UPDATE SET patient_id = excluded.patient_id, date_pi = excluded.date_pi, color = excluded.color,
-                    text = excluded.text, hash = excluded.hash, imported_utc = excluded.imported_utc
+                    text = excluded.text, hash = excluded.hash, imported_utc = excluded.imported_utc, kind = COALESCE(excluded.kind, postit.kind)
                 """;
             var pN = upsert.Parameters.Add("$n", SqliteType.Integer); var pP = upsert.Parameters.Add("$p", SqliteType.Integer);
             var pD = upsert.Parameters.Add("$d", SqliteType.Text); var pC = upsert.Parameters.Add("$c", SqliteType.Integer);
             var pT = upsert.Parameters.Add("$t", SqliteType.Text); var pH = upsert.Parameters.Add("$h", SqliteType.Text);
             var pU = upsert.Parameters.Add("$u", SqliteType.Text);
+            upsert.Parameters.Add("$k", SqliteType.Text).Value = (object?)kind ?? DBNull.Value;
             foreach (var row in rows)
             {
                 ct.ThrowIfCancellationRequested();
@@ -192,7 +201,7 @@ public sealed class ResumeStore
         {
             using var c = Open();
             using var cmd = c.CreateCommand();
-            cmd.CommandText = "DELETE FROM postit WHERE color IS NULL OR color <> $c";
+            cmd.CommandText = "DELETE FROM postit WHERE kind IS NULL AND (color IS NULL OR color <> $c)";
             cmd.Parameters.AddWithValue("$c", rseColor);
             return cmd.ExecuteNonQuery();
         }
@@ -211,6 +220,8 @@ public sealed class ResumeStore
             cmd.Transaction = t;
             cmd.CommandText = "DELETE FROM postit";
             var removed = cmd.ExecuteNonQuery();
+            cmd.CommandText = "DELETE FROM discarded";
+            cmd.ExecuteNonQuery();
             cmd.CommandText = "DELETE FROM meta WHERE key IN ('last_import_utc', 'last_summary', 'last_error', 'last_error_utc')";
             cmd.ExecuteNonQuery();
             t.Commit();
@@ -224,14 +235,56 @@ public sealed class ResumeStore
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT num_pi, date_pi, color, text, imported_utc FROM postit WHERE patient_id = $p ORDER BY date_pi DESC, num_pi DESC";
+        cmd.CommandText = "SELECT num_pi, date_pi, color, text, imported_utc, kind FROM postit WHERE patient_id = $p ORDER BY date_pi DESC, num_pi DESC";
         cmd.Parameters.AddWithValue("$p", patientId);
         using var r = cmd.ExecuteReader();
         var list = new List<ImportedPostIt>();
         while (r.Read())
             list.Add(new ImportedPostIt(r.GetInt32(0), r.IsDBNull(1) ? null : DateTime.Parse(r.GetString(1), CultureInfo.InvariantCulture),
-                r.IsDBNull(2) ? null : r.GetInt32(2), r.GetString(3), P(r.GetString(4))));
+                r.IsDBNull(2) ? null : r.GetInt32(2), r.GetString(3), P(r.GetString(4)), r.IsDBNull(5) ? "" : r.GetString(5)));
         return list;
+    }
+
+    /// <summary>Post-it jugés inutiles au tri : seul leur NumPI est gardé, pour ne plus les proposer.</summary>
+    public async Task<int> DiscardAsync(IEnumerable<int> numPIs, CancellationToken ct = default)
+    {
+        await Gate.WaitAsync(ct);
+        try
+        {
+            using var c = Open();
+            using var t = c.BeginTransaction();
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = t;
+            cmd.CommandText = "INSERT OR IGNORE INTO discarded(num_pi, decided_utc) VALUES($n, $u)";
+            var n = cmd.Parameters.Add("$n", SqliteType.Integer);
+            cmd.Parameters.AddWithValue("$u", U(DateTime.UtcNow));
+            var added = 0;
+            foreach (var numPI in numPIs.Where(x => x > 0).Distinct()) { n.Value = numPI; added += cmd.ExecuteNonQuery(); }
+            t.Commit();
+            return added;
+        }
+        finally { Gate.Release(); }
+    }
+
+    /// <summary>Les post-it jugés inutiles redeviennent à trier.</summary>
+    public int ClearDiscarded()
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "DELETE FROM discarded";
+        return cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>NumPI jugés inutiles.</summary>
+    public HashSet<int> Discarded()
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT num_pi FROM discarded";
+        using var r = cmd.ExecuteReader();
+        var all = new HashSet<int>();
+        while (r.Read()) all.Add(r.GetInt32(0));
+        return all;
     }
 
     /// <summary>NumPI présents ici, avec leur couleur (comparaison avec StudioV).</summary>
@@ -253,13 +306,14 @@ public sealed class ResumeStore
         using var cmd = c.CreateCommand();
         cmd.CommandText = """
             SELECT COUNT(*), COUNT(DISTINCT patient_id), SUM(color = $c), COUNT(DISTINCT CASE WHEN color = $c THEN patient_id END),
-                   COALESCE(SUM(LENGTH(text)), 0), COALESCE(MIN(num_pi), 0), COALESCE(MAX(num_pi), 0) FROM postit
+                   COALESCE(SUM(LENGTH(text)), 0), COALESCE(MIN(num_pi), 0), COALESCE(MAX(num_pi), 0), SUM(kind = 'utile'),
+                   (SELECT COUNT(*) FROM discarded) FROM postit
             """;
         cmd.Parameters.AddWithValue("$c", rseColor);
         using var r = cmd.ExecuteReader();
         r.Read();
         int I(int i) => r.IsDBNull(i) ? 0 : Convert.ToInt32(r.GetValue(i), CultureInfo.InvariantCulture);
         return new ResumeStats(I(0), I(1), I(2), I(3), r.GetInt64(4), I(5), I(6),
-            Meta(c, "last_import_utc") is { } last ? P(last) : null, Meta(c, "last_summary") ?? "", Meta(c, "last_error") ?? "");
+            Meta(c, "last_import_utc") is { } last ? P(last) : null, Meta(c, "last_summary") ?? "", Meta(c, "last_error") ?? "", I(7), I(8));
     }
 }

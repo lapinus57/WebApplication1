@@ -18,7 +18,8 @@
         @if (Model.Stats.LastImportUtc is DateTime last)
         {
             <p><strong>@Model.Stats.PostIts.ToString("N0")</strong> post-it pour <strong>@Model.Stats.Patients.ToString("N0")</strong> patients,
-               dont <strong>@Model.Stats.Rse.ToString("N0")</strong> RSE (@Model.Stats.RsePatients.ToString("N0") patients).
+               dont <strong>@Model.Stats.Rse.ToString("N0")</strong> RSE (@Model.Stats.RsePatients.ToString("N0") patients)@(Model.Stats.Useful > 0 ? $" et {Model.Stats.Useful:N0} jugés utiles au tri" : "").
+               @(Model.Stats.Discarded > 0 ? $"{Model.Stats.Discarded:N0} post-it jugés inutiles." : "")
                NumPI de @Model.Stats.MinNumPI.ToString("N0") à @Model.Stats.MaxNumPI.ToString("N0").
                Dernier import le @last.ToLocalTime().ToString("dd/MM/yyyy à HH:mm").</p>
             <p class="registry-help">@Model.Stats.LastSummary</p>
@@ -60,6 +61,12 @@
     </section>
 
     <section class="registry-card">
+        <h2>Trier le reste</h2>
+        <p>Les post-it qui ne sont pas des RSE restent dans le fichier copie. <a asp-page="/TriPostIt">Trier les post-it restants</a> :
+           regroupés par texte semblable, jugés utiles (copiés ici) ou inutiles.</p>
+    </section>
+
+    <section class="registry-card">
         <h2>Comparer avec StudioV</h2>
         <form method="post" asp-page-handler="Compare" class="registry-filters">
             <button class="secondary" type="submit">Comparer les NumPI</button>
@@ -86,7 +93,7 @@
             if (Model.PatientPostIts.Count == 0) { <p>Aucun post-it importé pour le patient @id.</p> }
             foreach (var p in Model.PatientPostIts)
             {
-                <h3>@(p.Color == Model.RseColor ? "RSE" : "Post-it") du @(p.Date?.ToString("dd/MM/yyyy") ?? "?")
+                <h3>@(p.Kind == "utile" ? "Post-it utile" : p.Color == Model.RseColor ? "RSE" : "Post-it") du @(p.Date?.ToString("dd/MM/yyyy") ?? "?")
                     <small class="registry-help">(NumPI @p.NumPI, couleur @(p.Color?.ToString() ?? "aucune"))</small></h3>
                 <pre class="resume-text">@p.Text</pre>
             }
