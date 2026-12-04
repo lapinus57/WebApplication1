@@ -17,6 +17,10 @@ namespace Client.Helpers
         public bool DayPostItEnabled { get; set; } = true;
         public bool DayPostItLineEditing { get; set; } = true;
         public string DayPostItServerMode { get; set; } = string.Empty;
+        /// <summary>Widget du post-it au-dessus de la barre des tâches (désactivé par défaut).</summary>
+        public bool PostItWidget { get; set; }
+        /// <summary>Place du widget : « gauche », « centre » ou « droite ».</summary>
+        public string PostItWidgetPlace { get; set; } = "droite";
 
         /// <summary>
         /// Modifie et enregistre la configuration du poste. Seul moyen de changer les réglages raccourcis et post-it :
@@ -168,6 +172,8 @@ namespace Client.Helpers
             config.DayPostItEnabled = disk.DayPostItEnabled;
             config.DayPostItLineEditing = disk.DayPostItLineEditing;
             config.DayPostItServerMode = disk.DayPostItServerMode;
+            config.PostItWidget = disk.PostItWidget;
+            config.PostItWidgetPlace = disk.PostItWidgetPlace;
             Write(config);
         }
 

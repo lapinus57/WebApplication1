@@ -141,6 +141,7 @@ namespace Client
                 m_window!.Activated += (_, args) => _dayPostIt?.StayAboveAll(args.WindowActivationState == WindowActivationState.Deactivated);
                 Services.Telemetry.Usage("poste.demarrage");
                 StartStudioPostIt();
+                ApplyPostItWidget();
 
                 ApplyHotKeys();
 
@@ -304,6 +305,7 @@ namespace Client
             try
             {
                 _studioWatcher?.Dispose();
+                if (_widget is { } widget) { _widget = null; widget.CloseForExit(); }
                 if (_dayPostIt is { } postIt) { _dayPostIt = null; await postIt.CloseForExitAsync(); }
             }
             catch (Exception ex) { Logger.Log("[App] Fermeture du post-it : " + ex.GetType().Name); }
@@ -362,10 +364,39 @@ namespace Client
             }
         }
 
+        private PostItWidgetWindow? _widget;
+
+        /// <summary>Widget du post-it (au-dessus de la barre des tâches) : créé ou fermé selon le réglage du poste.</summary>
+        public static void ApplyPostItWidget()
+        {
+            if (Current is not App app || _exiting) return;
+            try
+            {
+                var wanted = DayPostItWindow.Enabled && MachineConfig.Load().PostItWidget;
+                if (!wanted)
+                {
+                    if (app._widget is { } w) { app._widget = null; DayPostItWindow.NoteShown -= app.OnNoteShown; w.CloseForExit(); }
+                    return;
+                }
+                if (app._widget == null)
+                {
+                    app._widget = new PostItWidgetWindow();
+                    app._widget.Clicked += () => app._dayPostIt?.BringBack();
+                    DayPostItWindow.NoteShown += app.OnNoteShown;
+                    Services.Telemetry.Usage("postit.widget");
+                }
+                else app._widget.Refresh();
+            }
+            catch (Exception ex) { Logger.LogException("[App] Widget du post-it", ex); }
+        }
+
+        private void OnNoteShown(EyeChat.SmsMail.DayPostIt? note) => _widget?.Update(note);
+
         /// <summary>Réglages du post-it changés dans Paramètres → Système : appliqués sans redémarrer.</summary>
         public static void DayPostItSettingsChanged()
         {
             if (Current is not App app) return;
+            ApplyPostItWidget();
             if (!DayPostItWindow.Enabled)
             {
                 app._studioWatcher?.Dispose();

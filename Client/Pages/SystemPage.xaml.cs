@@ -152,7 +152,21 @@ namespace Client.Pages
                 DayPostItSwitch.IsEnabled = DayPostItLineSwitch.IsEnabled = false;
                 DayPostItSwitch.Header = "Post-it du jour : " + EyeChat.SmsMail.DayPostItMode.Label(DayPostItWindow.ServerMode) + " (réglé par le serveur)";
             }
+            var machine = MachineConfig.Load();
+            PostItWidgetSwitch.IsOn = machine.PostItWidget;
+            PostItWidgetPlaceBox.SelectedItem = machine.PostItWidgetPlace is "gauche" or "centre" ? machine.PostItWidgetPlace : "droite";
             _dayPostItLoaded = true;
+        }
+
+        private void PostItWidgetPlace_Changed(object sender, SelectionChangedEventArgs e) => PostItWidget_Changed(sender, e);
+
+        private void PostItWidget_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!_dayPostItLoaded) return;
+            var on = PostItWidgetSwitch.IsOn;
+            var place = PostItWidgetPlaceBox.SelectedItem as string ?? "droite";
+            MachineConfig.Update(c => { c.PostItWidget = on; c.PostItWidgetPlace = place; });
+            App.ApplyPostItWidget();
         }
 
         private void HotKeys_Toggled(object sender, RoutedEventArgs e)

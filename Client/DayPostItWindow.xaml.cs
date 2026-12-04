@@ -140,6 +140,30 @@ namespace Client
             await SaveNowAsync();
         }
 
+        /// <summary>Post-it affiché ou modifié (null : dossier fermé) : le widget de la barre des tâches se met à jour.</summary>
+        public static event Action<DayPostIt?>? NoteShown;
+
+        /// <summary>Le post-it affiché, avec la ligne en cours de saisie (pas encore enregistrée) à la place de l'ancienne.</summary>
+        private void NotifyWidget()
+        {
+            if (NoteShown == null) return;
+            if (_note == null) { NoteShown(null); return; }
+            var line = LineToCheck();
+            var copy = new DayPostIt
+            {
+                PatientId = _note.PatientId, Day = _note.Day, Text = _note.Text, Color = _note.Color, Members = _note.Members,
+                Lines = _note.Lines.Where(l => line == null || l.PatientId != line.PatientId).ToList(),
+            };
+            if (line != null) copy.Lines.Add(line);
+            try { NoteShown(copy); } catch (Exception ex) { Helpers.Logger.Log("[Widget] " + ex.GetType().Name); }
+        }
+
+        /// <summary>Clic sur le widget : le post-it revient (s'il y a un dossier ouvert).</summary>
+        public void BringBack()
+        {
+            if (_note != null) ShowWithoutFocus();
+        }
+
         public int? PatientId => _note?.PatientId;
 
         /// <summary>Mode choisi pour ce poste sur le serveur (Configuration → Postes) ; vide : réglé sur le poste.</summary>
@@ -274,6 +298,7 @@ namespace Client
             var line = LineToCheck();
             await SaveAllAsync();
             if (_appWindow.IsVisible) _appWindow.Hide();
+            NoteShown?.Invoke(null); // dossier fermé : le widget l'indique
             if (checkExamList && line != null) await CheckExamListAsync(line);
         }
 
@@ -407,6 +432,7 @@ namespace Client
             ShowAppointments();
             if (note.PatientId != _appointmentsFor || DateTime.Now - _appointmentsAt > AppointmentsMaxAge) _ = LoadAppointmentsAsync(note.PatientId);
             StatusText.Text = note.UpdatedAt.HasValue ? $"Écrit par {note.UpdatedBy} à {note.UpdatedAt:HH:mm}." : "Pas encore de post-it aujourd'hui pour cette famille.";
+            NotifyWidget();
         }
 
         /// <summary>
@@ -472,6 +498,7 @@ namespace Client
             FixedBox.IsEnabled = canFix;
             if (!canFix && FixedBox.IsChecked == true) { _loading = true; FixedBox.IsChecked = false; _loading = false; }
             _lineDirty = true;
+            NotifyWidget();
             StatusText.Text = "Modification… " + CurrentLine().Display().Replace("\n", " / ").Trim();
             _linePause?.Cancel();
             var pause = _linePause = new CancellationTokenSource();

@@ -616,6 +616,16 @@ try
         && ChatServeur.SmsMail.AgendaSnapshotService.NextRun(d.AddHours(20).AddMinutes(1)) == d.AddDays(1).AddHours(5), "Pré-lecture : 5 h, puis toutes les 15 min de 7 h à 20 h");
     Check(new[] { "SmsMailSend", "SmsMailRefreshSmsStatuses", "SmsMailApplyMailReports", "FamilyCardSendMail", "FamilyCardSendMailWith", "DayPostItGet" }
         .All(ChatServeur.ChatHubStateFilter.IsSlowExternal), "Appels à OVH / au serveur mail hors du verrou commun (un envoi de SMS ne bloque pas les post-it)");
+    var widgetNote = new EyeChat.SmsMail.DayPostIt
+    {
+        PatientId = 2, Text = "Famille vue ensemble", Members = new() { new() { PatientId = 1, Name = "Léa ROUX" }, new() { PatientId = 2, Name = "Tom ROUX" }, new() { PatientId = 3, Name = "Zoé ROUX" } },
+        Lines = new() { new() { PatientId = 1, Name = "Léa ROUX", Cotation = "CS", Delay = "1", Comment = "revoir" }, new() { PatientId = 2, Name = "Tom ROUX", Cotation = "OR V3F", Delay = "6-1", Fixed = true, Ordo = "LUN" }, new() { PatientId = 3, Name = "Zoé ROUX" } },
+    };
+    var widget = EyeChat.SmsMail.DayPostItWidget.Build(widgetNote);
+    Check(widget.Title == "📝 Tom ROUX · famille de 3" && widget.Lines.Count == 2 && widget.Lines[0] == "Tom ROUX OR V3F 6-1ok LUN" && widget.Lines[1] == "Léa ROUX CS 1"
+        && EyeChat.SmsMail.DayPostItWidget.Build(null) is { HasNote: false, Lines.Count: 0 }
+        && EyeChat.SmsMail.DayPostItWidget.Build(new EyeChat.SmsMail.DayPostIt { PatientId = 9, Text = "à voir\nsuite" }).Lines.Single() == "à voir",
+        "Widget du post-it : patient du dossier d'abord, lignes courtes sans commentaire, aucun dossier");
     var t0 = DateTime.Today;
     var picked = ChatServeur.SmsMail.DayPostItService.Next(new[]
     {
