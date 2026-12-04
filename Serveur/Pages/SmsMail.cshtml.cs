@@ -144,6 +144,21 @@ public sealed class SmsMailModel(SmsMailServerSettings settings, ISmsMailAgenda 
     /// <summary>Crédits SMS restants chez OVH (null tant qu'ils n'ont pas été lus).</summary>
     public SmsCreditReading? Credits { get; private set; }
 
+    /// <summary>État de la pré-lecture de l'agenda (null si le service n'est pas installé).</summary>
+    public AgendaSnapshotStatus? Snapshot { get; private set; }
+
+    /// <summary>Relit tout de suite l'agenda à venir dans la pré-lecture (lecture d'Access, quelques secondes).</summary>
+    public async Task<IActionResult> OnPostSnapshotAsync()
+    {
+        Load(fillForm: true);
+        if (HttpContext.RequestServices.GetService<AgendaSnapshotService>() is { } service)
+            Notice = await service.RebuildAsync(HttpContext.RequestAborted) ? "Agenda relu." : "Une lecture de l'agenda est déjà en cours : réessayez dans un instant.";
+        Snapshot = HttpContext.RequestServices.GetService<AgendaSnapshot>()?.Status();
+        Credits = credits.Last;
+        await CountUncertainAsync();
+        return Page();
+    }
+
     /// <summary>SMS dont le résultat d'envoi est inconnu (bloqués contre un nouvel envoi tant qu'ils ne sont pas vérifiés).</summary>
     public int UncertainSms { get; private set; }
 
@@ -305,5 +320,7 @@ public sealed class SmsMailModel(SmsMailServerSettings settings, ISmsMailAgenda 
         };
         if (fillForm) Form = SmsMailForm.From(shown);
         Credits ??= credits.Last;
+        try { Snapshot = HttpContext.RequestServices.GetService<AgendaSnapshot>()?.Status(); }
+        catch (Microsoft.Data.Sqlite.SqliteException) { Snapshot = null; }
     }
 }

@@ -210,6 +210,8 @@ try
     builder.Services.AddSingleton<ChatServeur.SmsMail.ISmsMailAgenda, PageAgenda>();
     builder.Services.AddSingleton(sp => new ChatServeur.SmsMail.SmsMailServerSettings(
         sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(), Path.Combine(folder, "sms-mail-settings.dat")));
+    builder.Services.AddSingleton(new ChatServeur.SmsMail.AgendaSnapshot(Path.Combine(folder, "agenda-pre-lecture.db")));
+    builder.Services.AddSingleton<ChatServeur.SmsMail.AgendaSnapshotService>();
     builder.Services.AddSingleton(new EyeChat.SmsMail.SmsMailHistoryStore(Path.Combine(folder, "sms-mail-history.db")));
     builder.Services.AddSingleton(sp => new ChatServeur.SmsMail.SmsMailDelivery(sp.GetRequiredService<ChatServeur.SmsMail.SmsMailServerSettings>(),
         sp.GetRequiredService<EyeChat.SmsMail.SmsMailHistoryStore>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<ChatServeur.SmsMail.SmsMailDelivery>.Instance,
@@ -531,6 +533,10 @@ try
     withSms.Sms.Sender = "PEU"; await smsStore.SaveAsync(withSms);
     var lowPage = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/SmsMail?handler=Credits", new FormUrlEncodedContent(creditsForm))).Content.ReadAsStringAsync());
     Check(lowPage.Contains("12</strong>") && lowPage.Contains("bientôt épuisés"), "Crédits SMS bas : alerte affichée");
+    var snapPage = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/SmsMail"));
+    var rebuilt = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/SmsMail?handler=Snapshot", new FormUrlEncodedContent(creditsForm))).Content.ReadAsStringAsync());
+    Check(snapPage.Contains("Pré-lecture de l'agenda") && snapPage.Contains("Pas encore faite") && rebuilt.Contains("Agenda relu.") && rebuilt.Contains("Dernière lecture : <strong>" + DateTime.Now.ToString("dd/MM/yyyy")),
+        "Page SMS et mail : pré-lecture de l'agenda affichée et relue à la demande");
     var smsHistory = app.Services.GetRequiredService<EyeChat.SmsMail.SmsMailHistoryStore>();
     var delivery = app.Services.GetRequiredService<ChatServeur.SmsMail.SmsMailDelivery>();
     foreach (var (key, phone) in new[] { ("sms-parti", "0611111111"), ("sms-pas-parti", "0622222222") })

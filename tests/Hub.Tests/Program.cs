@@ -42,6 +42,9 @@ try
     builder.Services.AddScoped<ChatServeur.SmsMail.FamilyCardService>();
     builder.Services.AddSingleton(new ChatServeur.Families.DayPostItStore(Path.Combine(folder, "day-postits.db")));
     builder.Services.AddScoped<ChatServeur.SmsMail.DayPostItService>();
+    var agendaSnapshot = new ChatServeur.SmsMail.AgendaSnapshot(Path.Combine(folder, "agenda-pre-lecture.db"));
+    builder.Services.AddSingleton(agendaSnapshot);
+    builder.Services.AddSingleton<ChatServeur.SmsMail.AgendaSnapshotService>(); // pas lancé en tâche de fond dans les tests
     var telemetry = new ChatServeur.Diagnostics.TelemetryStore(Path.Combine(folder, "telemetry.db"));
     builder.Services.AddSingleton(telemetry);
     // Réponses des patients : service externe et envoi de mail simulés (aucun appel réseau réel).
@@ -592,6 +595,25 @@ try
     var nextRdv = await secretariat.InvokeAsync<List<EyeChat.SmsMail.DayPostItAppointment>>("DayPostItAppointments", 601);
     Check(nextRdv.Any(r => r.PatientId == 601 && r.Start.Date == DateTime.Today.AddDays(3)) && nextRdv.All(r => r.Start.Date > DateTime.Today),
         "Post-it : prochains RDV de la famille lus dans l'agenda");
+    // Pré-lecture de l'agenda : servie tant qu'elle est du jour, mise à jour par « RDV fixés ? ».
+    Check(await app.Services.GetRequiredService<ChatServeur.SmsMail.AgendaSnapshotService>().RebuildAsync()
+        && agendaSnapshot.Status() is { BuiltLocal: not null, Count: > 0, Error: "" }, "Pré-lecture de l'agenda faite (lecture complète)");
+    var snapFrom = DateTime.Today.AddDays(1); var snapTo = DateTime.Today.AddDays(ChatServeur.SmsMail.FamilyCardService.HorizonDays);
+    agendaSnapshot.ReplaceAll(snapFrom, snapTo, new[] { new Client.SmsMail.Models.RdvInfo { Id = 601, Nom = "BRUN", HeureRDV = DateTime.Today.AddDays(9).AddHours(8) } }, TimeSpan.FromSeconds(1), DateTime.Now);
+    var fromSnapshot = await secretariat.InvokeAsync<List<EyeChat.SmsMail.DayPostItAppointment>>("DayPostItAppointments", 601);
+    Check(fromSnapshot.Count == 1 && fromSnapshot[0].Start == DateTime.Today.AddDays(9).AddHours(8), "Prochains RDV lus dans la pré-lecture (sans Access)");
+    agendaSnapshot.ReplaceAll(snapFrom, snapTo, Array.Empty<Client.SmsMail.Models.RdvInfo>(), TimeSpan.Zero, DateTime.Now.AddDays(-1));
+    Check((await secretariat.InvokeAsync<List<EyeChat.SmsMail.DayPostItAppointment>>("DayPostItAppointments", 601)).Any(r => r.Start.Date == DateTime.Today.AddDays(3)),
+        "Pré-lecture d'hier : l'agenda est relu directement");
+    agendaSnapshot.ReplaceAll(snapFrom, snapTo, new[] { new Client.SmsMail.Models.RdvInfo { Id = 601, HeureRDV = DateTime.Today.AddDays(9) } }, TimeSpan.Zero, DateTime.Now);
+    await secretariat.InvokeAsync<List<EyeChat.SmsMail.DayPostItFixedCheck>>("DayPostItCheckFixed", 601);
+    var snapAfterCheck = agendaSnapshot.ForPatients(snapFrom, snapTo, new[] { 601 }, DateTime.Today)!;
+    Check(snapAfterCheck.All(r => r.HeureRDV.Date != DateTime.Today.AddDays(9)) && snapAfterCheck.Any(r => r.HeureRDV.Date == DateTime.Today.AddDays(3)),
+        "RDV fixés ? : lecture fraîche d'Access, la pré-lecture de ces patients est remplacée");
+    var d = new DateTime(2026, 12, 7);
+    Check(ChatServeur.SmsMail.AgendaSnapshotService.NextRun(d.AddHours(2)) == d.AddHours(5) && ChatServeur.SmsMail.AgendaSnapshotService.NextRun(d.AddHours(5).AddMinutes(1)) == d.AddHours(7)
+        && ChatServeur.SmsMail.AgendaSnapshotService.NextRun(d.AddHours(9).AddMinutes(5)) == d.AddHours(9).AddMinutes(15)
+        && ChatServeur.SmsMail.AgendaSnapshotService.NextRun(d.AddHours(20).AddMinutes(1)) == d.AddDays(1).AddHours(5), "Pré-lecture : 5 h, puis toutes les 15 min de 7 h à 20 h");
     var t0 = DateTime.Today;
     var picked = ChatServeur.SmsMail.DayPostItService.Next(new[]
     {

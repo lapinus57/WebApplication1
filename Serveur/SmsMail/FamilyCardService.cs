@@ -13,7 +13,7 @@ namespace ChatServeur.SmsMail;
 /// sinon les patients qui ont un RDV à venir), sa famille (page Familles) et les RDV à venir de chacun (agenda).
 /// </summary>
 public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore families, ISmsMailAgenda agenda,
-    SmsMailServerSettings settings, SmsMailHistoryStore history)
+    SmsMailServerSettings settings, SmsMailHistoryStore history, AgendaSnapshot? snapshot = null)
 {
     /// <summary>Jusqu'où chercher les rendez-vous à venir.</summary>
     /// <summary>Rendez-vous à venir cherchés sur 3 ans : un délai « 2 » (ans) ou un RDV pris très à l'avance tombe au-delà d'un an.</summary>
@@ -90,6 +90,8 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
         var rdvs = (await agenda.RangeForPatientsAsync(today.Date.AddDays(1), today.Date.AddDays(HorizonDays), ids))
             .Where(r => ids.Contains(r.Id) && r.HeureRDV.Date > today.Date).ToList();
         ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Timing, "access.rdv-famille", "", watch.Elapsed.TotalMilliseconds);
+        // La fiche lit toujours Access (RDV pris à l'instant) ; la pré-lecture de ces patients en profite.
+        if (today.Date == DateTime.Today) snapshot?.ReplacePatients(today.Date.AddDays(1), ids, rdvs);
         // Rendez-vous du jour exclus : la fiche annonce les prochains (elle est remise après la consultation du jour).
 
         string NameOf(int id)

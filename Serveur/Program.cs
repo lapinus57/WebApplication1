@@ -162,6 +162,9 @@ builder.Services.AddScoped<ChatServeur.Deployment.DeploymentEditor>();
 builder.Services.AddSingleton(new ChatServeur.Families.DayPostItStore(Path.Combine(dbFolder, "day-postits.db"),
     builder.Configuration.GetValue("DayPostIt:KeepDays", ChatServeur.Families.DayPostItStore.DefaultKeepDays)));
 builder.Services.AddScoped<ChatServeur.SmsMail.DayPostItService>();
+builder.Services.AddSingleton(new ChatServeur.SmsMail.AgendaSnapshot(Path.Combine(dbFolder, "agenda-pre-lecture.db")));
+builder.Services.AddSingleton<ChatServeur.SmsMail.AgendaSnapshotService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<ChatServeur.SmsMail.AgendaSnapshotService>());
 // Familles reconstituées (agenda, photo Vitale, exports des paiements, décisions manuelles) : data/families.db.
 builder.Services.AddSingleton(new ChatServeur.Families.FamilyStore(Path.Combine(dbFolder, "families.db")));
 // Post-it de StudioV (résumés) importés d'un fichier copie de tPostIT : data\resumes.db. La base de StudioV n'est jamais modifiée.

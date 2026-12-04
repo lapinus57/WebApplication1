@@ -38,6 +38,23 @@
         }
     </section>
 
+    @if (Model.Snapshot is { } snap)
+    {
+        <section class="registry-card">
+            <h2>Pré-lecture de l'agenda</h2>
+            <p class="registry-help">Les RDV à venir (3 ans) sont lus dans Access à 5 h, puis toutes les 15 minutes de 7 h à 20 h, en arrière-plan :
+                les prochains RDV du post-it s'affichent sans attendre. « RDV fixés ? » et la fiche RDV relisent toujours Access.</p>
+            @if (snap.BuiltLocal is DateTime built)
+            {
+                <p>Dernière lecture : <strong>@built.ToString("dd/MM/yyyy HH:mm")</strong> — @snap.Count.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("fr-FR")) RDV en @snap.Seconds.ToString("0.0") s
+                    @if (built.Date != DateTime.Today) { <span class="registry-changed">(pas encore relu aujourd'hui : Access est lu directement)</span> }</p>
+            }
+            else { <p class="registry-help">Pas encore faite.</p> }
+            @if (snap.Error.Length > 0) { <p class="registry-help">Dernière erreur : @snap.Error</p> }
+            <form method="post" asp-page-handler="Snapshot"><button type="submit" class="secondary">Relire l'agenda maintenant</button></form>
+        </section>
+    }
+
     @if (s == null) { <div class="registry-notice" role="status">Aucune configuration encore : remplissez ce formulaire, ou importez le fichier exporté depuis un poste (en bas de page).</div> }
 
     <form method="post" asp-page-handler="Save" id="sms-settings">

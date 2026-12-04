@@ -6,7 +6,7 @@ using EyeChat.SmsMail;
 namespace ChatServeur.SmsMail;
 
 /// <summary>Post-it de famille du jour : la famille vient de la page Familles, les heures du jour de l'agenda (lu par le serveur).</summary>
-public sealed class DayPostItService(DayPostItStore store, FamilyStore families, ISmsMailAgenda agenda, IServiceScopeFactory scopes)
+public sealed class DayPostItService(DayPostItStore store, FamilyStore families, ISmsMailAgenda agenda, IServiceScopeFactory scopes, AgendaSnapshot? snapshot = null)
 {
     // L'agenda du jour (heures et noms affichés) : la dernière lecture est servie tout de suite ; au-delà d'une minute, elle
     // est rafraîchie en arrière-plan pour la prochaine ouverture. Seule la première ouverture de la journée attend Access.
@@ -167,8 +167,16 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
     {
         var note = store.Find(patientId, day.Date);
         var ids = note?.Members.Select(m => m.PatientId).Append(patientId).Where(i => i > 0).Distinct().ToList() ?? new List<int> { patientId };
+        var from = day.Date.AddDays(1);
+        var to = day.Date.AddDays(FamilyCardService.HorizonDays);
+        // Pré-lecture du jour (5 h, rafraîchie toutes les 15 min) : réponse immédiate, sans attendre Access.
+        if (snapshot?.ForPatients(from, to, ids, DateTime.Today) is { } cached)
+        {
+            ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Decision, "agenda.pre-lecture", "prochains RDV");
+            return Next(cached, ids, day);
+        }
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        var future = await agenda.RangeForPatientsAsync(day.Date.AddDays(1), day.Date.AddDays(FamilyCardService.HorizonDays), ids);
+        var future = await agenda.RangeForPatientsAsync(from, to, ids);
         ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Timing, "access.rdv-famille", "", watch.Elapsed.TotalMilliseconds);
         return Next(future, ids, day);
     }
@@ -193,9 +201,11 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
         if (candidates.Count == 0) return (checks, new());
         // Seulement les rendez-vous des patients à vérifier : Access ne lit que leurs lignes.
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        var future = await agenda.RangeForPatientsAsync(day.Date.AddDays(1), day.Date.AddDays(FamilyCardService.HorizonDays),
-            candidates.Select(l => l.PatientId).Distinct().ToList());
+        var checkedIds = candidates.Select(l => l.PatientId).Distinct().ToList();
+        var future = await agenda.RangeForPatientsAsync(day.Date.AddDays(1), day.Date.AddDays(FamilyCardService.HorizonDays), checkedIds);
         ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Timing, "access.rdv-famille", "", watch.Elapsed.TotalMilliseconds);
+        // Lecture fraîche (RDV pris à l'instant) : la pré-lecture de ces patients est mise à jour pour les « prochains RDV ».
+        if (day.Date == DateTime.Today) snapshot?.ReplacePatients(day.Date.AddDays(1), checkedIds, future);
         foreach (var line in candidates)
         {
             // Un rendez-vous par jour au plus (deux examens le même jour comptent pour un).
