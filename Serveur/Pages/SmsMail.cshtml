@@ -26,6 +26,16 @@
         else if (c != null && c.Error.Length > 0) { <p class="registry-help">@c.Error</p> }
         else { <p class="registry-help">Crédits non lus.</p> }
         <form method="post" asp-page-handler="Credits"><button type="submit">Rafraîchir</button></form>
+        @if (Model.UncertainSms > 0)
+        {
+            <div class="registry-error" role="alert">
+                <p><strong>@Model.UncertainSms SMS au résultat non confirmé</strong> (par exemple envoyés quand le compte n'avait plus de crédits).
+                    Ils sont bloqués contre un nouvel envoi tant qu'on ne sait pas s'ils sont partis.</p>
+                <p class="registry-help">Le serveur cherche chacun d'eux dans les envois du compte OVH : ceux qui sont partis restent envoyés,
+                    les autres redeviennent proposés sur les postes (préparez les rappels à nouveau pour les renvoyer). Rechargez d'abord le compte si besoin.</p>
+                <form method="post" asp-page-handler="VerifySms"><button type="submit">Vérifier chez OVH et débloquer</button></form>
+            </div>
+        }
     </section>
 
     @if (s == null) { <div class="registry-notice" role="status">Aucune configuration encore : remplissez ce formulaire, ou importez le fichier exporté depuis un poste (en bas de page).</div> }

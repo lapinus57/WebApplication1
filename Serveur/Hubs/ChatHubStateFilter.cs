@@ -61,6 +61,7 @@ namespace ChatServeur
             nameof(ChatHub.SmsMailAgendaPostIts),
             nameof(ChatHub.SmsMailFamilies),
             nameof(ChatHub.SmsMailBalance),
+            nameof(ChatHub.SmsMailValidate),
             nameof(ChatHub.ReportTelemetry),
         };
 

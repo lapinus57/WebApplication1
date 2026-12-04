@@ -19,6 +19,8 @@ namespace Client.SmsMail.Services
     /// </summary>
     public sealed class MessageSender
     {
+        /// <summary>Présent dans le statut d'un SMS refusé faute de crédits : l'envoi du lot s'arrête là (les suivants seraient refusés aussi).</summary>
+        public const string NoCreditsMarker = "crédits SMS épuisés";
         public const string UncertainStatus = "Résultat non confirmé — vérifier le compte OVH/SMTP avant tout nouvel essai";
         public const string AlreadyHandledStatus = "Déjà traité pour ce contact ou cette famille";
 
@@ -58,6 +60,8 @@ namespace Client.SmsMail.Services
                 message.CanSend = false;
                 message.Status = result.Status;
                 message.Selected = false;
+                if (result.Status.Contains(NoCreditsMarker, StringComparison.Ordinal))
+                    return new SendOutcome(accepted, skipped, uncertain, messages.Count - i - 1, true);
             }
             return new SendOutcome(accepted, skipped, uncertain, 0, false);
         }

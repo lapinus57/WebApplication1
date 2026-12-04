@@ -22,9 +22,14 @@ public interface ISmsMailAgenda
 /// réservé dans l'historique commun et n'a encore aucun résultat : un poste ne peut ni renvoyer un message, ni en envoyer un
 /// sans trace. Le résultat est écrit dans l'historique par le serveur lui-même.
 /// </summary>
-public sealed class SmsMailDelivery(SmsMailServerSettings settings, SmsMailHistoryStore history, ILogger<SmsMailDelivery> logger)
+public sealed class SmsMailDelivery(SmsMailServerSettings settings, SmsMailHistoryStore history, ILogger<SmsMailDelivery> logger, HttpClient? http = null)
 {
     public const string NotConfigured = "Réglages SMS et mail absents du serveur : enregistrez-les depuis l'onglet SMS et mail d'un poste.";
+
+    public const string NotAcceptedStatus = "Non accepté par OVH — vérifier le compte avant tout nouvel essai";
+    public const string RefusedPrefix = "Refusé par OVH — non envoyé, renvoyable";
+
+    private SmsService Sms(SmsMailSettings s) => new(s.Sms, http);
 
     private SmsMailSettings Settings() => settings.Load() ?? throw new InvalidOperationException(NotConfigured);
 
@@ -32,7 +37,7 @@ public sealed class SmsMailDelivery(SmsMailServerSettings settings, SmsMailHisto
     public void Validate(IReadOnlyList<PreparedMessage> messages)
     {
         var s = Settings();
-        if (messages.Any(m => m.Channel == "SMS")) new SmsService(s.Sms).Validate();
+        if (messages.Any(m => m.Channel == "SMS")) Sms(s).Validate();
         if (messages.Any(m => m.Channel == "Mail"))
         {
             var mail = new MailService(s.Email);
@@ -61,16 +66,25 @@ public sealed class SmsMailDelivery(SmsMailServerSettings settings, SmsMailHisto
         {
             if (message.Channel == "SMS")
             {
-                var response = await new SmsService(s.Sms).SendSmsAsync(message.Contact, message.Body);
+                var response = await Sms(s).SendSmsAsync(message.Contact, message.Body);
                 result = response.Ids.Length > 0 && response.ValidReceivers.Length > 0
                     ? new SmsMailSendResult { Status = prefix + "Accepté par OVH — réception en attente", ProviderId = response.Ids[0], Accepted = true }
-                    : new SmsMailSendResult { Status = prefix + (test ? "Non accepté par OVH — vérifier le compte" : "Non accepté par OVH — vérifier le compte avant tout nouvel essai") };
+                    : new SmsMailSendResult { Status = prefix + (test ? "Non accepté par OVH — vérifier le compte" : NotAcceptedStatus) };
             }
             else
             {
                 await new MailService(s.Email).SendAsync(message);
                 result = new SmsMailSendResult { Status = prefix + "Accepté par SMTP — réception non confirmée", Accepted = true };
             }
+        }
+        catch (SmsRefusedException ex) when (message.Channel == "SMS")
+        {
+            // Refus net d'OVH (crédits épuisés, clé refusée…) : rien n'est parti, le message redevient proposable aux postes.
+            logger.LogWarning("SER32: SMS refusé par OVH ({Code}) : {Reason}", ex.StatusCode, ex.Reason);
+            var status = prefix + RefusedPrefix + " : " + (ex.NoCredits ? MessageSender.NoCreditsMarker + ", rechargez le compte OVH" : ex.Reason);
+            await history.UpdateAsync(message.Key, status);
+            await history.ReleaseAsync(message.Key, status);
+            return new SmsMailSendResult { Status = status };
         }
         catch (Exception ex)
         {
@@ -82,7 +96,64 @@ public sealed class SmsMailDelivery(SmsMailServerSettings settings, SmsMailHisto
         return result;
     }
 
-    public async Task<decimal> BalanceAsync() => await new SmsService(Settings().Sms).GetSmsBalanceAsync();
+    /// <summary>
+    /// Contrôle avant un envoi, plus les crédits SMS : un lot de N SMS est refusé s'il reste moins de N crédits chez OVH
+    /// (un SMS long en coûte davantage). Si les crédits ne peuvent pas être lus, l'envoi n'est pas bloqué pour autant.
+    /// </summary>
+    public async Task ValidateAsync(IReadOnlyList<PreparedMessage> messages)
+    {
+        Validate(messages);
+        var count = messages.Count(m => m.Channel == "SMS");
+        if (count == 0) return;
+        decimal credits;
+        try { credits = await BalanceAsync(); }
+        catch (Exception ex) { logger.LogWarning("Crédits SMS illisibles avant envoi ({Type}) : {Message}", ex.GetType().Name, ex.Message); return; }
+        if (credits < count)
+            throw new InvalidOperationException($"Crédits SMS insuffisants : {credits:0.##} restant(s) pour {count} SMS. Rechargez le compte OVH, puis relancez l'envoi.");
+    }
+
+    /// <summary>SMS au résultat inconnu (ou non accepté) qui attendent une vérification chez OVH.</summary>
+    public async Task<List<HistoryRecord>> UncertainSmsAsync()
+    {
+        var service = Settings().Sms.ServiceName;
+        return (await history.LoadAsync()).Where(h => h.Channel == "SMS" && h.ProviderService == service
+            && (h.Status == MessageSender.UncertainStatus || h.Status == NotAcceptedStatus)).ToList();
+    }
+
+    /// <summary>
+    /// Vérifie chez OVH les SMS au résultat inconnu : trouvé dans les envois d'OVH → noté accepté (avec son numéro OVH) ;
+    /// absent → rendu renvoyable. Si OVH ne répond pas, rien n'est changé.
+    /// </summary>
+    public async Task<(int Found, int Released)> VerifyUncertainSmsAsync()
+    {
+        var s = Settings();
+        var uncertain = await UncertainSmsAsync();
+        if (uncertain.Count == 0) return (0, 0);
+        var dates = uncertain.Select(h => DateTimeOffset.TryParse(h.CreatedAtUtc, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal, out var d) ? d.UtcDateTime : DateTime.UtcNow).ToList();
+        var sent = await Sms(s).SentBetweenAsync(dates.Min().AddMinutes(-5), dates.Max().AddMinutes(30));
+        int found = 0, released = 0;
+        for (var i = 0; i < uncertain.Count; i++)
+        {
+            var h = uncertain[i];
+            var match = sent.Where(x => SamePhone(x.Receiver, h.Contact) && x.CreatedUtc >= dates[i].AddMinutes(-5) && x.CreatedUtc <= dates[i].AddMinutes(30))
+                .Select(x => (long?)x.Id).FirstOrDefault();
+            if (match.HasValue) { await history.UpdateAsync(h.Key, "Accepté par OVH — réception en attente (vérifié après coup)", match); found++; }
+            else if (await history.ReleaseAsync(h.Key, h.Status)) released++;
+        }
+        logger.LogInformation("SMS non confirmés vérifiés chez OVH : {Found} partis, {Released} rendus renvoyables.", found, released);
+        return (found, released);
+    }
+
+    /// <summary>Même numéro, quel que soit le format (06…, +336…, 00336…) : les 9 derniers chiffres.</summary>
+    public static bool SamePhone(string a, string b)
+    {
+        static string Tail(string p) { var d = new string(p.Where(char.IsDigit).ToArray()); return d.Length > 9 ? d[^9..] : d; }
+        var (x, y) = (Tail(a), Tail(b));
+        return x.Length >= 9 && x == y;
+    }
+
+    public async Task<decimal> BalanceAsync() => await Sms(Settings()).GetSmsBalanceAsync();
 
     /// <summary>Statuts OVH des SMS en attente : (actualisés, indisponibles).</summary>
     public async Task<(int Updated, int Errors)> RefreshSmsStatusesAsync()
@@ -91,7 +162,7 @@ public sealed class SmsMailDelivery(SmsMailServerSettings settings, SmsMailHisto
         var pending = (await history.LoadAsync()).Where(h => h.ProviderId.HasValue && h.ProviderService == s.Sms.ServiceName
             && !h.Status.StartsWith("Reçu", StringComparison.Ordinal)).ToList();
         if (pending.Count == 0) return (0, 0);
-        var sms = new SmsService(s.Sms);
+        var sms = Sms(s);
         int updated = 0, errors = 0;
         foreach (var entry in pending)
         {

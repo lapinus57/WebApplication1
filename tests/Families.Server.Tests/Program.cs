@@ -4,6 +4,7 @@ using EyeChat.Families;
 
 int checks = 0;
 var creditReads = 0;
+var ovh = new FakeOvh();
 void Check(bool condition, string message)
 {
     if (!condition) throw new Exception("ÉCHEC : " + message);
@@ -209,6 +210,10 @@ try
     builder.Services.AddSingleton<ChatServeur.SmsMail.ISmsMailAgenda, PageAgenda>();
     builder.Services.AddSingleton(sp => new ChatServeur.SmsMail.SmsMailServerSettings(
         sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(), Path.Combine(folder, "sms-mail-settings.dat")));
+    builder.Services.AddSingleton(new EyeChat.SmsMail.SmsMailHistoryStore(Path.Combine(folder, "sms-mail-history.db")));
+    builder.Services.AddSingleton(sp => new ChatServeur.SmsMail.SmsMailDelivery(sp.GetRequiredService<ChatServeur.SmsMail.SmsMailServerSettings>(),
+        sp.GetRequiredService<EyeChat.SmsMail.SmsMailHistoryStore>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<ChatServeur.SmsMail.SmsMailDelivery>.Instance,
+        new HttpClient(ovh)));
     builder.Services.AddSingleton(sp => new ChatServeur.SmsMail.SmsCredits(sp.GetRequiredService<ChatServeur.SmsMail.SmsMailServerSettings>(),
         Microsoft.Extensions.Logging.Abstractions.NullLogger<ChatServeur.SmsMail.SmsCredits>.Instance,
         (sms, _) => { creditReads++; return Task.FromResult(sms.Sender == "PEU" ? 12m : 123.5m); }));
@@ -526,6 +531,34 @@ try
     withSms.Sms.Sender = "PEU"; await smsStore.SaveAsync(withSms);
     var lowPage = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/SmsMail?handler=Credits", new FormUrlEncodedContent(creditsForm))).Content.ReadAsStringAsync());
     Check(lowPage.Contains("12</strong>") && lowPage.Contains("bientôt épuisés"), "Crédits SMS bas : alerte affichée");
+    var smsHistory = app.Services.GetRequiredService<EyeChat.SmsMail.SmsMailHistoryStore>();
+    var delivery = app.Services.GetRequiredService<ChatServeur.SmsMail.SmsMailDelivery>();
+    foreach (var (key, phone) in new[] { ("sms-parti", "0611111111"), ("sms-pas-parti", "0622222222") })
+    {
+        await smsHistory.ReserveAsync(new EyeChat.SmsMail.HistoryReservation { Key = key, ReservationKeys = new() { key + "-famille" }, Channel = "SMS", Contact = phone, Body = "Rappel", ProviderService = "sms-xy1" });
+        await smsHistory.UpdateAsync(key, Client.SmsMail.Services.MessageSender.UncertainStatus);
+    }
+    var uncertainPage = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/SmsMail"));
+    Check(uncertainPage.Contains("2 SMS au résultat non confirmé") && uncertainPage.Contains("Vérifier chez OVH"), "SMS non confirmés signalés sur la page");
+    ovh.Outgoing = new() { [101] = "+33611111111" };
+    var verified = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/SmsMail?handler=VerifySms", new FormUrlEncodedContent(creditsForm))).Content.ReadAsStringAsync());
+    var keysAfter = await smsHistory.LoadReservedKeysAsync();
+    var parti = await smsHistory.GetAsync("sms-parti");
+    Check(verified.Contains("1 SMS n'étaient pas partis") && verified.Contains("1 SMS étaient bien partis") && !verified.Contains("au résultat non confirmé")
+        && parti?.ProviderId == 101 && keysAfter.Contains("sms-parti-famille") && !keysAfter.Contains("sms-pas-parti") && !keysAfter.Contains("sms-pas-parti-famille"),
+        "SMS non confirmés vérifiés chez OVH : le parti reste envoyé, l'autre redevient renvoyable");
+    await smsHistory.ReserveAsync(new EyeChat.SmsMail.HistoryReservation { Key = "sms-sans-credit", ReservationKeys = new() { "sans-credit-famille" }, Channel = "SMS", Contact = "0633333333", Body = "Rappel", ProviderService = "sms-xy1" });
+    var refusedSend = await delivery.SendAsync(new Client.SmsMail.Services.PreparedMessage { Key = "sms-sans-credit", Channel = "SMS", Contact = "0633333333", Body = "Rappel" }, false);
+    var keysRefused = await smsHistory.LoadReservedKeysAsync();
+    Check(refusedSend.Status.Contains("crédits SMS épuisés") && !refusedSend.Accepted && !keysRefused.Contains("sms-sans-credit") && !keysRefused.Contains("sans-credit-famille"),
+        "SMS refusé par OVH (plus de crédits) : noté non envoyé et renvoyable");
+    ovh.Credits = 1;
+    var tooFew = new List<Client.SmsMail.Services.PreparedMessage> { new() { Key = "a", Channel = "SMS", Contact = "0611111111", Body = "x" }, new() { Key = "b", Channel = "SMS", Contact = "0622222222", Body = "x" } };
+    string blocked = "";
+    try { await delivery.ValidateAsync(tooFew); } catch (InvalidOperationException ex) { blocked = ex.Message; }
+    ovh.Credits = 10; var allowed = true;
+    try { await delivery.ValidateAsync(tooFew); } catch (InvalidOperationException) { allowed = false; }
+    Check(blocked.Contains("Crédits SMS insuffisants : 1 restant(s) pour 2 SMS") && allowed, "Envoi bloqué avant de partir quand les crédits ne suffisent pas");
     fields["Form.Alerts"] = "la veille";
     var badAlert = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/SmsMail?handler=Save", new FormUrlEncodedContent(fields))).Content.ReadAsStringAsync());
     Check(badAlert.Contains("Alerte illisible") && app.Services.GetRequiredService<ChatServeur.SmsMail.SmsMailServerSettings>().Load()!.Alerts.Count == 2,
@@ -620,4 +653,23 @@ sealed class PageAgenda : ChatServeur.SmsMail.ISmsMailAgenda
         PostIts = new() { new() { PatientCode = 5, Date = from.AddDays(3), Text = "CS FO dilatation 6 ok, Jeanne FICTIVE", Nom = "FICTIVE", Prenom = "Jeanne" } },
         Names = new() { new() { Nom = "FICTIVE", Prenom = "Jeanne" } }
     });
+}
+
+sealed class FakeOvh : HttpMessageHandler
+{
+    public Dictionary<long, string> Outgoing { get; set; } = new();
+    public decimal Credits { get; set; } = 100;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var path = request.RequestUri!.AbsolutePath;
+        (System.Net.HttpStatusCode code, string body) answer =
+            path.EndsWith("/auth/time") ? (System.Net.HttpStatusCode.OK, "1700000000")
+            : request.Method == HttpMethod.Post && path.EndsWith("/jobs") ? (System.Net.HttpStatusCode.Forbidden, "{\"message\":\"Not enough credits\"}")
+            : path.EndsWith("/jobs") ? (System.Net.HttpStatusCode.OK, "[]")
+            : path.EndsWith("/outgoing") ? (System.Net.HttpStatusCode.OK, "[" + string.Join(",", Outgoing.Keys) + "]")
+            : path.Contains("/outgoing/") ? (System.Net.HttpStatusCode.OK, System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object>
+                { ["receiver"] = Outgoing[long.Parse(path[(path.LastIndexOf('/') + 1)..])], ["creationDatetime"] = DateTimeOffset.Now.ToString("O") }))
+            : (System.Net.HttpStatusCode.OK, "{\"creditsLeft\":" + Credits.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}");
+        return Task.FromResult(new HttpResponseMessage(answer.code) { Content = new StringContent(answer.body) });
+    }
 }

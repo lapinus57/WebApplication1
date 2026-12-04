@@ -129,7 +129,7 @@ public sealed class SmsMailForm
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [RequestSizeLimit(2_000_000)]
-public sealed class SmsMailModel(SmsMailServerSettings settings, ISmsMailAgenda agenda, SmsCredits credits, ILogger<SmsMailModel> logger) : PageModel
+public sealed class SmsMailModel(SmsMailServerSettings settings, ISmsMailAgenda agenda, SmsCredits credits, SmsMailDelivery delivery, ILogger<SmsMailModel> logger) : PageModel
 {
     public const decimal LowCredits = SmsCredits.LowThreshold;
     [BindProperty] public SmsMailForm Form { get; set; } = new();
@@ -144,10 +144,41 @@ public sealed class SmsMailModel(SmsMailServerSettings settings, ISmsMailAgenda 
     /// <summary>Crédits SMS restants chez OVH (null tant qu'ils n'ont pas été lus).</summary>
     public SmsCreditReading? Credits { get; private set; }
 
+    /// <summary>SMS dont le résultat d'envoi est inconnu (bloqués contre un nouvel envoi tant qu'ils ne sont pas vérifiés).</summary>
+    public int UncertainSms { get; private set; }
+
     public async Task OnGetAsync()
     {
         Load(fillForm: true);
         Credits = await credits.ReadAsync();
+        await CountUncertainAsync();
+    }
+
+    /// <summary>Vérifie chez OVH les SMS au résultat inconnu : partis → notés acceptés, absents → renvoyables depuis les postes.</summary>
+    public async Task<IActionResult> OnPostVerifySmsAsync()
+    {
+        Load(fillForm: true);
+        try
+        {
+            var (found, released) = await delivery.VerifyUncertainSmsAsync();
+            logger.LogInformation("SMS non confirmés vérifiés par {User} : {Found} partis, {Released} renvoyables.", User.Identity?.Name, found, released);
+            Notice = found + released == 0 ? "Aucun SMS à vérifier."
+                : $"{released} SMS n'étaient pas partis : ils sont de nouveau proposés sur les postes (préparez les rappels à nouveau pour les renvoyer). "
+                  + $"{found} SMS étaient bien partis chez OVH : ils restent envoyés.";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            Error = "Vérification chez OVH impossible, rien n'a été changé : " + ex.Message;
+        }
+        Credits = await credits.ReadAsync(refresh: true);
+        await CountUncertainAsync();
+        return Page();
+    }
+
+    private async Task CountUncertainAsync()
+    {
+        try { UncertainSms = (await delivery.UncertainSmsAsync()).Count; }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Security.Cryptography.CryptographicException) { UncertainSms = 0; }
     }
 
     /// <summary>Relit tout de suite les crédits SMS chez OVH.</summary>
@@ -155,6 +186,7 @@ public sealed class SmsMailModel(SmsMailServerSettings settings, ISmsMailAgenda 
     {
         Load(fillForm: true);
         Credits = await credits.ReadAsync(refresh: true);
+        await CountUncertainAsync();
         return Page();
     }
 

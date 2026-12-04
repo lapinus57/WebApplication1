@@ -175,6 +175,26 @@ namespace EyeChat.SmsMail
             await command.ExecuteNonQueryAsync();
         }
 
+        /// <summary>
+        /// Rend un message renvoyable : sa ligne d'historique et ses réservations anti-doublon sont retirées. Seulement pour un message
+        /// dont on sait qu'il n'est pas parti (refus d'OVH, ou absent chez OVH après vérification) et dont le statut est encore <paramref name="expectedStatus"/>.
+        /// </summary>
+        public async Task<bool> ReleaseAsync(string key, string expectedStatus)
+        {
+            await using var connection = await OpenAsync();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "DELETE FROM MessageHistory WHERE MessageKey=$key AND Status=$status";
+            command.Parameters.AddWithValue("$key", key);
+            command.Parameters.AddWithValue("$status", expectedStatus);
+            if (await command.ExecuteNonQueryAsync() != 1) return false;
+            command.CommandText = "DELETE FROM MessageReservations WHERE MessageKey=$key";
+            await command.ExecuteNonQueryAsync();
+            transaction.Commit();
+            return true;
+        }
+
         public async Task<int> ApplyReportAsync(string messageKey, string recipient, string status, string smtpHost)
         {
             await using var connection = await OpenAsync();

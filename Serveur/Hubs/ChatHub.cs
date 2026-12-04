@@ -275,7 +275,7 @@ namespace ChatServeur
         public Task<Client.SmsMail.Models.SmsMailPostIts> SmsMailAgendaPostIts(DateTime from, DateTime to) => SmsMailGuardAsync(() => _smsMailAgenda.PostItsAsync(from.Date, to.Date));
 
         /// <summary>Vérifie les réglages du serveur avant un envoi ; l'erreur dit ce qui manque.</summary>
-        public void SmsMailValidate(List<Client.SmsMail.Services.PreparedMessage> messages) => SmsMailGuard(() => { _smsMailDelivery.Validate(messages); return true; });
+        public Task SmsMailValidate(List<Client.SmsMail.Services.PreparedMessage> messages) => SmsMailGuardAsync(async () => { await _smsMailDelivery.ValidateAsync(messages); return true; });
 
         /// <summary>Service OVH et hôte SMTP du serveur (pour les clés de l'historique), sans secret.</summary>
         public string[] SmsMailServices() => SmsMailGuard(() => { var (sms, smtp) = _smsMailDelivery.Services(); return new[] { sms, smtp }; });
