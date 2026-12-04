@@ -129,8 +129,9 @@ public sealed class SmsMailForm
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [RequestSizeLimit(2_000_000)]
-public sealed class SmsMailModel(SmsMailServerSettings settings, ISmsMailAgenda agenda, ILogger<SmsMailModel> logger) : PageModel
+public sealed class SmsMailModel(SmsMailServerSettings settings, ISmsMailAgenda agenda, SmsCredits credits, ILogger<SmsMailModel> logger) : PageModel
 {
+    public const decimal LowCredits = SmsCredits.LowThreshold;
     [BindProperty] public SmsMailForm Form { get; set; } = new();
     public SmsMailSettings? Current { get; private set; }
     public SmsMailSecretsState Secrets { get; private set; } = new();
@@ -140,7 +141,22 @@ public sealed class SmsMailModel(SmsMailServerSettings settings, ISmsMailAgenda 
     public DateTime PostItTo => DateTime.Today;
     public string Variables => "[PRENOMS], [CABINET], [ADRESSE_CABINET], [DATE], [DATE_LONGUE], [DatejourL], [DatejourC], [HEURE], [LISTE_PERSONNES]";
 
-    public void OnGet() => Load(fillForm: true);
+    /// <summary>Crédits SMS restants chez OVH (null tant qu'ils n'ont pas été lus).</summary>
+    public SmsCreditReading? Credits { get; private set; }
+
+    public async Task OnGetAsync()
+    {
+        Load(fillForm: true);
+        Credits = await credits.ReadAsync();
+    }
+
+    /// <summary>Relit tout de suite les crédits SMS chez OVH.</summary>
+    public async Task<IActionResult> OnPostCreditsAsync()
+    {
+        Load(fillForm: true);
+        Credits = await credits.ReadAsync(refresh: true);
+        return Page();
+    }
 
     public async Task<IActionResult> OnPostSaveAsync()
     {
@@ -256,5 +272,6 @@ public sealed class SmsMailModel(SmsMailServerSettings settings, ISmsMailAgenda 
             SmsApplicationSecret = shown.Sms.ApplicationSecret.Length > 0, SmsConsumerKey = shown.Sms.ConsumerKey.Length > 0, MailPassword = shown.Email.Password.Length > 0
         };
         if (fillForm) Form = SmsMailForm.From(shown);
+        Credits ??= credits.Last;
     }
 }

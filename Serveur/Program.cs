@@ -141,6 +141,7 @@ builder.Services.AddSingleton(new ChatServeur.ClientUpdate.ClientVersionRegistry
 builder.Services.AddSingleton(sp => new ChatServeur.SmsMail.SmsMailServerSettings(
     sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(), Path.Combine(dbFolder, "sms-mail-settings.dat")));
 builder.Services.AddSingleton<ChatServeur.SmsMail.SmsMailDelivery>();
+builder.Services.AddSingleton<ChatServeur.SmsMail.SmsCredits>();
 builder.Services.AddScoped<ChatServeur.SmsMail.ISmsMailAgenda, ChatServeur.SmsMail.SmsMailAccessAgenda>();
 builder.Services.AddScoped<ChatServeur.SmsMail.FamilyCardService>();
 builder.Services.AddScoped<ChatServeur.Deployment.DeploymentConfigurationStore>();

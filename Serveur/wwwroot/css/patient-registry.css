@@ -112,3 +112,4 @@
   .registry-list.stack-on-phone td { display: block; padding: 2px 0; border: 0; }
   .registry-list.stack-on-phone td:first-child { color: #607087; font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 }
+.sms-credits-value{font-size:1.1rem;margin:6px 0 12px}.sms-credits-value strong{font-size:1.7rem;color:#286844}.sms-credits-value.low strong{color:#bd5a4f}

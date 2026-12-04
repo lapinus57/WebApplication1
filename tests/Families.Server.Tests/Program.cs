@@ -3,6 +3,7 @@ using ChatServeur.Families;
 using EyeChat.Families;
 
 int checks = 0;
+var creditReads = 0;
 void Check(bool condition, string message)
 {
     if (!condition) throw new Exception("ÉCHEC : " + message);
@@ -208,6 +209,9 @@ try
     builder.Services.AddSingleton<ChatServeur.SmsMail.ISmsMailAgenda, PageAgenda>();
     builder.Services.AddSingleton(sp => new ChatServeur.SmsMail.SmsMailServerSettings(
         sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(), Path.Combine(folder, "sms-mail-settings.dat")));
+    builder.Services.AddSingleton(sp => new ChatServeur.SmsMail.SmsCredits(sp.GetRequiredService<ChatServeur.SmsMail.SmsMailServerSettings>(),
+        Microsoft.Extensions.Logging.Abstractions.NullLogger<ChatServeur.SmsMail.SmsCredits>.Instance,
+        (sms, _) => { creditReads++; return Task.FromResult(sms.Sender == "PEU" ? 12m : 123.5m); }));
     builder.Services.AddDbContext<ChatServeur.ChatDbContext>(o => Microsoft.EntityFrameworkCore.SqliteDbContextOptionsBuilderExtensions.UseSqlite(o, $"Data Source={Path.Combine(folder, "chat.db")}"));
     builder.Services.AddScoped<ChatServeur.Deployment.DeploymentConfigurationStore>();
     builder.Services.AddScoped<ChatServeur.Deployment.DeploymentEditor>();
@@ -507,6 +511,21 @@ try
     var afterSms = app.Services.GetRequiredService<ChatServeur.SmsMail.SmsMailServerSettings>().Load()!;
     Check(afterSms.CabinetContact == "rdv@example.fr" && afterSms.CabinetSpecialty == "MALADIES DES YEUX" && afterSms.FamilyCardLayout.FontScalePercent == 110,
         "Page SMS et mail enregistrée : l'en-tête et la mise en page de la fiche sont gardés");
+    var creditsForm = new Dictionary<string, string> { ["__RequestVerificationToken"] = Token(System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/SmsMail"))) };
+    var notConfigured = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/SmsMail?handler=Credits", new FormUrlEncodedContent(creditsForm))).Content.ReadAsStringAsync());
+    Check(notConfigured.Contains("Crédits SMS") && notConfigured.Contains("Complétez les paramètres du compte SMS OVH") && creditReads == 0,
+        "Crédits SMS : compte incomplet signalé, OVH pas interrogé");
+    var smsStore = app.Services.GetRequiredService<ChatServeur.SmsMail.SmsMailServerSettings>();
+    var withSms = smsStore.Load()!;
+    withSms.Sms.ApplicationKey = "AK"; withSms.Sms.ConsumerKey = "CK-SECRET"; withSms.Sms.Sender = "CABINET";
+    await smsStore.SaveAsync(withSms);
+    var creditsPage = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/SmsMail?handler=Credits", new FormUrlEncodedContent(creditsForm))).Content.ReadAsStringAsync());
+    var cachedPage = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/SmsMail"));
+    Check(creditsPage.Contains("123,5</strong> crédit(s) restant(s)") && !creditsPage.Contains("CK-SECRET") && !creditsPage.Contains("bientôt épuisés")
+        && cachedPage.Contains("123,5</strong>") && creditReads == 1, "Crédits SMS affichés, relus sur demande, gardés quelques minutes, sans secret");
+    withSms.Sms.Sender = "PEU"; await smsStore.SaveAsync(withSms);
+    var lowPage = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/SmsMail?handler=Credits", new FormUrlEncodedContent(creditsForm))).Content.ReadAsStringAsync());
+    Check(lowPage.Contains("12</strong>") && lowPage.Contains("bientôt épuisés"), "Crédits SMS bas : alerte affichée");
     fields["Form.Alerts"] = "la veille";
     var badAlert = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/SmsMail?handler=Save", new FormUrlEncodedContent(fields))).Content.ReadAsStringAsync());
     Check(badAlert.Contains("Alerte illisible") && app.Services.GetRequiredService<ChatServeur.SmsMail.SmsMailServerSettings>().Load()!.Alerts.Count == 2,
