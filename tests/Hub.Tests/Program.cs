@@ -614,6 +614,8 @@ try
     Check(ChatServeur.SmsMail.AgendaSnapshotService.NextRun(d.AddHours(2)) == d.AddHours(5) && ChatServeur.SmsMail.AgendaSnapshotService.NextRun(d.AddHours(5).AddMinutes(1)) == d.AddHours(7)
         && ChatServeur.SmsMail.AgendaSnapshotService.NextRun(d.AddHours(9).AddMinutes(5)) == d.AddHours(9).AddMinutes(15)
         && ChatServeur.SmsMail.AgendaSnapshotService.NextRun(d.AddHours(20).AddMinutes(1)) == d.AddDays(1).AddHours(5), "Pré-lecture : 5 h, puis toutes les 15 min de 7 h à 20 h");
+    Check(new[] { "SmsMailSend", "SmsMailRefreshSmsStatuses", "SmsMailApplyMailReports", "FamilyCardSendMail", "FamilyCardSendMailWith", "DayPostItGet" }
+        .All(ChatServeur.ChatHubStateFilter.IsSlowExternal), "Appels à OVH / au serveur mail hors du verrou commun (un envoi de SMS ne bloque pas les post-it)");
     var t0 = DateTime.Today;
     var picked = ChatServeur.SmsMail.DayPostItService.Next(new[]
     {

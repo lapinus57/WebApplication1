@@ -62,6 +62,12 @@ namespace ChatServeur
             nameof(ChatHub.SmsMailFamilies),
             nameof(ChatHub.SmsMailBalance),
             nameof(ChatHub.SmsMailValidate),
+            // Appels à OVH ou au serveur mail (jusqu'à 30 s) : un envoi de 400 SMS ne doit pas bloquer les post-it des autres postes.
+            nameof(ChatHub.SmsMailSend),
+            nameof(ChatHub.SmsMailRefreshSmsStatuses),
+            nameof(ChatHub.SmsMailApplyMailReports),
+            nameof(ChatHub.FamilyCardSendMail),
+            nameof(ChatHub.FamilyCardSendMailWith),
             nameof(ChatHub.ReportTelemetry),
         };
 
