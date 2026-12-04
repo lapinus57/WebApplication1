@@ -266,6 +266,7 @@ namespace Client
         /// </summary>
         private async Task CheckExamListAsync(DayPostItLine line)
         {
+            if (Helpers.AppSettings.Get(Helpers.PatientNotification.CheckExamListKey, "False") != "True") return; // vérification désactivée (réglage du poste, par défaut)
             var exam = DayPostItLine.ExamIn(line.Cotation);
             if (exam == null || string.IsNullOrWhiteSpace(line.Name)) return;
             try

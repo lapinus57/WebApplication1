@@ -10,6 +10,8 @@ namespace Client.Helpers
     public static class PatientNotification
     {
         public const string SettingKey = "NotifyNewPatients";
+        /// <summary>Post-it de cotation : alerte si un patient coté OR ou V3F n'est pas dans la liste EyeChat. Désactivée par défaut.</summary>
+        public const string CheckExamListKey = "CheckExamListFromCotation";
 
         /// <summary>Pas de notification sur le poste qui a déclaré le patient, ni si l'utilisateur l'a désactivée.</summary>
         public static bool ShouldNotify(string? examinator, string? currentUser, bool enabled)

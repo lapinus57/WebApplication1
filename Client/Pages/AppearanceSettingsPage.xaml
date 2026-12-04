@@ -29,6 +29,9 @@
 
                     <ToggleSwitch x:Name="NewPatientNotificationToggle" Header="Notification quand un autre poste déclare un patient"
                                    IsOn="{x:Bind ViewModelSettings.NotifyNewPatients, Mode=TwoWay}" />
+                    <ToggleSwitch x:Name="CheckExamListToggle" Header="Vérifier qu'un patient coté OR ou V3F est déclaré dans la liste EyeChat"
+                                   IsOn="{x:Bind ViewModelSettings.CheckExamList, Mode=TwoWay}"
+                                   ToolTipService.ToolTip="Notification si le patient coté dans le post-it n'est pas dans la liste des patients. Désactivé par défaut." />
                     <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                         <Button Content="Tester la notification" Click="TestNotification_Click" />
                         <TextBlock x:Name="NotificationTestText" TextWrapping="Wrap" MaxWidth="520" VerticalAlignment="Center" />

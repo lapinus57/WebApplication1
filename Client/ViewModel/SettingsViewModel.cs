@@ -15,6 +15,7 @@ namespace Client.ViewModel
         [SupportedOSPlatform("windows")]
         private bool _isOldSchoolMode;
         private bool _notifyNewPatients = true;
+        private bool _checkExamList;
         private double _messageFontSize = 14;
         private string _appTheme = "Dark";
         private string _colorUserName = "Black";
@@ -160,6 +161,21 @@ namespace Client.ViewModel
                     _notifyNewPatients = value;
                     OnPropertyChanged(nameof(NotifyNewPatients));
                     AppSettings.Set(PatientNotification.SettingKey, value ? "True" : "False");
+                }
+            }
+        }
+
+        /// <summary>Alerte quand un patient coté OR ou V3F dans le post-it n'est pas déclaré dans la liste EyeChat (désactivée par défaut).</summary>
+        public bool CheckExamList
+        {
+            get => _checkExamList;
+            set
+            {
+                if (_checkExamList != value)
+                {
+                    _checkExamList = value;
+                    OnPropertyChanged(nameof(CheckExamList));
+                    AppSettings.Set(PatientNotification.CheckExamListKey, value ? "True" : "False");
                 }
             }
         }
@@ -427,6 +443,7 @@ namespace Client.ViewModel
             }
             _useSenderColorForBubbles = AppSettings.Get("UseSenderColorForBubbles", "False") == "True";
             _notifyNewPatients = AppSettings.Get(PatientNotification.SettingKey, "True") != "False";
+            _checkExamList = AppSettings.Get(PatientNotification.CheckExamListKey, "False") == "True";
 
             _shortcutF5Refraction = Get("ShortcutF5Refraction");
             _shortcutF5Lentilles = Get("ShortcutF5Lentilles");
