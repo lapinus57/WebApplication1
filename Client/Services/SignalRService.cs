@@ -241,12 +241,49 @@ namespace Client.Services
             }
         }
 
+        // Patients déjà signalés (une alerte par patient et par jour), pour l'alerte de prise en charge.
+        private readonly HashSet<string> _pickupAlerted = new();
+        private DateTime _pickupAlertedDay = DateTime.Today;
+
         private void RefreshAllPatientHoldTimes()
         {
+            if (_pickupAlertedDay != DateTime.Today) { _pickupAlerted.Clear(); _pickupAlertedDay = DateTime.Today; }
+            var overdue = new List<Patient>();
             foreach (var patient in Patients.ToList())
             {
                 patient.RefreshHoldTimeInfo(_pickupAlertThresholdMinutes);
+                if (patient.RequiresPickupAttention && !patient.IsArchived && _pickupAlerted.Add(patient.Id)
+                    && (string.IsNullOrWhiteSpace(RoomName) || string.IsNullOrWhiteSpace(patient.Position)
+                        || string.Equals(patient.Position, RoomName, StringComparison.OrdinalIgnoreCase)))
+                    overdue.Add(patient);
             }
+            if (overdue.Count > 0) ShowPickupAlert(overdue);
+        }
+
+        /// <summary>
+        /// Alerte de prise en charge : notification Windows quand un patient de la salle de ce poste attend depuis plus que le seuil
+        /// (une fois par patient). Avant, seul un « ⚠️ » apparaissait dans la liste, souvent sans qu'on la regarde.
+        /// </summary>
+        private void ShowPickupAlert(List<Patient> overdue)
+        {
+            try
+            {
+                var lines = overdue.Take(4).Select(p =>
+                {
+                    var minutes = (int)Math.Max(0, (DateTime.Now - p.HoldTime).TotalMinutes);
+                    return $"{p.FirstName} {p.LastName}".Trim() + (string.IsNullOrWhiteSpace(p.Exams) ? "" : $" ({p.Exams})") + $" : {minutes} min";
+                }).ToList();
+                if (overdue.Count > 4) lines.Add($"et {overdue.Count - 4} autre(s)");
+                var notification = new Microsoft.Windows.AppNotifications.Builder.AppNotificationBuilder()
+                    .AddText(overdue.Count > 1 ? $"{overdue.Count} patients attendent leur prise en charge" : "Patient en attente de prise en charge")
+                    .AddText(string.Join("\n", lines))
+                    .SetScenario(Microsoft.Windows.AppNotifications.Builder.AppNotificationScenario.Reminder)
+                    .AddButton(new Microsoft.Windows.AppNotifications.Builder.AppNotificationButton("Ouvrir EyeChat").AddArgument("action", "open"))
+                    .BuildNotification();
+                Notifications.Show(notification, "Alerte de prise en charge");
+                Telemetry.Usage("prise-en-charge.alerte", overdue.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            catch (Exception ex) { Logger.LogException("[SignalRService] Alerte de prise en charge", ex); }
         }
 
         public void RefreshPatientHoldTimeInfo(Patient? patient)
@@ -773,8 +810,13 @@ namespace Client.Services
             {
                 Dispatcher?.TryEnqueue(async () =>
                 {
-                    if (OnCallReceived != null)
-                        await OnCallReceived(caller, room);
+                    // Un appel ne doit jamais fermer EyeChat (plusieurs appels d'affilée faisaient planter le poste).
+                    try
+                    {
+                        if (OnCallReceived != null)
+                            await OnCallReceived(caller, room);
+                    }
+                    catch (Exception ex) { Logger.LogException("[SignalRService] Appel reçu", ex); }
                 });
             });
 

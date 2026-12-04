@@ -1185,45 +1185,90 @@ namespace Client.Pages
             });
         }
 
+        // Appels reçus pendant qu'une fenêtre d'appel est ouverte : regroupés, affichés ensuite (une seule fenêtre à la fois,
+        // sinon WinUI lève une exception et EyeChat se fermait).
+        private readonly List<(string Caller, string Room)> _pendingCalls = new();
+        private bool _callDialogOpen;
+
         private async Task Service_OnCallReceived(string caller, string room)
         {
+            _pendingCalls.Add((caller, room));
+            Services.Telemetry.Usage("appel.recu");
+            if (_callDialogOpen) return; // la fenêtre en cours affichera cet appel à sa fermeture
+            _callDialogOpen = true;
+            try
+            {
+                while (_pendingCalls.Count > 0)
+                {
+                    var calls = _pendingCalls.ToList();
+                    _pendingCalls.Clear();
+                    await ShowCallAsync(calls);
+                }
+            }
+            finally { _callDialogOpen = false; }
+        }
+
+        private async Task ShowCallAsync(List<(string Caller, string Room)> calls)
+        {
+            var text = string.Join("\n", calls.GroupBy(c => (c.Caller, c.Room))
+                .Select(g => $"{g.Key.Caller} vous a appelé dans la pièce {g.Key.Room}" + (g.Count() > 1 ? $" ({g.Count()} fois)" : "")));
             bool resetTopMost = false;
-            if (App.MainWindow is MainWindow mainWindow)
+            try
             {
-                mainWindow.BringToForeground();
+                if (App.MainWindow is MainWindow mainWindow)
+                {
+                    mainWindow.BringToForeground();
+                }
+                else if (App.MainWindow is Window genericWindow)
+                {
+                    WindowHelper.SetTopMost(genericWindow, true, true);
+                    resetTopMost = true;
+                }
+
+                ContentDialogResult result;
+                if (XamlRoot == null || VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(p => p.Child is ContentDialog))
+                {
+                    // Page pas affichée ou autre fenêtre de dialogue ouverte : notification Windows (pas de réponse automatique).
+                    var notification = new Microsoft.Windows.AppNotifications.Builder.AppNotificationBuilder()
+                        .AddText("Appel").AddText(text).BuildNotification();
+                    Helpers.Notifications.Show(notification, "Appel");
+                    return;
+                }
+
+                var dialog = new ContentDialog
+                {
+                    Title = calls.Count > 1 ? "Appels" : "Appel",
+                    Content = text,
+                    PrimaryButtonText = "0",
+                    SecondaryButtonText = "5",
+                    CloseButtonText = "AT",
+                    DefaultButton = ContentDialogButton.Primary,
+                    XamlRoot = this.XamlRoot
+                };
+                result = await dialog.ShowAsync();
+
+                string response = result switch
+                {
+                    ContentDialogResult.Primary => "je viens dans 0 min",
+                    ContentDialogResult.Secondary => "je viens dans 5 min",
+                    _ => "mets en attente"
+                };
+
+                var avatar = AppSettings.Get("Avatar", "ms-appx:///Assets/utilisateur.png");
+                await _service.SendMessage(App.UserName, _service.RoomName, "A Tous", response, avatar, DateTime.Now);
             }
-            else if (App.MainWindow is Window genericWindow)
+            catch (Exception ex)
             {
-                WindowHelper.SetTopMost(genericWindow, true, true);
-                resetTopMost = true;
+                Logger.LogException("[ChatPage] Fenêtre d'appel", ex);
+                Services.Telemetry.Error("appel.fenetre", ex);
             }
-
-            var dialog = new ContentDialog
+            finally
             {
-                Title = "Appel",
-                Content = $"{caller} vous a appelé dans la pièce {room}",
-                PrimaryButtonText = "0",
-                SecondaryButtonText = "5",
-                CloseButtonText = "AT",
-                DefaultButton = ContentDialogButton.Primary,
-                XamlRoot = this.XamlRoot
-            };
-
-            var result = await dialog.ShowAsync();
-
-            if (resetTopMost && App.MainWindow is Window window)
-            {
-                WindowHelper.SetTopMost(window, false, false);
+                if (resetTopMost && App.MainWindow is Window window)
+                {
+                    try { WindowHelper.SetTopMost(window, false, false); } catch (System.Runtime.InteropServices.COMException) { }
+                }
             }
-            string response = result switch
-            {
-                ContentDialogResult.Primary => "je viens dans 0 min",
-                ContentDialogResult.Secondary => "je viens dans 5 min",
-                _ => "mets en attente"
-            };
-
-            var avatar = AppSettings.Get("Avatar", "ms-appx:///Assets/utilisateur.png");
-            await _service.SendMessage(App.UserName, _service.RoomName, "A Tous", response, avatar, DateTime.Now);
         }
 
         private IEnumerable<Patient> GetPatientsForRoom(string room)

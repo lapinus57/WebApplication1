@@ -296,8 +296,11 @@ namespace Client
         /// La fenêtre principale est fermée : le post-it est fermé à son tour (après enregistrement), puis EyeChat s'arrête.
         /// Avant, le post-it restait ouvert, le processus continuait et, avec la réouverture automatique, un deuxième post-it apparaissait.
         /// </summary>
+        private static bool _exiting;
+
         private async void CloseDayPostItThenExit()
         {
+            _exiting = true;
             try
             {
                 _studioWatcher?.Dispose();
@@ -385,11 +388,13 @@ namespace Client
                 // Simple ouverture de dossier : elle ne s'ouvre que si la famille a déjà un post-it aujourd'hui.
                 _studioWatcher.PatientOpened += (patient, consultation) => m_window?.DispatcherQueue.TryEnqueue(async () =>
                 {
+                    if (_exiting) return; // EyeChat se ferme (mise à jour…) : aucun post-it ne doit se rouvrir
                     var opened = System.Diagnostics.Stopwatch.StartNew();
                     long.TryParse(AppSettings.Get("StudioMaxConsult", "0"), out var maxSeen);
                     var (isNew, max) = Client.SmsMail.Services.StudioIni.NewConsultation(consultation, maxSeen);
                     if (max != maxSeen) AppSettings.Set("StudioMaxConsult", max.ToString(System.Globalization.CultureInfo.InvariantCulture));
                     _dayPostIt ??= new DayPostItWindow();
+                    _ = _dayPostIt.CheckLeavingPatientAsync(patient); // dossier suivant ouvert sans fermer le précédent
                     // Le post-it est demandé au serveur tout de suite, pendant qu'on lit la date de la consultation.
                     var note = _dayPostIt.FetchAsync(patient);
                     // Date de la consultation d'après son numéro (base Access du serveur), en même temps que la lecture des onglets.
@@ -397,7 +402,7 @@ namespace Client
                     // Post-it seulement sur une fiche patient (« Fiche PATIENTS » dans le titre de StudioV, initiales ignorées).
                     if (_studioWatcher?.PatientFicheOpen() != true)
                     {
-                        await _dayPostIt.HideForClosedDossierAsync();
+                        if (_dayPostIt != null) await _dayPostIt.HideForClosedDossierAsync();
                         return;
                     }
                     // Date de la consultation : titre des onglets de la fiche (« REFRACTION de … - du lundi 13 octobre 2025 »).
@@ -434,6 +439,7 @@ namespace Client
                             + (IsEyeChatElevated() ? " · EyeChat administrateur" : " · EyeChat normal"));
                     }
                     // Poste en lecture seule (encaissement) : seulement un post-it déjà saisi.
+                    if (_exiting || _dayPostIt == null) return; // fermeture d'EyeChat pendant la lecture de la date
                     await _dayPostIt.ShowForAsync(patient, onlyIfExists: !consultationToday || !DayPostItWindow.LineEditing, prefetched: note);
                     Services.Telemetry.Timing("postit.affichage", opened.Elapsed, ficheDate.HasValue ? "date trouvée" : "sans date");
                 });
@@ -444,7 +450,7 @@ namespace Client
                 }
                 _studioWatcher.DossierClosed += () => m_window?.DispatcherQueue.TryEnqueue(async () =>
                 {
-                    if (_dayPostIt != null) await _dayPostIt.HideForClosedDossierAsync(checkExamList: true);
+                    if (_dayPostIt != null && !_exiting) await _dayPostIt.HideForClosedDossierAsync(checkExamList: true);
                 });
                 if (!_studioWatcher.Start()) { _studioWatcher.Dispose(); _studioWatcher = null; return; }
                 if (_studioWatcher.StartConsultation is int current)

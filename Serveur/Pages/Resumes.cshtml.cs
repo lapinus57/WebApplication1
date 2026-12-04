@@ -61,6 +61,43 @@ public sealed class ResumesModel(ResumeStore store, IResumeSource source, ILogge
         return Page();
     }
 
+    /// <summary>Export chiffré des post-it du serveur (résumés RSE, utiles, tri) : sauvegarde ou passage sur un autre serveur.</summary>
+    public IActionResult OnPostExport(string? password, string? confirm)
+    {
+        try
+        {
+            if (password != confirm) throw new InvalidOperationException("Les deux mots de passe sont différents.");
+            var bytes = ResumeTransfer.Export(store, password ?? "");
+            logger.LogInformation("Post-it RSE exportés par {User}.", User.Identity?.Name);
+            return File(bytes, "application/octet-stream", $"PostIt-RSE_{DateTime.Now:yyyy-MM-dd}{Client.SmsMail.Services.DiagnosticPackage.Extension}");
+        }
+        catch (InvalidOperationException ex) { Error = "Export impossible : " + ex.Message; }
+        OnGet();
+        return Page();
+    }
+
+    /// <summary>Import d'un export : les post-it du fichier sont ajoutés ou mis à jour, rien n'est retiré.</summary>
+    public async Task<IActionResult> OnPostImportFileAsync(IFormFile? file, string? password, CancellationToken ct)
+    {
+        try
+        {
+            if (file is not { Length: > 0 }) throw new InvalidDataException("Choisissez le fichier exporté (.eyediag).");
+            using var buffer = new MemoryStream();
+            await file.CopyToAsync(buffer, ct);
+            var export = ResumeTransfer.Read(buffer.ToArray(), password ?? "");
+            var summary = await ResumeTransfer.ImportAsync(store, export, ct);
+            logger.LogInformation("Post-it RSE importés d'un fichier par {User} : {Summary}", User.Identity?.Name, summary);
+            Notice = "Import du fichier terminé : " + summary;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or System.Text.Json.JsonException or FormatException
+                                       or System.Security.Cryptography.CryptographicException)
+        {
+            Error = "Import du fichier impossible : " + ex.Message;
+        }
+        OnGet();
+        return Page();
+    }
+
     public IActionResult OnPostSave()
     {
         var settings = Current();

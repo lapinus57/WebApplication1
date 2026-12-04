@@ -230,6 +230,20 @@ public sealed class ResumeStore
         finally { Gate.Release(); }
     }
 
+    /// <summary>Tous les post-it gardés, pour l'export.</summary>
+    public List<ResumeExportRow> ExportRows()
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT num_pi, patient_id, date_pi, color, text, kind FROM postit ORDER BY num_pi";
+        using var r = cmd.ExecuteReader();
+        var list = new List<ResumeExportRow>();
+        while (r.Read())
+            list.Add(new ResumeExportRow(r.GetInt32(0), r.GetInt32(1), r.IsDBNull(2) ? null : DateTime.Parse(r.GetString(2), CultureInfo.InvariantCulture),
+                r.IsDBNull(3) ? null : r.GetInt32(3), r.GetString(4), r.IsDBNull(5) ? "" : r.GetString(5)));
+        return list;
+    }
+
     /// <summary>Post-it d'un patient, du plus récent au plus ancien.</summary>
     public List<ImportedPostIt> For(int patientId)
     {

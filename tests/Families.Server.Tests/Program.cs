@@ -40,6 +40,16 @@ try
     var importAll = await ChatServeur.Resumes.ResumeImport.RunAsync(copy, resumes, new(copyPath, rseColor, false, RseOnly: false));
     Check(importAll is { Read: 2, Added: 1, Other: 0 } && await resumes.RemoveOthersAsync(rseColor) == 1 && resumes.Stats() is { PostIts: 2, Rse: 2 },
         "Post-it : les post-it non RSE peuvent être retirés de la copie du serveur");
+    await resumes.DiscardAsync(new[] { 9999 });
+    var rseFile = ChatServeur.Resumes.ResumeTransfer.Export(resumes, "mot de passe export");
+    var otherServer = new ChatServeur.Resumes.ResumeStore(Path.Combine(folder, "resumes-autre.db"));
+    var transferSummary = await ChatServeur.Resumes.ResumeTransfer.ImportAsync(otherServer, ChatServeur.Resumes.ResumeTransfer.Read(rseFile, "mot de passe export"));
+    var badPassword = "";
+    try { ChatServeur.Resumes.ResumeTransfer.Read(rseFile, "mauvais mot de passe"); } catch (InvalidOperationException ex) { badPassword = ex.Message; }
+    Check(otherServer.Stats() is { PostIts: 2, Rse: 2, Discarded: 1 } && transferSummary.Contains("2 ajoutés") && badPassword.Length > 0
+        && !System.Text.Encoding.UTF8.GetString(rseFile).Contains(resumes.ExportRows()[0].Text),
+        "Post-it RSE : export chiffré, import sur un autre serveur, mauvais mot de passe refusé");
+    resumes.ClearDiscarded();
     resumes.SaveSettings(new(copyPath, rseColor, true));
     Check(await resumes.ResetAsync() == 2 && resumes.Stats() is { PostIts: 0, LastImportUtc: null } && resumes.Settings().FilePath == copyPath,
         "Post-it : remise à zéro de l'import, réglages gardés");

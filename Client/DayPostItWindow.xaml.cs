@@ -271,21 +271,48 @@ namespace Client
         /// liste des patients d'EyeChat (examen de l'orthoptiste).</param>
         public async Task HideForClosedDossierAsync(bool checkExamList = false)
         {
-            var line = _note == null ? null : _correcting == null ? CurrentLine() : _note.Lines.FirstOrDefault(l => l.PatientId == _note.PatientId);
+            var line = LineToCheck();
             await SaveAllAsync();
             if (_appWindow.IsVisible) _appWindow.Hide();
             if (checkExamList && line != null) await CheckExamListAsync(line);
         }
 
         /// <summary>
+        /// Ligne du patient affiché, avec son nom (la saisie ne contient pas le nom : sans lui la vérification ne se faisait jamais).
+        /// </summary>
+        private DayPostItLine? LineToCheck()
+        {
+            if (_note == null) return null;
+            var line = _correcting == null ? CurrentLine() : _note.Lines.FirstOrDefault(l => l.PatientId == _note.PatientId);
+            if (line == null) return null;
+            if (string.IsNullOrWhiteSpace(line.Name))
+                line.Name = _note.Lines.FirstOrDefault(l => l.PatientId == line.PatientId && !string.IsNullOrWhiteSpace(l.Name))?.Name
+                    ?? _note.Members.FirstOrDefault(m => m.PatientId == line.PatientId)?.Name ?? "";
+            return line;
+        }
+
+        /// <summary>Un autre dossier est ouvert sans fermer le précédent : la ligne du patient quitté est vérifiée aussi.</summary>
+        public async Task CheckLeavingPatientAsync(int nextPatient)
+        {
+            if (_note == null || EditedPatientId == nextPatient || EditedPatientId <= 0) return;
+            if (LineToCheck() is { } line) await CheckExamListAsync(line);
+        }
+
+        /// <summary>
         /// Cotation OR ou V3F : le patient doit être dans la liste des patients d'EyeChat (examens du jour, en attente ou faits).
         /// Absent → notification Windows, pour le déclarer avant de l'oublier.
         /// </summary>
+        private (int, string, DateTime)? _lastExamCheck;
+
         private async Task CheckExamListAsync(DayPostItLine line)
         {
             if (Helpers.AppSettings.Get(Helpers.PatientNotification.CheckExamListKey, "False") != "True") return; // vérification désactivée (réglage du poste, par défaut)
             var exam = DayPostItLine.ExamIn(line.Cotation);
             if (exam == null || string.IsNullOrWhiteSpace(line.Name)) return;
+            // Dossier fermé puis autre dossier ouvert : une seule vérification pour la même ligne.
+            var key = (line.PatientId, exam, DateTime.Today);
+            if (_lastExamCheck == key) return;
+            _lastExamCheck = key;
             try
             {
                 var waiting = await Server().InvokeAsync<List<Client.Models.Patient>>("GetPatients");

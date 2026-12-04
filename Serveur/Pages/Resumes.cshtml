@@ -61,6 +61,22 @@
     </section>
 
     <section class="registry-card">
+        <h2>Exporter ou importer les post-it</h2>
+        <p class="registry-help">Fichier chiffré par un mot de passe (il contient des textes de dossiers) : tous les post-it gardés ici
+            (RSE et utiles) et les post-it jugés inutiles au tri. L'import ajoute ou met à jour, il ne retire rien. StudioV n'est pas touché.</p>
+        <form method="post" asp-page-handler="Export" class="registry-filters">
+            <label>Mot de passe (10 caractères au moins)<input type="password" name="password" minlength="10" required autocomplete="new-password" /></label>
+            <label>Confirmer<input type="password" name="confirm" minlength="10" required autocomplete="new-password" /></label>
+            <button type="submit">Exporter</button>
+        </form>
+        <form method="post" asp-page-handler="ImportFile" enctype="multipart/form-data" class="registry-filters">
+            <label>Fichier exporté<input type="file" name="file" accept=".eyediag" required /></label>
+            <label>Mot de passe<input type="password" name="password" required autocomplete="off" /></label>
+            <button type="submit" class="secondary">Importer</button>
+        </form>
+    </section>
+
+    <section class="registry-card">
         <h2>Trier le reste</h2>
         <p>Les post-it qui ne sont pas des RSE restent dans le fichier copie. <a asp-page="/TriPostIt">Trier les post-it restants</a> :
            regroupés par texte semblable, jugés utiles (copiés ici) ou inutiles.</p>
