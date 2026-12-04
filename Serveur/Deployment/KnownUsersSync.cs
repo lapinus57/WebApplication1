@@ -14,6 +14,37 @@ public static class KnownUsersSync
     /// <summary>Prévenu après l'enregistrement (le hub met à jour ses listes et les postes connectés).</summary>
     public static event Action<IReadOnlyList<KnownUser>, IReadOnlyCollection<string>>? Synced;
 
+    /// <summary>Prévenu quand un compte est retiré des listes (renommé) : le hub l'enlève et prévient les postes.</summary>
+    public static event Action<string>? Removed;
+
+    /// <summary>Le compte est-il connecté sur un poste ? (branché par le serveur sur le hub ; faux dans les tests)</summary>
+    public static Func<string, bool> IsConnected { get; set; } = _ => false;
+
+    /// <summary>
+    /// Renomme un compte connu (« Dr Dupon » → « Dr Dupont ») : même compte, mêmes réglages, mêmes groupes, au lieu d'en créer
+    /// un deuxième. Refusé si le compte est connecté. Rien à faire si l'ancien nom n'est pas un compte du serveur.
+    /// </summary>
+    public static async Task RenameAsync(ChatDbContext db, string oldName, string newName)
+    {
+        oldName = (oldName ?? "").Trim(); newName = (newName ?? "").Trim();
+        if (oldName.Length == 0 || newName.Length == 0 || string.Equals(oldName, newName, StringComparison.Ordinal)) return;
+        var row = (await db.KnownUsers.ToListAsync()).FirstOrDefault(k => string.Equals(k.Username, oldName, StringComparison.OrdinalIgnoreCase));
+        if (row == null) return;
+        if (IsConnected(row.Username))
+            throw new InvalidDataException($"« {row.Username} » est connecté sur un poste : déconnectez-le avant de le renommer.");
+        var clash = (await db.KnownUsers.ToListAsync()).FirstOrDefault(k => k.Id != row.Id && string.Equals(k.Username, newName, StringComparison.OrdinalIgnoreCase));
+        if (clash != null) throw new InvalidDataException($"Un compte « {clash.Username} » existe déjà sur le serveur.");
+        var old = row.Username;
+        row.Username = newName;
+        if (string.IsNullOrWhiteSpace(row.DisplayName) || string.Equals(row.DisplayName, old, StringComparison.OrdinalIgnoreCase)) row.DisplayName = newName;
+        foreach (var m in await db.GroupMemberships.Where(m => m.Username == old).ToListAsync()) m.Username = newName;
+        var settings = await db.UserSettings.Where(u => u.Username == old || u.Username == newName).ToListAsync();
+        if (!settings.Any(u => u.Username == newName))
+            foreach (var u in settings.Where(u => u.Username == old)) u.Username = newName;
+        await db.SaveChangesAsync();
+        Removed?.Invoke(old);
+    }
+
     /// <param name="missingOnly">Au démarrage du serveur : n'ajoute que les comptes absents, sans toucher aux autres.</param>
     public static async Task SyncAsync(ChatDbContext db, IEnumerable<(string Username, string DisplayName, string Avatar, bool IsSecretariat)> users,
         bool missingOnly = false)

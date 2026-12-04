@@ -580,6 +580,14 @@ ChatServeur.Deployment.KnownUsersSync.Synced += (users, secretariat) =>
     if (list != null)
         _ = app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<ChatHub>>().Clients.All.SendAsync("UserListUpdated", list);
 };
+// Compte renommé depuis Configuration : l'ancien nom est retiré des listes du hub et des postes.
+ChatServeur.Deployment.KnownUsersSync.IsConnected = ChatHub.IsUserConnected;
+ChatServeur.Deployment.KnownUsersSync.Removed += username =>
+{
+    var list = ChatHub.ApplyAdministrativeUserRemoval(username);
+    if (list != null)
+        _ = app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<ChatHub>>().Clients.All.SendAsync("UserListUpdated", list);
+};
 // Secrétariat par poste, post-it et raccourcis par poste (Configuration → Postes) : appliqués aux postes connectés à chaque changement.
 ChatServeur.Deployment.SecretariatPostes.Changed += () =>
 {

@@ -318,10 +318,10 @@ try
         Check(edited.Users.Single(u => u.Username == "Dr Martin").IsSecretariat, "Secrétariat enregistré");
         var chat = scope.ServiceProvider.GetRequiredService<ChatServeur.ChatDbContext>();
         var known = chat.KnownUsers.Select(k => k.Username).ToList();
-        Check(known.Contains("accueil") && known.Contains("docteur") && known.Contains("Dr Martin") && known.Contains("Accueil RDC"),
-            "Utilisateurs importés ou ajoutés : comptes connus du serveur (Gestion des utilisateurs)");
+        Check(!known.Contains("accueil") && known.Contains("docteur") && known.Contains("Dr Martin") && known.Contains("Accueil RDC"),
+            "Utilisateurs importés ou ajoutés : comptes connus du serveur ; « accueil » renommé, pas de doublon");
         Check(chat.GroupMemberships.Any(m => m.Username == "Dr Martin" && m.GroupName == "Secrétariat")
-            && chat.GroupMemberships.Any(m => m.Username == "accueil" && m.GroupName == "A Tous"), "Groupes A Tous et Secrétariat enregistrés");
+            && chat.GroupMemberships.Any(m => m.Username == "Accueil RDC" && m.GroupName == "A Tous") && !chat.GroupMemberships.Any(m => m.Username == "accueil"), "Groupes A Tous et Secrétariat enregistrés");
         var renamedRow = chat.KnownUsers.Single(k => k.Username == "Dr Martin");
         renamedRow.DisplayName = "Docteur Martin (modifié)";
         chat.SaveChanges();
@@ -360,6 +360,20 @@ try
         var nouveau = await editor.UserAsync("Nouveau");
         Check(addedKnown.Contains("ajouté(s) à la configuration") && !addedKnown.Contains("affiché(s) sur les postes") && (await editor.MissingKnownUsersAsync()).Count == 0
             && nouveau is { Initials: "NV" } && nouveau.Shortcuts["ShortcutF5Refraction"] == "RAS", "Configuration : utilisateurs des postes ajoutés avec leurs réglages");
+    }
+    using (var scope = app.Services.CreateScope())
+    {
+        var editor = scope.ServiceProvider.GetRequiredService<ChatServeur.Deployment.DeploymentEditor>();
+        var chatDb = scope.ServiceProvider.GetRequiredService<ChatServeur.ChatDbContext>();
+        await ChatServeur.Deployment.KnownUsersSync.SyncAsync(chatDb, new[] { ("Nouveau", "Nouveau", "", false) });
+        var renamed = await editor.UserAsync("Nouveau");
+        renamed!.Name = "Nouveau Nom";
+        await editor.SaveUserAsync("Nouveau", renamed);
+        var config = await scope.ServiceProvider.GetRequiredService<ChatServeur.Deployment.DeploymentConfigurationStore>().LoadAsync();
+        var knownNames = chatDb.KnownUsers.AsQueryable().Select(k => k.Username).ToList();
+        Check(knownNames.Contains("Nouveau Nom") && !knownNames.Contains("Nouveau") && config!.Users.Count(u => u.Username.StartsWith("Nouveau")) == 1
+            && chatDb.UserSettings.AsQueryable().Any(u => u.Username == "Nouveau Nom") && !chatDb.UserSettings.AsQueryable().Any(u => u.Username == "Nouveau")
+            && (await editor.MissingKnownUsersAsync()).Count == 0, "Configuration : utilisateur renommé (même compte), pas de doublon");
     }
 
     Check(page.Contains("Familles reconstituées") && page.Contains("0 famille(s)"), "Page affichée (base vide)");

@@ -129,6 +129,8 @@ public sealed class DeploymentEditor(ChatDbContext db)
         var existing = string.IsNullOrWhiteSpace(original) ? null : Find(users, "Username", original!);
         var clash = Find(users, "Username", name);
         if (clash != null && !ReferenceEquals(clash, existing)) throw new InvalidDataException($"« {name} » existe déjà dans la configuration.");
+        // Nom modifié : le compte du serveur est renommé (sinon les postes voyaient l'ancien ET le nouveau).
+        if (existing != null) await KnownUsersSync.RenameAsync(db, Text(existing, "Username"), name);
         var settings = UserSettingsOf(root, existing != null ? Text(existing, "Username") : name);
         if (existing == null)
         {
