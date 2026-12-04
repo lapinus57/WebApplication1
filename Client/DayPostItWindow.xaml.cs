@@ -76,6 +76,7 @@ namespace Client
             // tout seul au prochain dossier ouvert. Il n'est caché que quand le dossier est fermé dans StudioV.
             _appWindow.Closing += async (_, args) =>
             {
+                if (_exiting) return; // EyeChat se ferme : le post-it se ferme vraiment
                 args.Cancel = true;
                 await SaveAllAsync();
                 if (_appWindow.Presenter is OverlappedPresenter p) p.Minimize();
@@ -115,6 +116,22 @@ namespace Client
             var button = new Button { Content = text, FontSize = 12, Padding = new Thickness(6, 1, 6, 1), MinWidth = 0 };
             button.Click += (_, _) => click();
             return button;
+        }
+
+        private bool _exiting;
+
+        /// <summary>
+        /// Fermeture d'EyeChat : enregistre la saisie en cours (5 s au plus), puis ferme vraiment le post-it.
+        /// Sans cela, le post-it (dont la croix ne fait que réduire) restait ouvert et gardait EyeChat en marche après sa fermeture.
+        /// </summary>
+        public async Task CloseForExitAsync()
+        {
+            if (_exiting) return;
+            _exiting = true;
+            _refreshTimer.Stop();
+            try { await SaveAllAsync().WaitAsync(TimeSpan.FromSeconds(5)); }
+            catch (Exception ex) { Helpers.Logger.Log("[PostIt] Enregistrement à la fermeture d'EyeChat non terminé : " + ex.GetType().Name); }
+            try { Close(); } catch (Exception ex) { Helpers.Logger.Log("[PostIt] Fermeture : " + ex.GetType().Name); }
         }
 
         private async Task SaveAllAsync()

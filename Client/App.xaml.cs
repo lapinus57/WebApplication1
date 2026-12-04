@@ -173,6 +173,7 @@ namespace Client
         private void MainWindow_Closed(object sender, WindowEventArgs e)
         {
             HotKeys.Dispose();
+            CloseDayPostItThenExit();
 
             _forceCloseWait?.Unregister(null);
             _forceCloseWait = null;
@@ -290,6 +291,21 @@ namespace Client
 
         private Services.StudioWatcher? _studioWatcher;
         private DayPostItWindow? _dayPostIt;
+
+        /// <summary>
+        /// La fenêtre principale est fermée : le post-it est fermé à son tour (après enregistrement), puis EyeChat s'arrête.
+        /// Avant, le post-it restait ouvert, le processus continuait et, avec la réouverture automatique, un deuxième post-it apparaissait.
+        /// </summary>
+        private async void CloseDayPostItThenExit()
+        {
+            try
+            {
+                _studioWatcher?.Dispose();
+                if (_dayPostIt is { } postIt) { _dayPostIt = null; await postIt.CloseForExitAsync(); }
+            }
+            catch (Exception ex) { Logger.Log("[App] Fermeture du post-it : " + ex.GetType().Name); }
+            finally { Exit(); }
+        }
 
         /// <summary>
         /// Post-it de famille du jour : à chaque dossier ouvert dans StudioV (STUDIOV.INI), la fenêtre post-it s'ouvre au-dessus.
