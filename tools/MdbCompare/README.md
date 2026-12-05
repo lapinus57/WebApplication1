@@ -23,6 +23,21 @@ Les lignes sont lues **en flux, une table à la fois** : seule une empreinte de 
 4. Cliquer sur **Comparer**. La liste de gauche montre les tables différentes ; cliquer sur une table affiche le détail à droite.
 5. **Exporter le rapport…** enregistre un rapport `.txt` lisible, ou un `.csv` à ouvrir dans Excel.
 
+## Chercher où une valeur est rangée (ex. la pachymétrie)
+
+Bouton **« Chercher une valeur dans la base 1… »** : utile quand on ne sait pas dans quel champ une mesure est enregistrée.
+
+1. Choisir la **base 1** (une **copie** de la base Access), puis cliquer sur le bouton.
+2. Taper une mesure connue, par exemple sa propre pachymétrie **OD puis OG** séparées par un espace (`545 552`),
+   et cocher la **date de la mesure**.
+3. **Chercher.** Toute la base est lue, en lecture seule. En tête de liste (en gras, vert) : les colonnes où la valeur
+   est sur **la même ligne que la date et que l'autre œil** — c'est presque sûrement le bon champ.
+
+`545` trouve aussi `545,0`, `0,545` (en mm) et « Pachy 545 » dans un texte libre, mais pas `15452` ni `545,8`.
+La liste du bas montre les colonnes dont le **nom** évoque une pachymétrie (pach, CCT, épaisseur, cornée…).
+La colonne « Extrait » s'affiche **à l'écran seulement** ; **« Copier le rapport »** ne copie que les noms de tables
+et de colonnes et des nombres de lignes (ni les valeurs cherchées, ni la date, ni les extraits) : il peut être transmis.
+
 ## Compiler
 
 Avec Visual Studio ou le SDK .NET 8 sous Windows :

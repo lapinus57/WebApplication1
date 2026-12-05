@@ -94,6 +94,37 @@ Check(big.Modified == 1 && big.OnlyIn1 == 0 && big.OnlyIn2 == 0 && big.Rows1 == 
     "Grosse table : la seule ligne modifiée est trouvée");
 Check(peak < 300_000_000, $"Grosse table : mémoire maximale {peak / 1_000_000} Mo (< 300 Mo)");
 
+// 10. Recherche d'une mesure connue (pachymétrie fictive 545 / 552 le 12/03/2024).
+var day = new DateTime(2024, 3, 12);
+var examCols = new[] { ("Id", "Integer"), ("NumPat", "Integer"), ("DateExam", "Date"), ("Val1", "Double"), ("Val2", "Double") };
+var exams = Table("TExamens", new[] { "Id" }, examCols,
+    new object?[] { 1, 545, day, 545d, 552d },          // la bonne ligne
+    new object?[] { 2, 7, day.AddDays(-3), 545d, 600d }, // même valeur, autre jour
+    new object?[] { 3, 8, day, 15452d, 0.545d });       // 15452 ne compte pas ; 0,545 mm oui
+var memoCols = new[] { ("Id", "Integer"), ("Texte", "WChar"), ("Photo", "LongVarBinary") };
+var memos = Table("Courriers", new[] { "Id" }, memoCols,
+    new object?[] { 1, "Le 12/03/2024 : PACHY OD 545 µm / OG 552", new byte[] { 1 } },
+    new object?[] { 2, "TA 545,8 le 12/03/2024", null });
+var pachCols = new[] { ("Id", "Integer"), ("Pachy_OD", "Integer") };
+var other = Table("Biometrie", new[] { "Id" }, pachCols);
+var sr = MdbSearcher.Search(Db(exams, memos, other), new SearchOptions(new[] { "545", "552" }, day));
+var ranked = sr.Ranked().ToList();
+Check(ranked[0].Score == 3 && ranked.Take(3).Any(v => v.Table == "TExamens" && v.Column == "Val1") && ranked.Take(3).Any(v => v.Table == "Courriers" && v.Column == "Texte"),
+    "Recherche : colonnes avec la date et les deux valeurs en tête");
+var val1 = ranked.Single(v => v.Table == "TExamens" && v.Column == "Val1");
+var val2 = ranked.Single(v => v.Table == "TExamens" && v.Column == "Val2");
+Check(val1.Rows == 2 && val1.RowsWithDate == 1 && val1.RowsWithAllValues == 1 && val2.Rows == 2 && val2.RowsWithDate == 2,
+    "Recherche : 545 et 0,545 mm comptés, 15452 ignoré");
+Check(ranked.Single(v => v.Column == "NumPat").RowsWithAllValues == 1, "Recherche : un numéro égal à la valeur est listé, mais l'utilisateur voit le type");
+var memo = ranked.Single(v => v.Table == "Courriers" && v.Column == "Texte");
+Check(memo.Rows == 1 && memo.Samples.Single().Contains("PACHY OD 545"), "Recherche : nombre isolé dans un texte, 545,8 ignoré, extrait affiché");
+Check(sr.Names.Any(n => n.Table == "Biometrie" && n.Column == "Pachy_OD"), "Recherche : nom de colonne reconnu (« pach »)");
+Check(!ranked.Any(v => v.Column == "Photo"), "Recherche : champs binaires ignorés");
+var rep = sr.ToText(new SearchOptions(new[] { "545", "552" }, day));
+Check(rep.Contains("TExamens . Val1") && !rep.Contains("545") && !rep.Contains("552") && !rep.Contains("2024") && !rep.Contains("PACHY"),
+    "Recherche : le rapport copié ne contient ni valeurs, ni date, ni extraits");
+Check(MdbSearcher.MatchesDate("vu le 12/03/24", day) && !MdbSearcher.MatchesDate("13/03/2024", day), "Recherche : date dans un texte");
+
 Console.WriteLine($"{checks} vérifications réussies.");
 
 record T(TableSchema Schema, List<object?[]> Rows);

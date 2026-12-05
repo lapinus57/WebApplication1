@@ -9,5 +9,6 @@
     <Compile Include="../../tools/MdbCompare/Models.cs" Link="MdbCompare/Models.cs" />
     <Compile Include="../../tools/MdbCompare/MdbComparer.cs" Link="MdbCompare/MdbComparer.cs" />
     <Compile Include="../../tools/MdbCompare/Report.cs" Link="MdbCompare/Report.cs" />
+    <Compile Include="../../tools/MdbCompare/MdbSearcher.cs" Link="MdbCompare/MdbSearcher.cs" />
   </ItemGroup>
 </Project>

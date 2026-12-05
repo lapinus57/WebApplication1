@@ -11,6 +11,7 @@ public sealed class MainForm : Form
     private readonly CheckBox ignoreCase = new() { Text = "Ignorer majuscules/minuscules et espaces de fin", AutoSize = true };
     private readonly Button compare = new() { Text = "Comparer", AutoSize = true, Padding = new Padding(12, 2, 12, 2) };
     private readonly Button export = new() { Text = "Exporter le rapport…", AutoSize = true, Enabled = false };
+    private readonly Button search = new() { Text = "Chercher une valeur dans la base 1…", AutoSize = true };
     private readonly Button cancel = new() { Text = "Annuler", AutoSize = true, Visible = false };
     private readonly Label status = new() { AutoSize = true, Text = "Choisissez deux bases .mdb ou .accdb, puis cliquez sur Comparer.", Padding = new Padding(0, 6, 0, 0) };
     private readonly ListView tables = Grid(("Table", 220), ("État", 170), ("Lignes 1", 70), ("Lignes 2", 70), ("Différences", 85));
@@ -47,7 +48,7 @@ public sealed class MainForm : Form
         top.Controls.Add(credentials, 1, 3);
 
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
-        actions.Controls.AddRange(new Control[] { compare, cancel, export, compareData, ignoreCase, status });
+        actions.Controls.AddRange(new Control[] { compare, cancel, export, search, compareData, ignoreCase, status });
         top.Controls.Add(actions, 0, 4);
         top.SetColumnSpan(actions, 3);
 
@@ -63,6 +64,16 @@ public sealed class MainForm : Form
         compare.Click += async (_, _) => await RunAsync();
         cancel.Click += (_, _) => running?.Cancel();
         export.Click += (_, _) => Export();
+        search.Click += (_, _) =>
+        {
+            if (!File.Exists(path1.Text.Trim()))
+            {
+                MessageBox.Show(this, "Choisissez d'abord la base 1 (une copie de la base Access).", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            using var form = new SearchForm(new AccessReadOptions(path1.Text.Trim(), "", workgroup.Text.Trim(), user.Text.Trim(), password.Text));
+            form.ShowDialog(this);
+        };
         onlyDifferent.CheckedChanged += (_, _) => FillTables();
         tables.SelectedIndexChanged += (_, _) => ShowSelected();
         AcceptButton = compare;
