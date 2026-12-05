@@ -52,7 +52,16 @@ public sealed class ResumeEditModel(ResumeBook book, ResumeStore store, ILogger<
     {
         if (Patient is int id && id > 0)
         {
-            var result = await book.SyncFromStudioAsync(id, UserName, ct);
+            var reader = HttpContext.RequestServices.GetService<IStudioPostItReader>();
+            IReadOnlyList<StudioPostIt>? studio = null;
+            var studioError = "";
+            try { if (reader != null) studio = await Task.Run(() => reader.ForPatient(id, ct), ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                studioError = ex.GetType().Name;
+                logger.LogWarning("Résumé {Patient} : post-it de StudioV illisibles ({Error})", id, ex.Message);
+            }
+            var result = await book.SyncFromStudioAsync(id, UserName, ct, studio, studioError);
             Notice = result.Summary;
             logger.LogInformation("Résumé {Patient} : {Added} lignes reprises des RSE", id, result.Added);
         }

@@ -174,6 +174,7 @@ builder.Services.AddSingleton(p => new ChatServeur.Resumes.ResumeBook(p.GetRequi
 builder.Services.AddScoped<ChatServeur.Resumes.IResumeConsultationSource, ChatServeur.Resumes.ResumeConsultations>();
 builder.Services.AddSingleton(new ChatServeur.Ideas.IdeaStore(Path.Combine(dbFolder, "ideas.db")));
 builder.Services.AddScoped<ChatServeur.Resumes.IResumeSource, ChatServeur.Resumes.AccessResumeSource>();
+builder.Services.AddScoped<ChatServeur.Resumes.IStudioPostItReader, ChatServeur.Resumes.AccessResumeSource>();
 builder.Services.AddSingleton<ChatServeur.Families.FamilyRebuild>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ChatServeur.Families.FamilyRebuild>());
 // Réponses des patients (lien « Confirmer / Annuler » des rappels, service externe Cloudflare Worker).

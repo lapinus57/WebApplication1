@@ -45,6 +45,7 @@ try
     builder.Services.AddSingleton(resumeStore);
     builder.Services.AddSingleton(new ChatServeur.Resumes.ResumeBook(resumeStore));
     builder.Services.AddSingleton<ChatServeur.Resumes.IResumeConsultationSource, FakeResumeConsultations>();
+    builder.Services.AddSingleton<ChatServeur.Resumes.IStudioPostItReader, FakeStudioPostIts>();
     builder.Services.AddScoped<ChatServeur.SmsMail.DayPostItService>();
     var agendaSnapshot = new ChatServeur.SmsMail.AgendaSnapshot(Path.Combine(folder, "agenda-pre-lecture.db"));
     builder.Services.AddSingleton(agendaSnapshot);
@@ -552,6 +553,13 @@ try
     var gone = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeDelete", 701, cv.Id, 2);
     Check(gone.Lines.All(l => l.Id != cv.Id), "Résumé (poste) : ligne supprimée");
     Check(ChatServeur.ChatHubStateFilter.IsSlowExternal("ResumeAddPachymetry"), "Résumé (poste) : la lecture des consultations ne bloque pas le hub");
+    Check(ChatServeur.ChatHubStateFilter.IsSlowExternal("ResumeSyncStudio"), "Résumé (poste) : la lecture de StudioV ne bloque pas le hub");
+    var live = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 702);
+    Check(live.Exists && live.Lines.Count == 1 && live.Lines[0].Text.Contains("Glaucome"), "Résumé (poste) : RSE absent de la copie, lu dans StudioV et repris");
+    var liveAgain = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 702);
+    Check(liveAgain.Lines.Count == 1 && liveAgain.Notice.Contains("Rien de nouveau"), "Résumé (poste) : RSE de StudioV pas repris deux fois");
+    var otherColor = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 703);
+    Check(otherColor.Lines.Count == 0 && otherColor.Notice.Contains("1 post-it d'une autre couleur"), "Résumé (poste) : post-it d'une autre couleur signalé");
 
     // 12. Post-it de famille du jour : une saisie, visible depuis le dossier de chaque membre, sur tous les postes.
     var empty = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601);
@@ -872,6 +880,16 @@ sealed class FakeAgenda : ChatServeur.SmsMail.ISmsMailAgenda
         PostIts = new() { new() { PatientCode = 4242, Date = from, Text = "avec sa fille", Nom = "AGENDA", Prenom = "Serveur" } },
         Names = new() { new() { Nom = "AGENDA", Prenom = "Serveur" } }
     });
+}
+
+sealed class FakeStudioPostIts : ChatServeur.Resumes.IStudioPostItReader
+{
+    public IReadOnlyList<ChatServeur.Resumes.StudioPostIt> ForPatient(int patient, CancellationToken ct) => patient switch
+    {
+        702 => new[] { new ChatServeur.Resumes.StudioPostIt(950, 702, new DateTime(2025, 2, 1), 12648392, "Glaucome chronique ODG") },
+        703 => new[] { new ChatServeur.Resumes.StudioPostIt(951, 703, null, 65535, "Rappeler") },
+        _ => Array.Empty<ChatServeur.Resumes.StudioPostIt>(),
+    };
 }
 
 sealed class FakeResumeConsultations : ChatServeur.Resumes.IResumeConsultationSource

@@ -61,7 +61,7 @@ namespace Client
             _search.TextChanged += (_, _) => Render();
             _sync.Click += async (_, _) => await RunAsync(c => c.InvokeAsync<ResumeSheet>("ResumeSyncStudio", PatientId));
             _pachy.Click += async (_, _) => await RunAsync(c => c.InvokeAsync<ResumeSheet>("ResumeAddPachymetry", PatientId), "Lecture des consultations…");
-            ToolTipService.SetToolTip(_sync, "Reprend les lignes des RSE de StudioV copiés sur le serveur. Une ligne déjà reprise (même modifiée ou supprimée ici) n'est jamais reprise deux fois.");
+            ToolTipService.SetToolTip(_sync, "Reprend les RSE du patient : ceux importés sur le serveur et ceux lus à l'instant dans StudioV (lecture seule). Une ligne déjà reprise (même modifiée ou supprimée ici) n'est jamais reprise deux fois.");
             ToolTipService.SetToolTip(_pachy, "Lit la pachymétrie (et le TO corrigé) dans le texte des consultations StudioV, une fois par consultation");
             var add = new Button { Content = "Ajouter", VerticalAlignment = VerticalAlignment.Bottom };
             add.Click += async (_, _) => await AddAsync();
@@ -94,7 +94,7 @@ namespace Client
             try { _appWindow.Resize(new Windows.Graphics.SizeInt32(620, 820)); } catch (Exception ex) { Helpers.Logger.Log("[Résumé] Taille : " + ex.GetType().Name); }
             // Fermer cache la fenêtre (elle garde sa place) ; fermée pour de bon avec EyeChat.
             _appWindow.Closing += (_, args) => { if (!_exiting) { args.Cancel = true; _appWindow.Hide(); } };
-            App.ChatService.ResumeChanged += id => { if (id == PatientId && _appWindow.IsVisible && _editing == null) _ = LoadAsync(PatientId, _patientLabel, activate: false); };
+            App.ChatService.ResumeChanged += id => { if (id == PatientId && _appWindow.IsVisible && _editing == null) _ = LoadAsync(PatientId, _patientLabel, activate: false, syncStudio: false); };
         }
 
         public bool IsShown => _appWindow.IsVisible;
@@ -107,8 +107,8 @@ namespace Client
 
         private static HubConnection Server() => App.ChatService.GetSmsMailHistoryConnection();
 
-        /// <summary>Affiche le résumé d'un patient (et la fenêtre).</summary>
-        public async Task LoadAsync(int patientId, string label, bool activate = true)
+        /// <summary>Affiche le résumé d'un patient (et la fenêtre), puis reprend les RSE de StudioV lus à l'instant (lecture seule).</summary>
+        public async Task LoadAsync(int patientId, string label, bool activate = true, bool syncStudio = true)
         {
             if (patientId <= 0) return;
             if (patientId != PatientId) { _editing = null; _confirmDelete = null; _search.Text = ""; }
@@ -123,12 +123,12 @@ namespace Client
                 var sheet = await Server().InvokeAsync<ResumeSheet>("ResumeGet", patientId);
                 if (sheet.PatientId != PatientId) return; // un autre dossier a été ouvert entre-temps
                 _sheet = sheet;
-                _status.Text = sheet.Exists ? $"{sheet.Lines.Count} ligne(s)" : sheet.RsePostIts > 0
-                    ? $"Pas encore de résumé EyeChat : {sheet.RsePostIts} RSE StudioV à reprendre (bouton en bas)."
-                    : "Pas encore de résumé : ajoutez une ligne.";
+                _status.Text = sheet.Exists ? $"{sheet.Lines.Count} ligne(s)" : "Pas encore de résumé EyeChat.";
                 Render();
             }
-            catch (Exception ex) { _status.Text = "Résumé indisponible : " + Message(ex); }
+            catch (Exception ex) { _status.Text = "Résumé indisponible : " + Message(ex); return; }
+            // RSE écrits ou changés dans StudioV depuis la dernière fois : repris tout de suite (jamais deux fois la même ligne).
+            if (syncStudio) await RunAsync(c => c.InvokeAsync<ResumeSheet>("ResumeSyncStudio", patientId), "Lecture des RSE de StudioV…");
         }
 
         private async Task RunAsync(Func<HubConnection, Task<ResumeSheet>> call, string working = "Enregistrement…")
@@ -146,7 +146,7 @@ namespace Client
             {
                 _status.Text = Message(ex);
                 // Modifiée ailleurs : on recharge pour repartir de la dernière version.
-                if (Message(ex).Contains("entre-temps", StringComparison.Ordinal)) { _editing = null; await LoadAsync(PatientId, _patientLabel, activate: false); _status.Text = Message(ex); }
+                if (Message(ex).Contains("entre-temps", StringComparison.Ordinal)) { _editing = null; await LoadAsync(PatientId, _patientLabel, activate: false, syncStudio: false); _status.Text = Message(ex); }
             }
             finally { _busy = false; }
         }
@@ -165,7 +165,7 @@ namespace Client
         private void Render()
         {
             _sync.Content = _sheet?.Exists == true ? "Reprendre les nouveautés des RSE" : "Créer depuis les RSE StudioV";
-            _sync.IsEnabled = _sheet?.RsePostIts > 0;
+            _sync.IsEnabled = _sheet != null;
             foreach (var b in _tabs.Children.OfType<Button>())
             {
                 bool on = (string)b.Tag == _tab;

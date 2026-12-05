@@ -19,7 +19,7 @@ public interface IResumeSource
 }
 
 /// <summary>Fichiers Access : la copie (lecture, puis suppression des lignes importées) et StudioV (lecture seule).</summary>
-public sealed class AccessResumeSource(ChatServeur.Fundus.FoAccessReader reader) : IResumeSource
+public sealed class AccessResumeSource(ChatServeur.Fundus.FoAccessReader reader) : IResumeSource, IStudioPostItReader
 {
     private const string Table = "tPostIT";
     // Le pilote Access supporte mal plusieurs ouvertures simultanées du même fichier : une seule à la fois, et la lecture du
@@ -148,6 +148,31 @@ public sealed class AccessResumeSource(ChatServeur.Fundus.FoAccessReader reader)
             deleted += command.ExecuteNonQuery();
         }
         return deleted;
+    }
+
+    /// <summary>Post-it d'un patient dans StudioV, lus en lecture seule (pour reprendre les RSE absents du fichier copie).</summary>
+    public IReadOnlyList<StudioPostIt> ForPatient(int patient, CancellationToken ct)
+    {
+        using var connection = ReadOnlyAccess.Open(reader.AccessOptions());
+        try { return ReadPatient(connection, patient, patient, ct); }
+        // CodePat en texte dans certaines bases : même requête avec le numéro écrit.
+        catch (OleDbException) { return ReadPatient(connection, patient, patient.ToString(CultureInfo.InvariantCulture), ct); }
+    }
+
+    private static List<StudioPostIt> ReadPatient(OleDbConnection connection, int patient, object code, CancellationToken ct)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT [NumPI], [DatePI], [CouleurFond], [MessageText] FROM [{Table}] WHERE [CodePat] = ?";
+        command.Parameters.Add(new OleDbParameter("@p", code));
+        using var r = command.ExecuteReader()!;
+        var rows = new List<StudioPostIt>();
+        while (r.Read())
+        {
+            ct.ThrowIfCancellationRequested();
+            rows.Add(new StudioPostIt(Int(r.GetValue(0)) ?? 0, patient, r.GetValue(1) is DateTime d ? d : null, Int(r.GetValue(2)),
+                r.IsDBNull(3) ? "" : Convert.ToString(r.GetValue(3), CultureInfo.InvariantCulture) ?? ""));
+        }
+        return rows;
     }
 
     public Dictionary<int, int?> StudioNumPIs(CancellationToken ct)

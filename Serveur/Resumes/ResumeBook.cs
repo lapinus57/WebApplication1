@@ -19,12 +19,22 @@ public sealed record ResumeBookEntry(long Id, int Patient, DateTime? Date, strin
         ResumeView.Tags(Text), ResumeView.DrugOf(Text));
 }
 
-public sealed record ResumeSyncResult(int Read, int Added, int AlreadyThere, bool Created)
+public sealed record ResumeSyncResult(int Read, int Added, int AlreadyThere, bool Created, int RsePostIts = -1, int OtherPostIts = 0, string StudioError = "")
 {
-    public string Summary => Created
+    public string Summary => (RsePostIts == 0
+        ? "Aucun RSE pour ce patient (ni dans StudioV, ni dans la copie du serveur)"
+          + (OtherPostIts > 0 ? $" : {OtherPostIts} post-it d'une autre couleur que celle des RSE (réglage « couleur des RSE » de la page Résumés)." : ".")
+        : Created
         ? $"Résumé EyeChat créé : {Added} ligne(s) reprises des RSE de StudioV."
         : Added > 0 ? $"{Added} nouvelle(s) ligne(s) reprise(s) des RSE de StudioV ({AlreadyThere} déjà là, modifiées ou supprimées dans EyeChat comprises)."
-        : $"Rien de nouveau dans les RSE de StudioV ({AlreadyThere} ligne(s) déjà reprises).";
+        : $"Rien de nouveau dans les RSE de StudioV ({AlreadyThere} ligne(s) déjà reprises).")
+        + (StudioError.Length > 0 ? " StudioV illisible pour l'instant (" + StudioError + ") : seule la copie du serveur a été lue." : "");
+}
+
+/// <summary>Post-it d'un patient lus directement dans StudioV, en lecture seule (rien n'y est jamais écrit).</summary>
+public interface IStudioPostItReader
+{
+    IReadOnlyList<StudioPostIt> ForPatient(int patient, CancellationToken ct);
 }
 
 /// <summary>Deux postes ont modifié la même entrée : la seconde modification est refusée.</summary>
@@ -105,10 +115,17 @@ public sealed class ResumeBook
     /// Crée le résumé à partir des RSE de StudioV copiés sur le serveur, ou y ajoute les lignes nouvelles des RSE.
     /// Une ligne déjà reprise (même date, même texte), même modifiée ou supprimée depuis dans EyeChat, n'est jamais reprise à nouveau.
     /// </summary>
-    public async Task<ResumeSyncResult> SyncFromStudioAsync(int patient, string user, CancellationToken ct = default)
+    /// <param name="studio">Post-it du patient lus à l'instant dans StudioV (null : StudioV non lu) ; ils complètent ou remplacent
+    /// (même NumPI) ceux de la copie du serveur, pour reprendre aussi les RSE écrits ou changés depuis le dernier import.</param>
+    public async Task<ResumeSyncResult> SyncFromStudioAsync(int patient, string user, CancellationToken ct = default,
+        IReadOnlyList<StudioPostIt>? studio = null, string studioError = "")
     {
         var rseColor = store.Settings().RseColor;
-        var postIts = store.For(patient).Where(p => p.Color == rseColor).OrderBy(p => p.Date ?? DateTime.MinValue).ThenBy(p => p.NumPI).ToList();
+        var all = store.For(patient).ToDictionary(p => p.NumPI, p => new StudioPostIt(p.NumPI, patient, p.Date, p.Color, p.Text));
+        foreach (var p in studio ?? Array.Empty<StudioPostIt>())
+            if (p.Patient == patient && !string.IsNullOrWhiteSpace(p.Text)) all[p.NumPI] = p;
+        var postIts = all.Values.Where(p => p.Color == rseColor).OrderBy(p => p.Date ?? DateTime.MinValue).ThenBy(p => p.NumPI).ToList();
+        var others = all.Values.Count(p => p.Color != rseColor);
         var parsed = ResumeView.ParseMany(postIts.Select(p => p.Text));
         await Gate.WaitAsync(ct);
         try
@@ -134,7 +151,7 @@ public sealed class ResumeBook
                 else there++;
             }
             tx.Commit();
-            return new ResumeSyncResult(parsed.Entries.Count, added, there, created);
+            return new ResumeSyncResult(parsed.Entries.Count, added, there, created, postIts.Count, others, studioError);
         }
         finally { Gate.Release(); }
     }
