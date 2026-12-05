@@ -105,6 +105,15 @@ try
     foreach (var secret in new[] { "ZORGLUB", "Hortense", "987654", "1941", "19410612", "20261204", "2026", "04/12", "263", "208.9", "141", "241", "198", "Quelconque" })
         Check(!text.Contains(secret, StringComparison.OrdinalIgnoreCase), "Le rapport ne contient pas « " + secret + " »");
 
+    // Un fichier glissé seul (le nom du fichier contient le nom du patient : il ne doit pas apparaître).
+    var named = Path.Combine(folder, "1162_ZORGLUB_Hortense_L_04122026_163854_001.dcm");
+    File.Copy(Path.Combine(folder, "oct0.dcm"), named);
+    var one = Inspector.Scan(new[] { named });
+    var oneText = Inspector.Report(one.Files, one.NotDicom, one.Unreadable, "1 fichier(s) choisi(s)");
+    Check(one.Files.Count == 1 && oneText.Contains("Ophthalmic Tomography") && !oneText.Contains("ZORGLUB") && !oneText.Contains("1162"), "Fichier seul accepté, nom du fichier absent du rapport");
+    Check(Inspector.SplitPaths("\"E:\\a b\\x.dcm\" \"E:\\a b\\y.dcm\"").SequenceEqual(new[] { "E:\\a b\\x.dcm", "E:\\a b\\y.dcm" })
+        && Inspector.SplitPaths("E:\\test\\new 2").Single() == "E:\\test\\new 2", "Chemins glissés : guillemets, plusieurs fichiers, espaces");
+
     Check(Inspector.Clean("OCT ZORGLUB 12/03/2024 n°4567", new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "zorglub" }, numbers: true) == "OCT *** # n°#", "Nettoyage d'un texte libre");
 }
 finally

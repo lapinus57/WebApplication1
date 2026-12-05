@@ -30,7 +30,8 @@ dotnet publish tools/DicomScan/DicomScan.csproj -c Release -r win-x64 --self-con
 
 ## Lancer
 
-Double-cliquer sur `DicomScan.exe`, glisser le dossier d'export dans la fenêtre, Entrée. Ou :
+Double-cliquer sur `DicomScan.exe`, glisser le dossier d’export **ou un ou plusieurs fichiers `.dcm`** dans la fenêtre, Entrée.
+Les noms de fichiers (qui contiennent souvent le nom du patient) ne sont jamais écrits dans le rapport. Ou :
 
 ```bash
 DicomScan.exe "D:\Export DICOM" --sortie structure.txt

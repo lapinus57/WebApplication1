@@ -52,11 +52,18 @@ public static class Inspector
     };
 
     /// <summary>Lit tous les fichiers d'un dossier (sous-dossiers compris), en lecture seule.</summary>
-    public static (List<FileSummary> Files, int NotDicom, int Unreadable) ScanFolder(string folder, Action<int>? progress = null, int max = 20000)
+    public static (List<FileSummary> Files, int NotDicom, int Unreadable) ScanFolder(string folder, Action<int>? progress = null, int max = 20000) =>
+        Scan(new[] { folder }, progress, max);
+
+    /// <summary>Lit des dossiers et/ou des fichiers (ce qu'on a glissé dans la fenêtre), en lecture seule.</summary>
+    public static (List<FileSummary> Files, int NotDicom, int Unreadable) Scan(IEnumerable<string> paths, Action<int>? progress = null, int max = 20000)
     {
         var files = new List<FileSummary>();
         int notDicom = 0, unreadable = 0, seen = 0;
-        foreach (var path in Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).Take(max))
+        var all = paths.SelectMany(p => Directory.Exists(p)
+            ? Directory.EnumerateFiles(p, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
+            : File.Exists(p) ? new[] { p } : Array.Empty<string>());
+        foreach (var path in all.Take(max))
         {
             if (++seen % 50 == 0) progress?.Invoke(seen);
             if (!LooksLikeDicom(path)) { notDicom++; continue; }
@@ -69,6 +76,19 @@ public static class Inspector
             catch (Exception) { unreadable++; }
         }
         return (files, notDicom, unreadable);
+    }
+
+    /// <summary>
+    /// Chemins tapés ou glissés dans la console : un ou plusieurs, entre guillemets ou non
+    /// (« "E:\a b\x.dcm" "E:\a b\y.dcm" »). Un chemin sans guillemets peut contenir des espaces.
+    /// </summary>
+    public static List<string> SplitPaths(string line)
+    {
+        line = line.Trim();
+        if (line.Length == 0) return new();
+        if (!line.Contains('"')) return new() { line };
+        return System.Text.RegularExpressions.Regex.Matches(line, "\"([^\"]+)\"|(\\S+)")
+            .Select(m => (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Trim()).Where(p => p.Length > 0).ToList();
     }
 
     /// <summary>Fichier DICOM : « DICM » à l'octet 128, ou extension .dcm (anciens fichiers sans préambule).</summary>
@@ -189,7 +209,7 @@ public static class Inspector
     {
         var w = new StringBuilder();
         w.AppendLine("DicomScan — structure des fichiers DICOM (aucun nom, identifiant, date ou valeur de mesure)");
-        w.AppendLine($"Dossier : {source}");
+        w.AppendLine($"Source : {source}");
         w.AppendLine($"{files.Count} fichier(s) DICOM, {notDicom} autre(s) fichier(s), {unreadable} illisible(s).");
         int n = 0;
         foreach (var group in files.GroupBy(f => f.GroupKey).OrderByDescending(g => g.Count()))
