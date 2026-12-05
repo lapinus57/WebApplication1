@@ -572,6 +572,11 @@ try
     Check(crlf.Lines.Single(l => l.Date == "01/01/20").Text == "RM consulte\nV3F OG = déchirure\n+ déchirure à 5h", "Résumé (poste) : retours à la ligne du poste gardés");
     Check(ChatServeur.Resumes.ResumeBook.Lines("OD : angio OCT Dr X" + new string(' ', 120) + "OD = 9/10   \r\nFOD = RAS") == "OD : angio OCT Dr X\nOD = 9/10\nFOD = RAS",
         "Résumé : espaces de mise en colonnes de StudioV remplacés par un retour à la ligne");
+    var layout = EyeChat.SmsMail.ResumeLayout.Parts("OD : OCT Dr X\n   Fine récidive traitée ce jour\n/ Sera revue à 9 semaines\nOG : OCT Dr X\nPas de signe exsudatif");
+    Check(layout.Count == 2 && layout[0] is { Eye: "OD", Title: "OCT Dr X" } && layout[0].Lines[0] == ("Fine récidive traitée ce jour", EyeChat.SmsMail.ResumeLineKind.Treatment)
+        && layout[0].Lines[1] == ("Sera revue à 9 semaines", EyeChat.SmsMail.ResumeLineKind.FollowUp) && layout[1].Lines.Single().Kind == EyeChat.SmsMail.ResumeLineKind.Normal,
+        "Résumé : mise en forme par œil, suivis et traitements repérés");
+    Check(EyeChat.SmsMail.ResumeLayout.Parts("Glaucome\nTimoptol 0,5 %").Single() is { Eye: "", Lines.Count: 2 }, "Résumé : texte sans œil gardé en un bloc");
     var resync = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 702);
     Check(resync.Lines.Count == crlf.Lines.Count && resync.Notice.Contains("Rien de nouveau"), "Résumé (poste) : lignes regroupées pas reprises de nouveau");
     var otherColor = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 703);

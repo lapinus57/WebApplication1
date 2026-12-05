@@ -29,7 +29,7 @@ namespace Client
         private readonly TextBlock _title = new() { FontSize = 16, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap };
         private readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
         private readonly TextBox _search = new() { PlaceholderText = "Chercher (EYLEA, OCT, 2024…)" };
-        private readonly StackPanel _list = new() { Spacing = 4 };
+        private readonly StackPanel _list = new() { Spacing = 6 };
         private readonly TextBox _newDate = new() { Header = "Date", PlaceholderText = "12/03/24, oct 2022 (vide = sans date)", Width = 210 };
         private readonly ComboBox _newEye = new() { Header = "Œil", Width = 110 };
         private readonly TextBox _newText = new() { Header = "Nouvelle ligne", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 60 };
@@ -220,26 +220,74 @@ namespace Client
 
         private UIElement Row(ResumeLine line)
         {
-            var text = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, FontSize = 13 };
-            text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = (line.Date.Length > 0 ? line.Date + (line.Approximate ? " ≈" : "") : "—") + "  ", FontWeight = FontWeights.SemiBold });
-            text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = line.Text });
+            // Date dans une colonne fixe, texte à droite : une partie par œil (étiquette de couleur), lignes en retrait sous l'œil,
+            // suivis en gris italique, traitements en gras.
+            var date = new TextBlock
+            {
+                Text = line.Date.Length > 0 ? line.Date + (line.Approximate ? " ≈" : "") : "—",
+                FontWeight = FontWeights.SemiBold, FontSize = 13, Width = 78, Margin = new Thickness(0, 1, 0, 0),
+            };
+            if (line.Approximate) ToolTipService.SetToolTip(date, "Date approximative");
+            var body = new StackPanel { Spacing = 3 };
+            var parts = ResumeLayout.Parts(line.Text);
+            foreach (var part in parts)
+            {
+                var block = new StackPanel { Spacing = 1 };
+                if (part.Eye.Length > 0)
+                {
+                    var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                    head.Children.Add(new Border
+                    {
+                        Background = EyeBrush(part.Eye), CornerRadius = new CornerRadius(3), Padding = new Thickness(5, 0, 5, 1),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Child = new TextBlock { Text = part.Eye, FontSize = 11, FontWeight = FontWeights.Bold, Foreground = Brush(0xFF, 0xFF, 0xFF) },
+                    });
+                    if (part.Title.Length > 0)
+                        head.Children.Add(new TextBlock { Text = part.Title, FontSize = 13, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+                    block.Children.Add(head);
+                }
+                foreach (var (text, kind) in part.Lines)
+                    block.Children.Add(new TextBlock
+                    {
+                        Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true,
+                        Margin = new Thickness(part.Eye.Length > 0 ? 14 : 0, 0, 0, 0),
+                        FontStyle = kind == ResumeLineKind.FollowUp ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal,
+                        Foreground = kind == ResumeLineKind.FollowUp ? Brush(0x5F, 0x63, 0x68) : Brush(0x1F, 0x1F, 0x1F),
+                        FontWeight = kind == ResumeLineKind.Treatment ? FontWeights.SemiBold : FontWeights.Normal,
+                    });
+                body.Children.Add(block);
+            }
+            if (parts.Count == 0) body.Children.Add(new TextBlock { Text = line.Text, FontSize = 13, TextWrapping = TextWrapping.Wrap });
+
             var meta = new TextBlock
             {
-                FontSize = 10.5, Opacity = 0.65, TextWrapping = TextWrapping.Wrap,
+                FontSize = 10.5, Opacity = 0.6, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
                 Text = $"{Eyes.First(e => e.Code == line.Eye).Label} · {line.Source}" + (line.Version > 1 ? $" · modifiée par {line.UpdatedBy} le {line.UpdatedUtc.ToLocalTime():dd/MM/yy HH:mm}" : ""),
             };
-            var edit = new HyperlinkButton { Content = "modifier", Padding = new Thickness(4, 0, 4, 0), FontSize = 11 };
+            var edit = new HyperlinkButton { Content = "modifier", Padding = new Thickness(4, 0, 4, 0), FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
             edit.Click += (_, _) => { _editing = line.Id; _confirmDelete = null; Render(); };
-            var footer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+            var footer = new Grid { Margin = new Thickness(0, 3, 0, 0) };
+            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(edit, 1);
             footer.Children.Add(meta);
             footer.Children.Add(edit);
-            var stack = new StackPanel { Spacing = 1 };
-            stack.Children.Add(text);
-            stack.Children.Add(footer);
+
+            var grid = new Grid { ColumnSpacing = 8 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetColumn(body, 1);
+            Grid.SetRow(footer, 1);
+            Grid.SetColumnSpan(footer, 2);
+            grid.Children.Add(date);
+            grid.Children.Add(body);
+            grid.Children.Add(footer);
             return new Border
             {
-                BorderBrush = EyeBrush(line.Eye), BorderThickness = new Thickness(4, 0, 0, 0), Padding = new Thickness(8, 4, 6, 4),
-                Background = Brush(0xFF, 0xFF, 0xFF), Child = stack,
+                BorderBrush = EyeBrush(line.Eye), BorderThickness = new Thickness(4, 0, 0, 0), Padding = new Thickness(10, 6, 8, 5),
+                Background = Brush(0xFF, 0xFF, 0xFF), CornerRadius = new CornerRadius(0, 4, 4, 0), Child = grid,
             };
         }
 
