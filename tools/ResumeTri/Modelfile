@@ -1,0 +1,16 @@
+# Modèle Ollama pour ResumeTri, basé sur MedGemma 2 E4B.
+# Créer :  ollama create resumetri -f Modelfile
+# Puis taper « resumetri » dans le champ « Modèle » de ResumeTri.
+#
+# FROM : le nom exact donné par « ollama list » (medgemma2:e4b, ou hf.co/ggml-org/medgemma-2-E4B-it-GGUF:Q4_K_M).
+FROM medgemma2:e4b
+
+# Réponses stables d'un lot à l'autre (même ligne, même décision).
+PARAMETER temperature 0
+# Place pour les consignes, vos 80 exemples et 25 lignes à classer.
+PARAMETER num_ctx 8192
+# La réponse est courte : {"garder":[…]}.
+PARAMETER num_predict 512
+
+# Consigne de secours : ResumeTri envoie toujours sa propre consigne, qui remplace celle-ci.
+SYSTEM """Tu aides un ophtalmologiste à faire le résumé médical de ses patients à partir de notes de consultation en français abrégé. Tu réponds uniquement en JSON."""

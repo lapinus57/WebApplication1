@@ -47,3 +47,14 @@ Sur le serveur EyeChat, page **Résumés**, section « Résumés préparés avec
 
 - Vos décisions sont dans `%LOCALAPPDATA%\EyeChat\ResumeTri\decisions.json`. Elles contiennent des bouts de texte de consultations : ce fichier reste sur ce PC.
 - Les réglages (chemins, utilisateur, modèle) sont dans `settings.json`. Le mot de passe de la base n'est jamais enregistré.
+
+## Modèle Ollama dédié (facultatif)
+
+Le fichier `Modelfile` crée un modèle « resumetri » à partir de MedGemma 2 E4B, avec des réponses stables (température 0) et assez de place pour vos exemples :
+
+```
+ollama create resumetri -f tools\ResumeTri\Modelfile
+```
+
+Puis tapez `resumetri` dans le champ « Modèle ». Si `ollama list` donne un autre nom au modèle, mettez ce nom sur la ligne `FROM` du fichier.
+Ce fichier ne ré-entraîne pas le modèle : c'est l'apprentissage par lots (vos choix donnés en exemple) qui l'aligne sur vos décisions.
