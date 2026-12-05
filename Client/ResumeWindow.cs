@@ -252,11 +252,13 @@ namespace Client
             var boxText = ToBox(line.Text);
             var lineCount = boxText.Split('\r').Length;
             // Hauteur donnée d'après le nombre de lignes (sinon la zone pouvait n'en montrer qu'une), défilement au-delà.
+            // AcceptsReturn AVANT le texte : une zone encore sur une ligne coupe le texte au premier retour à la ligne.
             var text = new TextBox
             {
-                Text = boxText, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontSize = 13,
+                AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontSize = 13,
                 Height = Math.Clamp(28 + lineCount * 20, 120, 460),
             };
+            text.Text = boxText;
             ScrollViewer.SetVerticalScrollBarVisibility(text, ScrollBarVisibility.Auto);
             // Contrôle : ce que la zone contient vraiment (nombres seulement).
             var check = new TextBlock { FontSize = 10.5, Opacity = 0.6 };
