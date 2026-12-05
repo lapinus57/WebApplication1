@@ -306,6 +306,7 @@ namespace Client
             {
                 _studioWatcher?.Dispose();
                 if (_widget is { } widget) { _widget = null; widget.CloseForExit(); }
+                if (_resume is { } resume) { _resume = null; resume.CloseForExit(); }
                 if (_dayPostIt is { } postIt) { _dayPostIt = null; await postIt.CloseForExitAsync(); }
             }
             catch (Exception ex) { Logger.Log("[App] Fermeture du post-it : " + ex.GetType().Name); }
@@ -365,6 +366,20 @@ namespace Client
         }
 
         private PostItWidgetWindow? _widget;
+        private ResumeWindow? _resume;
+
+        /// <summary>Résumé EyeChat d'un patient (fenêtre unique, qui suit ensuite le dossier ouvert tant qu'elle est affichée).</summary>
+        public static void ShowResume(int patientId, string label)
+        {
+            if (Current is not App app || _exiting || patientId <= 0) return;
+            try
+            {
+                app._resume ??= new ResumeWindow();
+                Services.Telemetry.Usage("resume.ouvert");
+                _ = app._resume.LoadAsync(patientId, label);
+            }
+            catch (Exception ex) { Logger.LogException("[App] Résumé du patient", ex); }
+        }
 
         /// <summary>Widget du post-it (au-dessus de la barre des tâches) : créé ou fermé selon le réglage du poste.</summary>
         public static void ApplyPostItWidget()
@@ -425,6 +440,8 @@ namespace Client
                     var (isNew, max) = Client.SmsMail.Services.StudioIni.NewConsultation(consultation, maxSeen);
                     if (max != maxSeen) AppSettings.Set("StudioMaxConsult", max.ToString(System.Globalization.CultureInfo.InvariantCulture));
                     _dayPostIt ??= new DayPostItWindow();
+                    // Résumé affiché : il passe au dossier qui vient d'être ouvert.
+                    if (_resume is { IsShown: true } shownResume && shownResume.PatientId != patient) _ = shownResume.LoadAsync(patient, "", activate: false);
                     _ = _dayPostIt.CheckLeavingPatientAsync(patient); // dossier suivant ouvert sans fermer le précédent
                     // Le post-it est demandé au serveur tout de suite, pendant qu'on lit la date de la consultation.
                     var note = _dayPostIt.FetchAsync(patient);

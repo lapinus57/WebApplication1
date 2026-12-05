@@ -46,6 +46,7 @@ namespace ChatServeur
             nameof(ChatHub.FamilyCardGet),
             nameof(ChatHub.FamilyCardGetWith),
             nameof(ChatHub.DayPostItGet),
+            nameof(ChatHub.ResumeAddPachymetry),
             nameof(ChatHub.StudioConsultationDate),
             nameof(ChatHub.DayPostItSave),
             nameof(ChatHub.DayPostItDetach),

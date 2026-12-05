@@ -460,6 +460,9 @@ namespace Client.Services
         /// <summary>Un post-it du jour a été modifié sur un autre poste (patients concernés).</summary>
         public event Action<List<int>>? DayPostItChanged;
 
+        /// <summary>Le résumé EyeChat d'un patient a été modifié sur un autre poste.</summary>
+        public event Action<int>? ResumeChanged;
+
         /// <summary>Les avatars ont été remis par défaut depuis l'administration du serveur.</summary>
         public event Action? AvatarsReset;
 
@@ -605,6 +608,7 @@ namespace Client.Services
 
             connection.On<EyeChat.ClientUpdate.ClientUpdateInfo>("ClientUpdateAvailable", info => _ = CheckUpdateAsync(info));
             connection.On<List<int>>("DayPostItChanged", ids => Dispatcher?.TryEnqueue(() => DayPostItChanged?.Invoke(ids)));
+            connection.On<int>("ResumeChanged", id => Dispatcher?.TryEnqueue(() => ResumeChanged?.Invoke(id)));
             // Avatars remis à zéro depuis l'administration : ce poste reprend l'avatar par défaut.
             connection.On<string>("AvatarsReset", avatar => Dispatcher?.TryEnqueue(() =>
             {

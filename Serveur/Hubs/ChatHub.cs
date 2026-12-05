@@ -354,6 +354,75 @@ namespace ChatServeur
         private ChatServeur.SmsMail.DayPostItService DayPostIts()
             => Context.GetHttpContext()!.RequestServices.GetRequiredService<ChatServeur.SmsMail.DayPostItService>();
 
+        private ChatServeur.Resumes.ResumeBook ResumeBook()
+            => Context.GetHttpContext()!.RequestServices.GetRequiredService<ChatServeur.Resumes.ResumeBook>();
+
+        private string ResumeUser() => TryGetCaller(out var caller) ? caller.Username : throw new HubException("Poste non identifié : reconnectez-vous.");
+
+        /// <summary>Résumé tenu par EyeChat pour un patient (une ligne par date).</summary>
+        public Task<EyeChat.SmsMail.ResumeSheet> ResumeGet(int patientId)
+        {
+            if (patientId <= 0) throw new HubException("Patient inconnu.");
+            return SmsMailGuardAsync(() => Task.FromResult(ResumeBook().Sheet(patientId)));
+        }
+
+        /// <summary>Crée le résumé depuis les RSE de StudioV copiés sur le serveur, ou reprend leurs nouveautés.</summary>
+        public async Task<EyeChat.SmsMail.ResumeSheet> ResumeSyncStudio(int patientId)
+        {
+            if (patientId <= 0) throw new HubException("Patient inconnu.");
+            var user = ResumeUser();
+            var result = await SmsMailGuardAsync(() => ResumeBook().SyncFromStudioAsync(patientId, user));
+            if (result.Added > 0) await Clients.Others.SendAsync("ResumeChanged", patientId);
+            return ResumeBook().Sheet(patientId, result.Summary);
+        }
+
+        /// <summary>Ajoute la pachymétrie (et le TO corrigé) lue dans les consultations de StudioV (lecture seule).</summary>
+        public async Task<EyeChat.SmsMail.ResumeSheet> ResumeAddPachymetry(int patientId)
+        {
+            if (patientId <= 0) throw new HubException("Patient inconnu.");
+            var user = ResumeUser();
+            var services = Context.GetHttpContext()!.RequestServices;
+            var (found, added) = await SmsMailGuardAsync(async () =>
+            {
+                var source = services.GetRequiredService<ChatServeur.Resumes.IResumeConsultationSource>();
+                var readings = EyeChat.Fundus.Pachymetry.All(await Task.Run(() => source.Read(patientId, CancellationToken.None)));
+                return (readings.Count, await ResumeBook().AddPachymetryAsync(patientId, readings, user));
+            });
+            if (added > 0) await Clients.Others.SendAsync("ResumeChanged", patientId);
+            return ResumeBook().Sheet(patientId, found == 0 ? "Aucune pachymétrie dans les consultations de StudioV."
+                : $"{found} pachymétrie(s) trouvée(s), {added} ajoutée(s) ({found - added} déjà là).");
+        }
+
+        /// <summary>Ajoute une ligne (date facultative : « 12/03/24 », « oct 2022 »…).</summary>
+        public async Task<EyeChat.SmsMail.ResumeSheet> ResumeAdd(int patientId, string? date, string eye, string text)
+        {
+            if (patientId <= 0) throw new HubException("Patient inconnu.");
+            var user = ResumeUser();
+            await SmsMailGuardAsync(() => ResumeBook().AddAsync(patientId, date, ChatServeur.Resumes.ResumeBook.EyeFrom(eye), text ?? "", user));
+            await Clients.Others.SendAsync("ResumeChanged", patientId);
+            return ResumeBook().Sheet(patientId);
+        }
+
+        /// <summary>Modifie une ligne ; refusé si un autre poste l'a changée depuis (<paramref name="version"/>).</summary>
+        public async Task<EyeChat.SmsMail.ResumeSheet> ResumeUpdate(int patientId, long id, int version, string? date, string eye, string text)
+        {
+            if (patientId <= 0) throw new HubException("Patient inconnu.");
+            var user = ResumeUser();
+            await SmsMailGuardAsync(() => ResumeBook().UpdateAsync(patientId, id, version, date, ChatServeur.Resumes.ResumeBook.EyeFrom(eye), text ?? "", user));
+            await Clients.Others.SendAsync("ResumeChanged", patientId);
+            return ResumeBook().Sheet(patientId);
+        }
+
+        /// <summary>Supprime une ligne (gardée marquée : une reprise des RSE ne la fait pas revenir).</summary>
+        public async Task<EyeChat.SmsMail.ResumeSheet> ResumeDelete(int patientId, long id, int version)
+        {
+            if (patientId <= 0) throw new HubException("Patient inconnu.");
+            var user = ResumeUser();
+            await SmsMailGuardAsync(() => ResumeBook().DeleteAsync(patientId, id, version, user));
+            await Clients.Others.SendAsync("ResumeChanged", patientId);
+            return ResumeBook().Sheet(patientId);
+        }
+
         /// <summary>Post-it du jour du patient ouvert sur un poste, avec sa famille et leurs heures de rendez-vous du jour.</summary>
         public Task<EyeChat.SmsMail.DayPostIt> DayPostItGet(int patientId)
         {

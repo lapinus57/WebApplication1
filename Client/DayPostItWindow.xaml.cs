@@ -701,6 +701,12 @@ namespace Client
             catch (Exception ex) { StatusText.Text = "Suppression impossible : " + ex.Message; }
         }
 
+        private void Resume_Click(object sender, RoutedEventArgs e)
+        {
+            if (_note == null) return;
+            App.ShowResume(_note.PatientId, PatientName.Text);
+        }
+
         private async void FamilyCard_Click(object sender, RoutedEventArgs e)
         {
             if (_note == null || App.MainWindow is not MainWindow main) return;

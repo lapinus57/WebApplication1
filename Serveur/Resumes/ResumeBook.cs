@@ -64,6 +64,15 @@ public sealed class ResumeBook
     private static string EyeCode(ResumeEye e) => e switch { ResumeEye.Right => "OD", ResumeEye.Left => "OG", ResumeEye.Both => "ODG", _ => "G" };
     public static ResumeEye EyeFrom(string? code) => code switch { "OD" => ResumeEye.Right, "OG" => ResumeEye.Left, "ODG" => ResumeEye.Both, _ => ResumeEye.General };
 
+    /// <summary>Résumé du patient pour les postes.</summary>
+    public EyeChat.SmsMail.ResumeSheet Sheet(int patient, string notice = "")
+    {
+        var rse = store.Settings().RseColor;
+        var lines = Entries(patient).Select(e => new EyeChat.SmsMail.ResumeLine(e.Id, e.DateText, e.Approximate, EyeCode(e.Eye), e.Text, e.Source,
+            e.UpdatedBy, e.UpdatedUtc, e.Version)).ToList();
+        return new EyeChat.SmsMail.ResumeSheet(patient, Exists(patient), store.For(patient).Count(p => p.Color == rse), lines, notice);
+    }
+
     public bool Exists(int patient)
     {
         using var c = store.OpenConnection();

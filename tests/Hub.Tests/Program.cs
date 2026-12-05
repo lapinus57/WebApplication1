@@ -41,6 +41,10 @@ try
     builder.Services.AddDbContext<ChatServeur.EyeMail.EyeMailDbContext>(o => o.UseSqlite($"Data Source={Path.Combine(folder, "eyemail.db")}"));
     builder.Services.AddScoped<ChatServeur.SmsMail.FamilyCardService>();
     builder.Services.AddSingleton(new ChatServeur.Families.DayPostItStore(Path.Combine(folder, "day-postits.db")));
+    var resumeStore = new ChatServeur.Resumes.ResumeStore(Path.Combine(folder, "resumes.db"));
+    builder.Services.AddSingleton(resumeStore);
+    builder.Services.AddSingleton(new ChatServeur.Resumes.ResumeBook(resumeStore));
+    builder.Services.AddSingleton<ChatServeur.Resumes.IResumeConsultationSource, FakeResumeConsultations>();
     builder.Services.AddScoped<ChatServeur.SmsMail.DayPostItService>();
     var agendaSnapshot = new ChatServeur.SmsMail.AgendaSnapshot(Path.Combine(folder, "agenda-pre-lecture.db"));
     builder.Services.AddSingleton(agendaSnapshot);
@@ -520,6 +524,35 @@ try
         && ChatServeur.SmsMail.FamilyCardService.ParseDate("05/03/30") == new DateTime(1930, 3, 5)
         && ChatServeur.SmsMail.FamilyCardService.ParseDate("BRUN") == null, "Fiche famille : dates de naissance sous toutes les formes");
 
+    async Task<string> Catch(Func<Task> call)
+    {
+        try { await call(); return ""; }
+        catch (HubException ex) { return ex.Message; }
+    }
+    // 11 bis. Résumé EyeChat depuis les postes : création depuis les RSE, saisie, modification, conflit, pachymétrie, prévenir les autres.
+    await resumeStore.UpsertAsync(new[] { new ChatServeur.Resumes.StudioPostIt(900, 701, new DateTime(2024, 1, 1), 12648392, "ŒIL DROIT\n12/03/14 : OCT OD normal\n20/08/24 : 15ème injection EYLEA OD") }, 12648392);
+    var blank = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeGet", 701);
+    Check(!blank.Exists && blank.RsePostIts == 1 && blank.Lines.Count == 0, "Résumé (poste) : pas encore créé, un RSE disponible");
+    var resumeChanged = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+    oldPc.On<int>("ResumeChanged", id => resumeChanged.TrySetResult(id));
+    var synced = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 701);
+    Check(synced.Exists && synced.Lines.Count == 2 && synced.Lines.All(l => l.Eye == "OD") && synced.Notice.Contains("créé"), "Résumé (poste) : créé depuis le RSE");
+    Check(await resumeChanged.Task.WaitAsync(timeout) == 701, "Résumé (poste) : les autres postes sont prévenus");
+    var resumeWithLine = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeAdd", 701, "oct 2025", "OG", "Champ visuel OG normal");
+    var cv = resumeWithLine.Lines.Single(l => l.Text == "Champ visuel OG normal");
+    Check(cv is { Eye: "OG", Approximate: true, Date: "oct 2025", Source: "Saisie", UpdatedBy: "Secretariat" }, "Résumé (poste) : ligne ajoutée");
+    var edited = await oldPc.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeUpdate", 701, cv.Id, cv.Version, "12/10/25", "OG", "Champ visuel OG normal, fiable");
+    Check(edited.Lines.Single(l => l.Id == cv.Id) is { Date: "12/10/25", Version: 2, UpdatedBy: "Accueil" }, "Résumé (poste) : ligne modifiée depuis un autre poste");
+    var refused = await Catch(() => secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeUpdate", 701, cv.Id, cv.Version, "", "OG", "écrase"));
+    Check(refused.Contains("modifiée ou supprimée entre-temps"), "Résumé (poste) : modification sur une version dépassée refusée");
+    var badResumeDate = await Catch(() => secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeAdd", 701, "hier", "OG", "x"));
+    Check(badResumeDate.Contains("non comprise"), "Résumé (poste) : date incomprise refusée avec un message clair");
+    var pachySheet = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeAddPachymetry", 701);
+    Check(pachySheet.Notice.Contains("1 ajoutée") && pachySheet.Lines.Any(l => l.Source == "Pachymétrie" && l.Eye == "ODG" && l.Text.Contains("OD 540 µm")), "Résumé (poste) : pachymétrie ajoutée");
+    var gone = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeDelete", 701, cv.Id, 2);
+    Check(gone.Lines.All(l => l.Id != cv.Id), "Résumé (poste) : ligne supprimée");
+    Check(ChatServeur.ChatHubStateFilter.IsSlowExternal("ResumeAddPachymetry"), "Résumé (poste) : la lecture des consultations ne bloque pas le hub");
+
     // 12. Post-it de famille du jour : une saisie, visible depuis le dossier de chaque membre, sur tous les postes.
     var empty = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601);
     Check(empty.Text == "" && empty.Members.Select(m => m.PatientId).OrderBy(x => x).SequenceEqual(new[] { 601, 602 }), "Post-it du jour : vide, prêt pour toute la famille");
@@ -839,4 +872,10 @@ sealed class FakeAgenda : ChatServeur.SmsMail.ISmsMailAgenda
         PostIts = new() { new() { PatientCode = 4242, Date = from, Text = "avec sa fille", Nom = "AGENDA", Prenom = "Serveur" } },
         Names = new() { new() { Nom = "AGENDA", Prenom = "Serveur" } }
     });
+}
+
+sealed class FakeResumeConsultations : ChatServeur.Resumes.IResumeConsultationSource
+{
+    public IReadOnlyList<EyeChat.Fundus.FoConsultation> Read(int patient, CancellationToken ct) =>
+        new[] { new EyeChat.Fundus.FoConsultation("k1", new DateTime(2025, 4, 3), "", "Pachymétrie :\nOD = 540 µm (TO Brute = 15) -> 15\nOG = 545 µm") };
 }
