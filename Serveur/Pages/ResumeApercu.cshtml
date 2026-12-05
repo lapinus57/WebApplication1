@@ -1,0 +1,171 @@
+@page "/Resumes/Apercu"
+@model Serveur.Pages.ResumeApercuModel
+@using ChatServeur.Resumes
+@{
+    ViewData["Title"] = "Aperçu des résumés";
+    var r = Model.Resume;
+}
+<link rel="stylesheet" href="~/css/patient-registry.css" asp-append-version="true" />
+<section class="registry">
+    <header class="registry-heading">
+        <div><p class="registry-eyebrow">PATIENTS · RÉSUMÉS · ESSAI</p><h1>Essayer les présentations du résumé</h1>
+            <p>Les quatre présentations proposées, sur les vrais RSE copiés sur ce serveur. Rien n'est modifié et aucun choix n'est enregistré :
+               c'est seulement pour comparer. Les classements (œil, thème, cartes) sont devinés à partir des mots du texte.
+               <a asp-page="/Resumes">Retour aux résumés</a></p></div>
+    </header>
+
+    <section class="registry-card">
+        <form method="get" class="registry-filters">
+            <label>Numéro du patient (StudioV)<input type="number" name="Patient" min="1" value="@Model.Patient" /></label>
+            <input type="hidden" name="Vue" value="@Model.Vue" />
+            <button type="submit">Afficher</button>
+        </form>
+        @if (Model.Longest.Count > 0)
+        {
+            <p class="registry-help">RSE les plus longs, pour essayer :
+                @foreach (var l in Model.Longest)
+                {
+                    <a href="?Patient=@l.Patient&Vue=@Model.Vue">@l.Patient</a><span> (@((l.Characters / 1000.0).ToString("0.#")) k car.) </span>
+                }
+            </p>
+        }
+    </section>
+
+    @if (Model.Patient is int id && id > 0)
+    {
+        <nav class="rse-views">
+            @foreach (var (key, label) in new[] { ("A", "A · Onglets OD / OG"), ("B", "B · Chronologie"), ("C", "C · Synthèse"), ("D", "D · Texte avec plan") })
+            {
+                <a class="@(Model.Vue == key ? "on" : "")" href="@Model.Link(vue: key)">@label</a>
+            }
+        </nav>
+
+        @if (r == null || Model.Text.Length == 0)
+        {
+            <section class="registry-card"><p>Aucun post-it importé pour le patient @id.</p></section>
+        }
+        else
+        {
+            <section class="registry-card rse">
+                <h2>Résumé · patient @id <small class="registry-help">@Model.PostItCount post-it · @r.Entries.Count lignes reconnues · @r.Lines.Count lignes de texte</small></h2>
+
+                @if (Model.Vue == "A")
+                {
+                    <nav class="rse-tabs">
+                        @foreach (var (key, label) in new[] { ("G", "Général"), ("OD", "Œil droit"), ("OG", "Œil gauche"), ("ODG", "Les deux"), ("Tout", "Tout") })
+                        {
+                            <a class="@(Model.Onglet == key ? "on" : "")" href="@Model.Link(onglet: key)">@label (@Model.Count(key))</a>
+                        }
+                    </nav>
+                    <ul class="rse-list">
+                        @foreach (var item in Model.TabItems())
+                        {
+                            if (item.Series is { } s)
+                            {
+                                <li><details><summary class="@ResumeApercuModel.EyeClass(s.Eye)">💉 Injections @s.Drug @ResumeView.EyeLabel(s.Eye) · @s.Entries.Count injections · @(s.First?.ToString("dd/MM/yy")) → @(s.Last?.ToString("dd/MM/yy"))</summary>
+                                    <ul>@foreach (var e in s.Entries) { <li><span class="d">@e.DateText</span> @e.Text</li> }</ul></details></li>
+                            }
+                            else if (item.Entry is { } e)
+                            {
+                                <li class="@ResumeApercuModel.EyeClass(e.Eye)"><span class="d">@(e.DateText.Length > 0 ? e.DateText : "—")</span> <span class="t">@e.Text</span></li>
+                            }
+                        }
+                    </ul>
+                }
+                else if (Model.Vue == "B")
+                {
+                    var eyes = Model.Yeux.Length == 0 ? new[] { "OD", "OG", "ODG", "G" } : Model.Yeux;
+                    <form method="get" class="registry-filters rse-filters">
+                        <input type="hidden" name="Patient" value="@id" /><input type="hidden" name="Vue" value="B" />
+                        @foreach (var (key, label) in new[] { ("OD", "OD"), ("OG", "OG"), ("ODG", "Les deux"), ("G", "Général") })
+                        {
+                            <label class="registry-check"><input type="checkbox" name="Yeux" value="@key" @(eyes.Contains(key) ? "checked" : "") />@label</label>
+                        }
+                        <label>Thème<select name="Theme"><option value="">Tous</option>
+                            @foreach (var t in ResumeApercuModel.Themes) { <option value="@t" selected="@(Model.Theme == t)">@t</option> }</select></label>
+                        <button type="submit" class="secondary">Filtrer</button>
+                    </form>
+                    var timeline = Model.Timeline();
+                    var years = timeline.Where(e => e.Date != null).Select(e => e.Date!.Value.Year).Distinct().ToList();
+                    <p class="rse-years">@foreach (var y in years) { <a href="#y@y">@y</a> }</p>
+                    <ul class="rse-list">
+                        @{ int? year = null; }
+                        @foreach (var e in timeline)
+                        {
+                            if (e.Date is DateTime d && d.Year != year)
+                            {
+                                year = d.Year;
+                                <li class="rse-year" id="y@(d.Year)">@d.Year</li>
+                            }
+                            <li class="@ResumeApercuModel.EyeClass(e.Eye)"><span class="d">@(e.DateText.Length > 0 ? e.DateText : "—")@(e.Approximate ? " ≈" : "")</span>
+                                <span class="t">@e.Text</span>
+                                <span class="chips">@(ResumeView.EyeLabel(e.Eye)) @foreach (var t in e.Tags) { <span class="chip">@t</span> }</span></li>
+                        }
+                    </ul>
+                    <p class="registry-help">@timeline.Count lignes affichées. « ≈ » : date approximative (mois ou saison), placée au 1ᵉʳ du mois.</p>
+                }
+                else if (Model.Vue == "C")
+                {
+                    <div class="rse-cards">
+                        @foreach (var card in ResumeView.Synthesis(r, Model.Text))
+                        {
+                            <article class="rse-card">
+                                <h3>@card.Title <small>@(card.Total > card.Lines.Count ? $"voir {card.Total}" : "")</small></h3>
+                                @if (card.Lines.Count == 0) { <p class="registry-help">rien trouvé dans le texte</p> }
+                                <ul>@foreach (var line in card.Lines) { <li>@line</li> }</ul>
+                            </article>
+                        }
+                    </div>
+                    <p class="registry-help">Cartes calculées à partir du texte. « Voir tout » : <a href="@Model.Link(vue: "A")">présentation A</a> ou <a href="@Model.Link(vue: "D")">texte complet (D)</a>.</p>
+                }
+                else
+                {
+                    <form method="get" class="registry-filters">
+                        <input type="hidden" name="Patient" value="@id" /><input type="hidden" name="Vue" value="D" />
+                        <label>Chercher<input name="Q" value="@Model.Q" placeholder="ex. EYLEA, OCT, 2024" /></label>
+                        <button type="submit" class="secondary">Chercher</button>
+                        @if (Model.Q.Trim().Length >= 2) { <span>@Model.Hits ligne(s)</span> }
+                    </form>
+                    <div class="rse-doc">
+                        <nav class="rse-plan">
+                            @foreach (var o in r.Outline)
+                            {
+                                <a class="lvl@(o.Level)" href="#l@(o.Line)">@o.Title</a>
+                            }
+                        </nav>
+                        <div class="rse-text">
+                            @for (int i = 0; i < r.Lines.Count; i++)
+                            {
+                                <div id="l@(i)" class="@ResumeApercuModel.EyeClass(r.LineEyes[i])-line">@Model.RenderLine(r.Lines[i])&#8203;</div>
+                            }
+                        </div>
+                    </div>
+                }
+            </section>
+        }
+    }
+</section>
+<style>
+.rse-views,.rse-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.rse-views a,.rse-tabs a{padding:6px 12px;border-radius:16px;border:1px solid var(--border,#d0d4da);text-decoration:none}
+.rse-views a.on,.rse-tabs a.on{background:var(--accent,#2b6cb0);color:#fff;border-color:transparent}
+.rse-list{list-style:none;padding:0;margin:0}
+.rse-list>li{padding:5px 8px;border-left:4px solid #bbb;margin:3px 0;white-space:pre-wrap}
+.rse-list li .d{font-weight:600;font-variant-numeric:tabular-nums;margin-right:6px}
+.eye-od{border-left-color:#2b6cb0 !important}.eye-og{border-left-color:#dd6b20 !important}.eye-odg{border-left-color:#805ad5 !important}.eye-g{border-left-color:#999 !important}
+span.eye-od{color:#2b6cb0;font-weight:600}span.eye-og{color:#dd6b20;font-weight:600}span.eye-odg{color:#805ad5;font-weight:600}
+.rse-list details summary{cursor:pointer;font-weight:600}
+.rse-year{border:none !important;font-size:1.2em;font-weight:700;margin-top:12px !important}
+.rse-years a{margin-right:8px}
+.chips{float:right;font-size:.8em;opacity:.75}.chip{margin-left:4px;padding:0 6px;border-radius:8px;background:var(--surface-2,#eef0f3)}
+.rse-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+.rse-card{border:1px solid var(--border,#d0d4da);border-radius:8px;padding:10px}.rse-card h3{margin:0 0 6px;font-size:1em}.rse-card h3 small{font-weight:400;opacity:.7}
+.rse-card ul{margin:0;padding-left:18px}
+.rse-doc{display:grid;grid-template-columns:200px 1fr;gap:12px}
+.rse-plan{position:sticky;top:8px;align-self:start;display:flex;flex-direction:column;max-height:80vh;overflow:auto}
+.rse-plan .lvl0{font-weight:700;margin-top:6px}.rse-plan .lvl1{padding-left:14px}
+.rse-text{font:13px/1.5 Consolas,"Cascadia Mono",monospace;white-space:pre-wrap;max-height:80vh;overflow:auto}
+.rse-text .d{color:#2f855a;font-weight:700}.rse-text mark{background:#fefcbf}
+.eye-od-line{border-left:3px solid #2b6cb0;padding-left:6px}.eye-og-line{border-left:3px solid #dd6b20;padding-left:6px}.eye-odg-line{border-left:3px solid #805ad5;padding-left:6px}.eye-g-line{border-left:3px solid transparent;padding-left:6px}
+@@media (max-width:700px){.rse-doc{grid-template-columns:1fr}.rse-plan{position:static;flex-direction:row;flex-wrap:wrap;gap:6px}}
+</style>

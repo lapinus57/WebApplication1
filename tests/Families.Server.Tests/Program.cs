@@ -620,6 +620,44 @@ try
     var resumeCmp = System.Net.WebUtility.HtmlDecode(await (await http.PostAsync("/Resumes?handler=Compare", new FormUrlEncodedContent(new[]
         { new KeyValuePair<string, string>("__RequestVerificationToken", Token(resumesPage)) }))).Content.ReadAsStringAsync());
     Check(resumeCmp.Contains("Pas encore dans EyeChat : 2 (dont 1 RSE)") && resumeCmp.Contains(": 20"), "Page Résumés : comparaison avec StudioV");
+    // Aperçu des 4 présentations du résumé (texte fictif).
+    var fictive = string.Join("\n", new[]
+    {
+        "Ne supporte pas : collyre X", "Diabète NID depuis 2018", "Pachymétrie :", "OD = 558 µm (TO Brute = 18) -> 17", "OG = 560 µm (TO Brute = 16) -> 15",
+        "ŒIL DROIT", "**********", "printemps 2003 : Opéré CATARACTE OD", "20/08/24 : 15ème injection EYLEA OD", "17/12/24 : Opéré ectropion OD Dr B.",
+        "ŒIL GAUCHE", "**********", "06/12/12 : 1ère injection LUCENTIS OG", "07/01/13 : 2ème injection LUCENTIS OG", "08/02/13 : 3ème injection LUCENTIS OG",
+        "31/07/13 : OCT Dr A. fine lame de DSR OG,", "contrôle mi septembre", "oct 2022 : TO 19 sous GANFORT",
+    });
+    var parsed = ChatServeur.Resumes.ResumeView.Parse(fictive);
+    var cataract = parsed.Entries.Single(e => e.Text.Contains("CATARACTE"));
+    Check(cataract is { Eye: ChatServeur.Resumes.ResumeEye.Right, Approximate: true } && cataract.Date == new DateTime(2003, 4, 1) && cataract.Is("Chirurgie"),
+        "Résumé : date approximative (printemps), section œil droit, chirurgie");
+    var octLine = parsed.Entries.Single(e => e.Is("OCT"));
+    Check(octLine.Eye == ChatServeur.Resumes.ResumeEye.Left && octLine.Text.Contains("contrôle mi septembre") && octLine.Date == new DateTime(2013, 7, 31),
+        "Résumé : ligne de suite rattachée à la ligne datée");
+    var groups = ChatServeur.Resumes.ResumeView.Group(parsed.Entries.Where(e => ChatServeur.Resumes.ResumeView.Matches(e, ChatServeur.Resumes.ResumeEye.Left)));
+    Check(groups.Count(g => g.Series != null) == 1 && groups.Single(g => g.Series != null).Series!.Entries.Count == 3 && groups.Single(g => g.Series != null).Series!.Drug == "LUCENTIS",
+        "Résumé : série de 3 injections LUCENTIS OG regroupée");
+    Check(parsed.Outline.Select(o => o.Title).SequenceEqual(new[] { "Œil droit", "2003", "2024", "Œil gauche", "2012", "2013", "2022" }), "Résumé : plan (sections et années)");
+    var cards = ChatServeur.Resumes.ResumeView.Synthesis(parsed, fictive);
+    Check(cards.Single(c => c.Title == "À savoir").Lines[0].Contains("Ne supporte pas") && cards.Single(c => c.Title.StartsWith("Tonus")).Lines[0].Contains("OD 558 µm · OG 560 µm (TO corrigé 17 / 15)")
+        && cards.Single(c => c.Title == "Injections").Lines.Any(l => l.StartsWith("OG : LUCENTIS 3")) && cards.Single(c => c.Title.StartsWith("Traitement")).Lines[0].Contains("GANFORT"),
+        "Résumé : cartes de synthèse (à savoir, pachymétrie, injections, traitement)");
+    Check(ChatServeur.Resumes.ResumeView.ReadDate("en 2019 il a eu…").Date == new DateTime(2019, 1, 1) && ChatServeur.Resumes.ResumeView.ReadDate("10/10 P2").Date == null
+        && ChatServeur.Resumes.ResumeView.ReadDate("31/02/14 : x").Date == null && ChatServeur.Resumes.ResumeView.ReadDate("05/03/99 : x").Date == new DateTime(1999, 3, 5),
+        "Résumé : dates reconnues ou refusées");
+    await resumeStore.UpsertAsync(new[] { new ChatServeur.Resumes.StudioPostIt(500, 99, new DateTime(2025, 1, 1), 12648392, fictive) }, 12648392);
+    foreach (var (vue, expected) in new[] { ("A", "Injections LUCENTIS OG · 3 injections"), ("B", "id=\"y2013\""), ("C", "OD 558 µm · OG 560 µm"), ("D", "class=\"lvl0\" href=\"#l5\">Œil droit") })
+    {
+        var view = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync($"/Resumes/Apercu?Patient=99&Vue={vue}&Onglet=OG"));
+        Check(view.Contains(expected) && view.Contains("Essayer les présentations"), $"Aperçu du résumé : présentation {vue}");
+    }
+    var searched = await http.GetStringAsync("/Resumes/Apercu?Patient=99&Vue=D&Q=lucentis");
+    Check(searched.Contains("<mark>LUCENTIS</mark>") && searched.Contains("3 ligne(s)"), "Aperçu D : recherche surlignée");
+    var filtered = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Resumes/Apercu?Patient=99&Vue=B&Yeux=OD&Theme=Chirurgie"));
+    Check(filtered.Contains("2 lignes affichées") && filtered.Contains("ectropion"), "Aperçu B : filtre œil et thème");
+    var longest = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Resumes/Apercu"));
+    Check(longest.Contains("href=\"?Patient=99&Vue=C\""), "Aperçu : patients aux RSE les plus longs proposés");
     // Page Tri des post-it : groupes du fichier copie, décision « inutiles » puis « utiles ».
     var triPage = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/TriPostIt"));
     Check(triPage.Contains("<strong>3</strong> post-it à trier") && triPage.Contains("value=\"rappeler\"") && triPage.Contains("value=\"sans patient\"") && triPage.Contains("value=\"(vide)\""),

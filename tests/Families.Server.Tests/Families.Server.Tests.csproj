@@ -43,6 +43,8 @@
     <Compile Include="../../Serveur/Resumes/*.cs" LinkBase="Resumes" />
     <Compile Include="../../Serveur/Pages/Resumes.cshtml.cs" Link="Pages/Resumes.cshtml.cs" />
     <Content Include="../../Serveur/Pages/Resumes.cshtml" Link="Pages/Resumes.cshtml" />
+    <Compile Include="../../Serveur/Pages/ResumeApercu.cshtml.cs" Link="Pages/ResumeApercu.cshtml.cs" />
+    <Content Include="../../Serveur/Pages/ResumeApercu.cshtml" Link="Pages/ResumeApercu.cshtml" />
     <Compile Include="../../Serveur/Pages/TriPostIt.cshtml.cs" Link="Pages/TriPostIt.cshtml.cs" />
     <Content Include="../../Serveur/Pages/TriPostIt.cshtml" Link="Pages/TriPostIt.cshtml" />
     <Compile Include="../../Serveur/Registry/*.cs" LinkBase="Registry" />

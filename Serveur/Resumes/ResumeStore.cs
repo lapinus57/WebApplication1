@@ -313,6 +313,20 @@ public sealed class ResumeStore
         return all;
     }
 
+    /// <summary>Patients aux RSE les plus longs (pour essayer les présentations sur des résumés chargés).</summary>
+    public List<(int Patient, long Characters, int PostIts)> LongestRse(int rseColor, int count = 12)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT patient_id, SUM(LENGTH(text)) AS n, COUNT(*) FROM postit WHERE color = $c GROUP BY patient_id ORDER BY n DESC LIMIT $k";
+        cmd.Parameters.AddWithValue("$c", rseColor);
+        cmd.Parameters.AddWithValue("$k", count);
+        using var r = cmd.ExecuteReader();
+        var list = new List<(int, long, int)>();
+        while (r.Read()) list.Add((r.GetInt32(0), r.GetInt64(1), r.GetInt32(2)));
+        return list;
+    }
+
     public ResumeStats Stats()
     {
         var rseColor = Settings().RseColor;

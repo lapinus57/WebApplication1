@@ -100,6 +100,7 @@
 
     <section class="registry-card">
         <h2>Vérifier un patient</h2>
+        <p><a asp-page="/ResumeApercu" asp-route-Patient="@Model.Patient">Essayer les 4 présentations du résumé (A, B, C, D)</a> sur un patient, sans rien choisir.</p>
         <form method="get" class="registry-filters">
             <label>Numéro du patient (StudioV)<input type="number" name="Patient" min="1" value="@Model.Patient" /></label>
             <button class="secondary" type="submit">Afficher</button>
