@@ -596,6 +596,43 @@ try
     var otherColor = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 703);
     Check(otherColor.Lines.Count == 0 && otherColor.Notice.Contains("1 post-it d'une autre couleur"), "Résumé (poste) : post-it d'une autre couleur signalé");
 
+    // 11 ter. Outil ResumeTri : tri des lignes des consultations hors du cabinet, puis import du fichier chiffré.
+    var triage = new ChatServeur.Resumes.ConsultationTriage();
+    triage.Add(705, new EyeChat.Fundus.FoConsultation("t1", new DateTime(2023, 2, 1), "Glaucome chronique connu\nVient pour renouvellement\n=> REVOIR DANS 1 AN", ""));
+    triage.Add(705, new EyeChat.Fundus.FoConsultation("t2", new DateTime(2024, 2, 1), "Vient pour renouvellement\nIntolérance à l'iode 2024", ""));
+    triage.Add(706, new EyeChat.Fundus.FoConsultation("t3", new DateTime(2024, 3, 5), "Vient pour renouvellement", ""));
+    var sorts = triage.Patterns();
+    Check(sorts[0] is { Pattern: "vient pour renouvellement", Count: 3, FromRules: false } && sorts.Any(p => p.Pattern == "=> revoir dans # an" && p.FromRules),
+        "ResumeTri : lignes regroupées par sorte (chiffres près), les plus fréquentes d'abord");
+    Check(ChatServeur.Resumes.ConsultationTriage.Pattern("Allergie au COSOPT 2024.") == "allergie au cosopt #", "ResumeTri : sorte d'une ligne");
+    Check(triage.Build().Select(i => i.Id).SequenceEqual(new[] { "t1" }), "ResumeTri : sans décision, seules les lignes des règles partent");
+    triage.Decisions["glaucome chronique connu"] = new(ChatServeur.Resumes.TriageChoice.Keep, ChatServeur.Resumes.ConsultationTriage.ByYou);
+    triage.Decisions["vient pour renouvellement"] = new(ChatServeur.Resumes.TriageChoice.Drop, ChatServeur.Resumes.ConsultationTriage.ByModel);
+    triage.Decisions["=> revoir dans # an"] = new(ChatServeur.Resumes.TriageChoice.Drop, ChatServeur.Resumes.ConsultationTriage.ByYou);
+    var reloaded = new ChatServeur.Resumes.ConsultationTriage();
+    reloaded.LoadDecisions(triage.DecisionsJson());
+    Check(reloaded.Decisions.Count == 3 && reloaded.Decisions["glaucome chronique connu"].By == "Vous", "ResumeTri : décisions enregistrées et relues");
+    var items = triage.Build();
+    Check(items.Count == 1 && items[0] is { Patient: 705, Id: "t1", Text: "Glaucome chronique connu" } && triage.Containing("vient pour renouvellement").Count() == 3,
+        "ResumeTri : lignes gardées par vous ajoutées, lignes des règles jetées retirées");
+    Check(ChatServeur.Resumes.OllamaLineSorter.Parse("{\"garder\":[2,9,0,\"x\"]}", 3) is { } keepMask && keepMask.SequenceEqual(new[] { false, true, false })
+        && ChatServeur.Resumes.OllamaLineSorter.Parse("pas du json", 3) == null && ChatServeur.Resumes.OllamaLineSorter.Prompt(new[] { "a\n b", "c" }) == "1. a b\n2. c\n",
+        "ResumeTri : réponse d'Ollama lue (numéros hors liste ignorés), réponse illisible laissée à décider");
+    items.Add(new ChatServeur.Resumes.ConsultationResumeItem(705, "t9", new DateTime(2023, 2, 1, 10, 0, 0), "OD : DMLA exsudative\nIVT EYLEA"));
+    var sealedFile = ChatServeur.Resumes.ConsultationTriage.Export(items, "mot-de-passe-long");
+    Check(!System.Text.Encoding.UTF8.GetString(sealedFile).Contains("Glaucome"), "ResumeTri : fichier chiffré (aucun texte lisible)");
+    var wrongPassword = false;
+    try { ChatServeur.Resumes.ConsultationTriage.Read(sealedFile, "mauvais-mot-de-passe"); } catch (InvalidOperationException) { wrongPassword = true; }
+    Check(wrongPassword, "ResumeTri : mauvais mot de passe refusé");
+    var opened = ChatServeur.Resumes.ConsultationTriage.Read(sealedFile, "mot-de-passe-long");
+    var book = app.Services.GetRequiredService<ChatServeur.Resumes.ResumeBook>();
+    var imported = await book.ImportConsultationResumesAsync(opened.Items, "test");
+    var importedSheet = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeGet", 705);
+    Check(imported == (1, 2, 0) && importedSheet.Lines.Count == 1 && importedSheet.Lines[0].Date == "01/02/23"
+        && importedSheet.Lines[0].Text.Contains("Glaucome chronique connu") && importedSheet.Lines[0].Text.Contains("IVT EYLEA"),
+        "Import ResumeTri : consultations ajoutées au résumé, une ligne par date");
+    Check(await book.ImportConsultationResumesAsync(opened.Items, "test") == (1, 0, 2), "Import ResumeTri : fichier réimporté sans doublon");
+
     // 12. Post-it de famille du jour : une saisie, visible depuis le dossier de chaque membre, sur tous les postes.
     var empty = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601);
     Check(empty.Text == "" && empty.Members.Select(m => m.PatientId).OrderBy(x => x).SequenceEqual(new[] { 601, 602 }), "Post-it du jour : vide, prêt pour toute la famille");

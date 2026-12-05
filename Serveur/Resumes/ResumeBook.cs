@@ -195,6 +195,40 @@ public sealed class ResumeBook
         finally { Gate.Release(); }
     }
 
+    /// <summary>
+    /// Import du fichier préparé hors du cabinet par l'outil ResumeTri (consultations déjà triées) : une entrée par consultation,
+    /// regroupée par date avec le reste du résumé. Une consultation déjà reprise (ou supprimée du résumé) n'est pas reprise.
+    /// </summary>
+    public async Task<(int Patients, int Added, int AlreadyThere)> ImportConsultationResumesAsync(IEnumerable<ConsultationResumeItem> items, string user, CancellationToken ct = default)
+    {
+        int patients = 0, added = 0, already = 0;
+        foreach (var group in items.Where(i => i.Patient > 0 && !string.IsNullOrWhiteSpace(i.Id) && !string.IsNullOrWhiteSpace(i.Text))
+                     .GroupBy(i => i.Patient).OrderBy(g => g.Key))
+        {
+            ct.ThrowIfCancellationRequested();
+            await Gate.WaitAsync(ct);
+            try
+            {
+                using var c = store.OpenConnection();
+                using var tx = c.BeginTransaction();
+                EnsureBook(c, tx, group.Key, user);
+                foreach (var i in group.OrderBy(i => i.Date).ThenBy(i => i.Id, StringComparer.Ordinal))
+                {
+                    var text = Lines(i.Text);
+                    if (text.Length > 20_000) text = text[..20_000];
+                    if (Insert(c, tx, group.Key, i.Date.Date, i.Date.ToString("dd/MM/yy", CultureInfo.InvariantCulture), false, ResumeEye.General,
+                            text, ResumeBookEntry.FromConsultation, "consult|" + i.Id.Trim(), user)) added++;
+                    else already++;
+                }
+                MergeByDate(c, tx, group.Key, user);
+                tx.Commit();
+                patients++;
+            }
+            finally { Gate.Release(); }
+        }
+        return (patients, added, already);
+    }
+
     /// <summary>Nouvelle entrée saisie dans EyeChat.</summary>
     public async Task<long> AddAsync(int patient, string? date, ResumeEye eye, string text, string user, CancellationToken ct = default)
     {

@@ -1,0 +1,42 @@
+# ResumeTri — créer les résumés de tous les patients à partir des consultations
+
+Petit logiciel Windows, à lancer sur le PC qui a une **copie** de la base StudioV et Ollama. Il lit toutes les consultations
+**en lecture seule** (Observation, REFRACTION, Ordonnance, TOD, TOG), trie ce qui doit aller dans le résumé, puis crée un fichier chiffré
+à importer au cabinet. Rien n'est envoyé sur Internet : Ollama tourne sur ce PC (127.0.0.1).
+
+## Compiler
+
+```
+dotnet build tools/ResumeTri/ResumeTri.csproj -c Release -p:Platform=x64
+```
+
+Avec Office 32 bits (pilote Access 32 bits), utilisez `-p:Platform=x86`. L'exécutable se trouve dans `tools/ResumeTri/bin/…/ResumeTri.exe`.
+
+## Utilisation
+
+1. **Lire la base.** Choisissez la copie de StudioV (`.mdb`). Si elle est protégée, indiquez aussi le groupe de travail (`.mdw`), l'utilisateur et le mot de passe.
+   Toutes les consultations sont lues, ce qui prend quelques minutes.
+2. **Trier.** Les règles d'EyeChat gardent déjà certaines lignes : le tonus, les traitements, les constatations anormales (FO, LAF, Bio, OCT) et les conclusions « => ».
+   Le reste est regroupé par **sorte de ligne**, c'est-à-dire le même texte aux chiffres près. Les sortes les plus fréquentes sont en haut.
+   - **G** (Garder) ou **J** (Jeter) : la décision vaut pour toutes les consultations qui contiennent cette ligne. Vous pouvez choisir plusieurs lignes à la fois.
+   - À droite, la ligne est montrée dans quelques consultations, pour juger dans son contexte.
+   - Le filtre « Lignes que les règles retiennent » permet aussi de jeter ce que les règles gardent à tort.
+3. **Ollama** (facultatif). « Trier avec Ollama les lignes non décidées » envoie les lignes au modèle local (par défaut `qwen2.5:7b`) par paquets de 25.
+   - Il commence par les lignes les plus fréquentes. Vous pouvez l'arrêter et le reprendre quand vous voulez.
+   - **Vos décisions ne sont jamais remplacées.** Relisez ensuite les filtres « Lignes gardées » et « Lignes jetées ».
+4. **Aperçu.** Tapez un code patient, puis « Aperçu du résumé » : vous voyez ce qui partira pour ce patient.
+5. **Créer le fichier pour le cabinet.** Il est chiffré par un mot de passe de 10 caractères au moins.
+   Les lignes encore « à décider » ne partent pas.
+
+## Au cabinet
+
+Sur le serveur EyeChat, page **Résumés**, section « Résumés préparés avec l'outil ResumeTri » : choisissez le fichier, tapez le mot de passe, puis cliquez sur **Importer les résumés**.
+
+- Chaque consultation retenue rejoint le résumé de son patient, avec une ligne par date (avec les RSE de la même date).
+- Une consultation déjà reprise n'est pas reprise une seconde fois. Une ligne supprimée à la main du résumé ne revient pas. On peut donc réimporter un fichier plus complet plus tard.
+- StudioV n'est jamais modifié.
+
+## Fichiers sur ce PC
+
+- Vos décisions sont dans `%LOCALAPPDATA%\EyeChat\ResumeTri\decisions.json`. Elles contiennent des bouts de texte de consultations : ce fichier reste sur ce PC.
+- Les réglages (chemins, utilisateur, modèle) sont dans `settings.json`. Le mot de passe de la base n'est jamais enregistré.

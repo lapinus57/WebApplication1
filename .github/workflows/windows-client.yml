@@ -9,6 +9,7 @@ on:
       - 'Shared/**'
       - 'tests/**'
       - 'tools/MdbCompare/**'
+      - 'tools/ResumeTri/**'
       - 'tools/FamilyScan/**'
       - 'tools/FbExplore/**'
       - 'tools/DicomScan/**'
@@ -36,6 +37,7 @@ on:
       - 'tools/FbExplore/**'
       - 'tools/FamilyScan/**'
       - 'tools/MdbCompare/**'
+      - 'tools/ResumeTri/**'
       - 'relay/**'
       - '.github/workflows/windows-client.yml'
 
@@ -83,6 +85,8 @@ jobs:
         run: dotnet run --project tests/MdbCompare.Tests --configuration Release
       - name: Compile Access database comparison tool (x86)
         run: dotnet build tools/MdbCompare/MdbCompare.csproj --configuration Release -p:Platform=x86
+      - name: Compile consultation triage tool (ResumeTri)
+        run: dotnet build tools/ResumeTri/ResumeTri.csproj --configuration Release -p:Platform=x64
       - name: Verify DICOM structure scanner (no patient data in report)
         run: dotnet run --project tests/DicomScan.Tests --configuration Release
       - name: Compile DICOM structure scanner

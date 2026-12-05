@@ -77,6 +77,18 @@
     </section>
 
     <section class="registry-card">
+        <h2>Résumés préparés avec l'outil ResumeTri</h2>
+        <p class="registry-help">L'outil ResumeTri trie les lignes des consultations sur une copie de StudioV (règles, modèle local, vos choix)
+            et crée un fichier chiffré. Chaque consultation retenue est ajoutée au résumé de son patient, regroupée par date.
+            Une consultation déjà reprise, ou supprimée du résumé, n'est pas reprise ; rien n'est remplacé. StudioV n'est pas touché.</p>
+        <form method="post" asp-page-handler="ImportConsultations" enctype="multipart/form-data" class="registry-filters">
+            <label>Fichier (@ChatServeur.Resumes.ConsultationTriage.Extension)<input type="file" name="file" accept="@ChatServeur.Resumes.ConsultationTriage.Extension" required /></label>
+            <label>Mot de passe<input type="password" name="password" required autocomplete="off" /></label>
+            <button type="submit">Importer les résumés</button>
+        </form>
+    </section>
+
+    <section class="registry-card">
         <h2>Trier le reste</h2>
         <p>Les post-it qui ne sont pas des RSE restent dans le fichier copie. <a asp-page="/TriPostIt">Trier les post-it restants</a> :
            regroupés par texte semblable, jugés utiles (copiés ici) ou inutiles.</p>

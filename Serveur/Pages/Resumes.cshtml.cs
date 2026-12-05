@@ -11,7 +11,10 @@ namespace Serveur.Pages;
 /// </summary>
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class ResumesModel(ResumeStore store, IResumeSource source, ILogger<ResumesModel> logger) : PageModel
+// Le fichier de ResumeTri peut dépasser la limite par défaut (30 Mo) pour un gros cabinet.
+[RequestSizeLimit(300_000_000)]
+[RequestFormLimits(MultipartBodyLengthLimit = 300_000_000)]
+public sealed class ResumesModel(ResumeStore store, ResumeBook book, IResumeSource source, ILogger<ResumesModel> logger) : PageModel
 {
     [BindProperty] public string FilePath { get; set; } = "";
     [BindProperty] public int RseColor { get; set; } = ResumeSettings.DefaultRseColor;
@@ -72,6 +75,30 @@ public sealed class ResumesModel(ResumeStore store, IResumeSource source, ILogge
             return File(bytes, "application/octet-stream", $"PostIt-RSE_{DateTime.Now:yyyy-MM-dd}{Client.SmsMail.Services.DiagnosticPackage.Extension}");
         }
         catch (InvalidOperationException ex) { Error = "Export impossible : " + ex.Message; }
+        OnGet();
+        return Page();
+    }
+
+    /// <summary>Import du fichier de l'outil ResumeTri : consultations triées hors du cabinet, ajoutées aux résumés (rien n'est remplacé).</summary>
+    public async Task<IActionResult> OnPostImportConsultationsAsync(IFormFile? file, string? password, CancellationToken ct)
+    {
+        try
+        {
+            if (file is not { Length: > 0 }) throw new InvalidDataException("Choisissez le fichier préparé par ResumeTri (" + ConsultationTriage.Extension + ").");
+            using var buffer = new MemoryStream();
+            await file.CopyToAsync(buffer, ct);
+            var content = ConsultationTriage.Read(buffer.ToArray(), password ?? "");
+            var (patients, added, already) = await book.ImportConsultationResumesAsync(content.Items, User.Identity?.Name ?? "?", ct);
+            logger.LogInformation("Résumés de consultations importés par {User} : {Patients} patients, {Added} ajoutées, {Already} déjà là.",
+                User.Identity?.Name, patients, added, already);
+            Notice = $"Import terminé : {content.Items.Count:N0} consultations dans le fichier, {patients:N0} patients ; {added:N0} ajoutées aux résumés"
+                + (already > 0 ? $", {already:N0} déjà reprises (ou supprimées du résumé) laissées telles quelles." : ".");
+        }
+        catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or System.Text.Json.JsonException or FormatException
+                                       or System.Security.Cryptography.CryptographicException or KeyNotFoundException)
+        {
+            Error = "Import des consultations impossible : " + ex.Message;
+        }
         OnGet();
         return Page();
     }

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- Le pilote Access (ACE) doit avoir la même architecture que le programme : x64 par défaut, x86 pour Office 32 bits. -->
+    <Platforms>x64;x86</Platforms>
+    <PlatformTarget Condition="'$(Platform)' == 'x86'">x86</PlatformTarget>
+    <PlatformTarget Condition="'$(PlatformTarget)' == ''">x64</PlatformTarget>
+    <AssemblyName>ResumeTri</AssemblyName>
+    <RootNamespace>ResumeTri</RootNamespace>
+    <NoWarn>CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Shared\ReadOnlyAccess.cs" Link="Shared\ReadOnlyAccess.cs" />
+    <Compile Include="..\..\Shared\Fundus\*.cs" LinkBase="Shared\Fundus" />
+    <Compile Include="..\..\Shared\SmsMail\SealedJson.cs" Link="Shared\SealedJson.cs" />
+    <Compile Include="..\..\Serveur\Resumes\ConsultationDigest.cs" Link="Shared\ConsultationDigest.cs" />
+    <Compile Include="..\..\Serveur\Resumes\ResumeView.cs" Link="Shared\ResumeView.cs" />
+    <Compile Include="..\..\Serveur\Resumes\ConsultationTriage.cs" Link="Shared\ConsultationTriage.cs" />
+    <PackageReference Include="System.Data.OleDb" Version="8.0.0" />
+    <PackageReference Include="RtfPipe" Version="2.0.7677.4303" />
+    <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
+    <PackageReference Include="System.Text.Encoding.CodePages" Version="8.0.0" />
+  </ItemGroup>
+
+</Project>
