@@ -177,7 +177,7 @@ public sealed class ResumeBook
             using var c = store.OpenConnection();
             using var tx = c.BeginTransaction();
             EnsureBook(c, tx, patient, user);
-            Insert(c, tx, patient, d, label, approx, eye, text.Trim(), ResumeBookEntry.Typed, null, user);
+            Insert(c, tx, patient, d, label, approx, eye, Lines(text), ResumeBookEntry.Typed, null, user);
             using var id = c.CreateCommand();
             id.Transaction = tx;
             id.CommandText = "SELECT last_insert_rowid()";
@@ -203,7 +203,7 @@ public sealed class ResumeBook
             cmd.Parameters.AddWithValue("$dt", label);
             cmd.Parameters.AddWithValue("$a", approx ? 1 : 0);
             cmd.Parameters.AddWithValue("$e", EyeCode(eye));
-            cmd.Parameters.AddWithValue("$t", text.Trim());
+            cmd.Parameters.AddWithValue("$t", Lines(text));
         }, user, ct);
     }
 
@@ -237,6 +237,9 @@ public sealed class ResumeBook
         }
         finally { Gate.Release(); }
     }
+
+    /// <summary>Retours à la ligne toujours en « \n » (les postes Windows envoient « \r » ou « \r\n »).</summary>
+    private static string Lines(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
 
     private static (DateTime? Date, string Label, bool Approximate) CheckInput(string? date, string text)
     {

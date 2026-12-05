@@ -156,7 +156,7 @@ namespace Client
             if (string.IsNullOrWhiteSpace(_newText.Text)) { _status.Text = "Écrivez le texte de la ligne."; return; }
             var eye = Eyes[Math.Max(0, _newEye.SelectedIndex)].Code;
             var before = _sheet?.Lines.Count ?? 0;
-            await RunAsync(c => c.InvokeAsync<ResumeSheet>("ResumeAdd", PatientId, _newDate.Text, eye, _newText.Text));
+            await RunAsync(c => c.InvokeAsync<ResumeSheet>("ResumeAdd", PatientId, _newDate.Text, eye, FromBox(_newText.Text)));
             if ((_sheet?.Lines.Count ?? 0) > before) { _newText.Text = ""; _newDate.Text = ""; }
         }
 
@@ -249,10 +249,11 @@ namespace Client
             var eye = new ComboBox { Header = "Œil", Width = 110 };
             foreach (var (_, label) in Eyes) eye.Items.Add(label);
             eye.SelectedIndex = Math.Max(0, Array.FindIndex(Eyes, e => e.Code == line.Eye));
-            var text = new TextBox { Text = line.Text, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 80 };
+            var text = new TextBox { Text = ToBox(line.Text), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 120, MaxHeight = 420 };
+            ScrollViewer.SetVerticalScrollBarVisibility(text, ScrollBarVisibility.Auto);
             var save = new Button { Content = "Enregistrer" };
             save.Click += async (_, _) => await RunAsync(c => c.InvokeAsync<ResumeSheet>("ResumeUpdate", PatientId, line.Id, line.Version, date.Text,
-                Eyes[Math.Max(0, eye.SelectedIndex)].Code, text.Text));
+                Eyes[Math.Max(0, eye.SelectedIndex)].Code, FromBox(text.Text)));
             var cancel = new Button { Content = "Annuler" };
             cancel.Click += (_, _) => { _editing = null; _confirmDelete = null; Render(); };
             // Pas de boîte de dialogue (une seule à la fois dans EyeChat) : premier clic « Supprimer », second « Confirmer ».
@@ -279,6 +280,13 @@ namespace Client
                 Background = Brush(0xFF, 0xFD, 0xE8), Child = stack,
             };
         }
+
+        /// <summary>
+        /// Retours à la ligne : la zone de saisie WinUI ne connaît que « \r » (un texte en « \n » n'y montrait que sa première ligne) ;
+        /// le serveur garde « \n ».
+        /// </summary>
+        private static string ToBox(string text) => text.Replace("\r\n", "\r").Replace('\n', '\r');
+        private static string FromBox(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
 
         private static SolidColorBrush Brush(byte r, byte g, byte b) => new(Windows.UI.Color.FromArgb(255, r, g, b));
     }

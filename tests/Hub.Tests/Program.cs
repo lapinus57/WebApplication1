@@ -568,8 +568,10 @@ try
     var sameDay = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeAdd", 702, "12/03/2024", "OD", "Champ visuel OD normal");
     Check(sameDay.Lines.Count(l => l.Date == "12/03/24") == 1 && sameDay.Lines.Single(l => l.Date == "12/03/24").Text.Contains("Champ visuel OD normal"),
         "Résumé (poste) : saisie à une date existante ajoutée à sa ligne");
+    var crlf = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeAdd", 702, "01/01/20", "OG", "RM consulte\rV3F OG = déchirure\r\n+ déchirure à 5h");
+    Check(crlf.Lines.Single(l => l.Date == "01/01/20").Text == "RM consulte\nV3F OG = déchirure\n+ déchirure à 5h", "Résumé (poste) : retours à la ligne du poste gardés");
     var resync = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 702);
-    Check(resync.Lines.Count == sameDay.Lines.Count && resync.Notice.Contains("Rien de nouveau"), "Résumé (poste) : lignes regroupées pas reprises de nouveau");
+    Check(resync.Lines.Count == crlf.Lines.Count && resync.Notice.Contains("Rien de nouveau"), "Résumé (poste) : lignes regroupées pas reprises de nouveau");
     var otherColor = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 703);
     Check(otherColor.Lines.Count == 0 && otherColor.Notice.Contains("1 post-it d'une autre couleur"), "Résumé (poste) : post-it d'une autre couleur signalé");
 
