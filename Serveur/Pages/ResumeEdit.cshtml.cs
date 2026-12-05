@@ -71,8 +71,10 @@ public sealed class ResumeEditModel(ResumeBook book, ResumeStore store, ILogger<
                 var consultations = await Task.Run(() => source.Read(id, ct), ct);
                 var readings = Pachymetry.All(consultations);
                 var added = await book.AddPachymetryAsync(id, readings, UserName, ct);
-                Notice = readings.Count == 0 ? "Aucune pachymétrie trouvée dans les consultations de StudioV."
-                    : $"{readings.Count} pachymétrie(s) trouvée(s) dans les consultations, {added} ajoutée(s) au résumé ({readings.Count - added} déjà là).";
+                var (useful, digestAdded) = await book.AddConsultationsAsync(id, consultations, UserName, ct);
+                Notice = (readings.Count == 0 ? "Aucune pachymétrie trouvée dans les consultations de StudioV."
+                    : $"{readings.Count} pachymétrie(s) trouvée(s) dans les consultations, {added} ajoutée(s) au résumé ({readings.Count - added} déjà là).")
+                    + $" {useful} consultation(s) avec des informations utiles, {digestAdded} ligne(s) ajoutée(s).";
             }
             catch (Exception ex) when (ex is FoDataException or InvalidOperationException or System.Data.Common.DbException or IOException)
             {

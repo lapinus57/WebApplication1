@@ -34,7 +34,7 @@ namespace Client
         private readonly ComboBox _newEye = new() { Header = "Œil", Width = 110 };
         private readonly TextBox _newText = new() { Header = "Nouvelle ligne", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 60 };
         private readonly Button _sync = new() { Content = "Créer depuis les RSE StudioV" };
-        private readonly Button _pachy = new() { Content = "Ajouter la pachymétrie" };
+        private readonly Button _pachy = new() { Content = "Reprendre les consultations" };
         private readonly TextBlock _status = new() { FontSize = 11, Foreground = Brush(0x5A, 0x5A, 0x5A), TextWrapping = TextWrapping.Wrap };
 
         private ResumeSheet? _sheet;
@@ -60,9 +60,9 @@ namespace Client
             }
             _search.TextChanged += (_, _) => Render();
             _sync.Click += async (_, _) => await RunAsync(c => c.InvokeAsync<ResumeSheet>("ResumeSyncStudio", PatientId));
-            _pachy.Click += async (_, _) => await RunAsync(c => c.InvokeAsync<ResumeSheet>("ResumeAddPachymetry", PatientId), "Lecture des consultations…");
+            _pachy.Click += async (_, _) => await RunAsync(c => c.InvokeAsync<ResumeSheet>("ResumeAddConsultations", PatientId), "Lecture des consultations…");
             ToolTipService.SetToolTip(_sync, "Reprend les RSE du patient importés dans la base d'EyeChat (une ligne par date, sans doublons). Une ligne déjà reprise (même modifiée ou supprimée ici) n'est jamais reprise deux fois.");
-            ToolTipService.SetToolTip(_pachy, "Lit la pachymétrie (et le TO corrigé) dans le texte des consultations StudioV, une fois par consultation");
+            ToolTipService.SetToolTip(_pachy, "Lit les consultations de StudioV (lecture seule) et n'en garde que l'utile : tonus, traitement, constatations anormales (FO, LAF, Bio), conclusions « => », pachymétrie. Une fois par consultation ; une ligne supprimée ici ne revient pas.");
             var add = new Button { Content = "Ajouter", VerticalAlignment = VerticalAlignment.Bottom };
             add.Click += async (_, _) => await AddAsync();
 

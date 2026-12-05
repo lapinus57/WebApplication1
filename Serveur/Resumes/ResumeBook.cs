@@ -13,6 +13,7 @@ public sealed record ResumeBookEntry(long Id, int Patient, DateTime? Date, strin
     public const string FromStudio = "RSE StudioV";
     public const string Typed = "Saisie";
     public const string FromPachymetry = "Pachymétrie";
+    public const string FromConsultation = "Consultation";
 
     /// <summary>Sous la forme lue par les présentations (thèmes et produit déduits du texte).</summary>
     public ResumeEntry ToView() => new((int)Math.Min(Id, int.MaxValue), Date, DateText, Approximate, Eye, ResumeView.EyeLabel(Eye), Text,
@@ -163,6 +164,33 @@ public sealed class ResumeBook
             MergeByDate(c, tx, patient, user);
             tx.Commit();
             return added;
+        }
+        finally { Gate.Release(); }
+    }
+
+    /// <summary>
+    /// Ajoute ce qui est utile de chaque consultation (tonus, traitement, constatations anormales, conclusions : voir
+    /// <see cref="ConsultationDigest"/>), une fois par consultation ; une ligne supprimée dans EyeChat ne revient pas.
+    /// Renvoie (consultations avec quelque chose d'utile, lignes ajoutées).
+    /// </summary>
+    public async Task<(int Useful, int Added)> AddConsultationsAsync(int patient, IEnumerable<FoConsultation> consultations, string user, CancellationToken ct = default)
+    {
+        var digests = consultations.Select(c => (c, text: ConsultationDigest.Of(c))).Where(x => x.text.Length > 0)
+            .OrderBy(x => x.c.Date).ThenBy(x => x.c.Id, StringComparer.Ordinal).ToList();
+        await Gate.WaitAsync(ct);
+        try
+        {
+            using var c = store.OpenConnection();
+            using var tx = c.BeginTransaction();
+            EnsureBook(c, tx, patient, user);
+            int added = 0;
+            foreach (var (consultation, text) in digests)
+                if (Insert(c, tx, patient, consultation.Date.Date, consultation.Date.ToString("dd/MM/yy", CultureInfo.InvariantCulture), false, ResumeEye.General,
+                        text, ResumeBookEntry.FromConsultation, "consult|" + consultation.Id, user))
+                    added++;
+            MergeByDate(c, tx, patient, user);
+            tx.Commit();
+            return (digests.Count, added);
         }
         finally { Gate.Release(); }
     }

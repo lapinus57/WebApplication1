@@ -32,12 +32,12 @@
                         @(Model.Exists ? "Reprendre les nouveautés des RSE StudioV" : "Créer le résumé depuis les RSE StudioV")</button>
                 </form>
                 <form method="post" asp-page-handler="Pachymetry" asp-route-Patient="@id">
-                    <button type="submit" class="secondary">Ajouter la pachymétrie des consultations</button>
+                    <button type="submit" class="secondary">Reprendre les consultations (tonus, traitement, constatations, conclusions, pachymétrie)</button>
                 </form>
                 <a href="/Resumes/Apercu?Patient=@id&Vue=C">Voir les 4 présentations</a>
             </div>
             <p class="registry-help">Une ligne déjà reprise d'un RSE (même date, même texte) n'est jamais reprise une seconde fois, même si elle a été
-                modifiée ou supprimée ici. La pachymétrie est lue dans le texte des consultations (lecture seule), une fois par consultation.</p>
+                modifiée ou supprimée ici. Les consultations sont lues dans StudioV (lecture seule) ; seul l'utile est gardé (tonus, traitement, constatations anormales, conclusions « => », pachymétrie), une fois par consultation.</p>
         </section>
 
         <section class="registry-card">

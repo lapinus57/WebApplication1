@@ -20,10 +20,10 @@ public static class ResumeLayout
 {
     private static readonly Regex EyeHead = new(@"^(ODG|OD|OG)\s*[:=]\s*(.*)$", RegexOptions.Compiled);
     private static readonly Regex FollowUp = new(
-        @"^(sera\s+revu|a\s+revoir|à\s+revoir|merci\s+de\s+revoir|revoir|rdv|prochain\s+(rdv|contr[ôo]le)|contr[ôo]le\s+(dans|à|ds)|revue?\s+(dans|à|ds))",
+        @"^(=>\s*)?(sera\s+revu|a\s+revoir|à\s+revoir|merci\s+de\s+revoir|revoir|refaire|rdv|prochain\s+(rdv|contr[ôo]le)|contr[ôo]le\s+(dans|à|ds)|revue?\s+(dans|à|ds))",
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex Treatment = new(
-        @"\b(IVT|injection|inj\.?|EYLEA|LUCENTIS|VABYSMO|BEOVU|AVASTIN|OZURDEX|ILUVIEN|aflibercept|ranibizumab|faricimab|laser|PPR|photocoagulation|SLT|YAG|iridotomie|chirurgie|opér[ée]e?|phaco|vitrectomie|trab[ée]culectomie|traitée?s?\s+ce\s+jour)\b",
+        @"\b(IVT|injection|inj\.?|EYLEA|LUCENTIS|VABYSMO|BEOVU|AVASTIN|OZURDEX|ILUVIEN|aflibercept|ranibizumab|faricimab|laser|PPR|photocoagulation|SLT|YAG|iridotomie|chirurgie|opér[ée]e?|phaco|vitrectomie|trab[ée]culectomie|traitée?s?\s+ce\s+jour|traitement\s*:|TRUSOPT|MONOPROST|XALATAN|LUMIGAN|TRAVATAN|GANFORT|COSOPT|AZOPT|COMBIGAN|ALPHAGAN|SIMBRINZA|TIMOPTOL|DUOTRAV|XALACOM|TAPTIQOM|SAFLUTAN|DIAMOX)\b",
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public static List<ResumePart> Parts(string text)

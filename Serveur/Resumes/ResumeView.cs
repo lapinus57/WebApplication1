@@ -51,7 +51,7 @@ public static class ResumeView
     private static readonly string[] Months = { "janv", "fev", "mars", "avr", "mai", "juin", "juil", "aout", "sept", "oct", "nov", "dec" };
     private static readonly Dictionary<string, int> Seasons = new() { ["hiver"] = 1, ["printemps"] = 4, ["ete"] = 7, ["automne"] = 10, ["debut"] = 1, ["fin"] = 11, ["mi"] = 6 };
     public static readonly string[] Drugs = { "LUCENTIS", "EYLEA", "VABYSMO", "AVASTIN", "BEOVU", "OZURDEX", "BYOOVIZ", "RANIBIZUMAB", "AFLIBERCEPT", "ILUVIEN", "MACUGEN" };
-    private static readonly string[] Drops =
+    public static readonly string[] Drops =
     {
         "TRUSOPT", "GANFORT", "XALATAN", "TRAVATAN", "LUMIGAN", "COSOPT", "AZOPT", "COMBIGAN", "ALPHAGAN", "SIMBRINZA", "TIMOPTOL",
         "MONOPROST", "XALACOM", "DUOTRAV", "TAPTIQOM", "SAFLUTAN", "LATANOPROST", "TIMOLOL", "DORZOLAMIDE", "BRIMONIDINE", "DIAMOX", "IOPIDINE",

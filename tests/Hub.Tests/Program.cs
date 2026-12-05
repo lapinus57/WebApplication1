@@ -577,6 +577,19 @@ try
         && layout[0].Lines[1] == ("Sera revue à 9 semaines", EyeChat.SmsMail.ResumeLineKind.FollowUp) && layout[1].Lines.Single().Kind == EyeChat.SmsMail.ResumeLineKind.Normal,
         "Résumé : mise en forme par œil, suivis et traitements repérés");
     Check(EyeChat.SmsMail.ResumeLayout.Parts("Glaucome\nTimoptol 0,5 %").Single() is { Eye: "", Lines.Count: 2 }, "Résumé : texte sans œil gardé en un bloc");
+    var digest = ChatServeur.Resumes.ConsultationDigest.Of(
+        "CONTRÔLE TONUS\nMESURE PAR TONOMETRE A AIR\nSANS  TRAITEMENT  TOD -  TOG :       23          22\nTonus Rectifie             -3       -4            20          18\n"
+        + "FOG :Papille un peu excavée\n          perte de fibres en inférieur\n          épaisseur totale RNFL 70 => 71\n     Macula normale Champ rétinien normal\n"
+        + "Bio OG = lésion fictive stable\nBio ODG = ras\n=> TONUS BON\n=> REVOIR DANS 1 AN");
+    Check(digest == "TO 23 / 22 sans traitement, corrigé 20 / 18 (air)\nFOG : Papille un peu excavée, perte de fibres en inférieur, épaisseur totale RNFL 70 => 71\n"
+        + "Bio OG : lésion fictive stable\n=> TONUS BON\n=> REVOIR DANS 1 AN", "Consultation : tonus, constatations anormales et conclusions gardés, normal retiré");
+    var consults = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeAddConsultations", 704);
+    var june = consults.Lines.SingleOrDefault(l => l.Date == "09/06/25");
+    Check(june != null && june.Source == "Consultation" && june.Text == "TO 18 / 17 sous traitement (air)\nTraitement : Met TRUSOPT\nFOD : Macula avec OMC fictif\n=> SURVEILLER OMC OD\n=> REVOIR DS 1 AN"
+        && consults.Lines.All(l => l.Date != "01/09/25") && consults.Lines.Any(l => l.Source == "Pachymétrie"),
+        "Résumé (poste) : consultations reprises, posologie et examens normaux laissés de côté");
+    var consultsAgain = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeAddConsultations", 704);
+    Check(consultsAgain.Lines.Count == consults.Lines.Count && consultsAgain.Notice.Contains("0 ligne(s) ajoutée(s)"), "Résumé (poste) : consultations pas reprises deux fois");
     var resync = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 702);
     Check(resync.Lines.Count == crlf.Lines.Count && resync.Notice.Contains("Rien de nouveau"), "Résumé (poste) : lignes regroupées pas reprises de nouveau");
     var otherColor = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 703);
@@ -906,5 +919,12 @@ sealed class FakeAgenda : ChatServeur.SmsMail.ISmsMailAgenda
 sealed class FakeResumeConsultations : ChatServeur.Resumes.IResumeConsultationSource
 {
     public IReadOnlyList<EyeChat.Fundus.FoConsultation> Read(int patient, CancellationToken ct) =>
-        new[] { new EyeChat.Fundus.FoConsultation("k1", new DateTime(2025, 4, 3), "", "Pachymétrie :\nOD = 540 µm (TO Brute = 15) -> 15\nOG = 545 µm") };
+        new[]
+        {
+            new EyeChat.Fundus.FoConsultation("k1", new DateTime(2025, 4, 3), "", "Pachymétrie :\nOD = 540 µm (TO Brute = 15) -> 15\nOG = 545 µm"),
+            new EyeChat.Fundus.FoConsultation("k2", new DateTime(2025, 6, 9),
+                "TONUS MESURE PAR AIR\nAVEC  TRAITEMENT   TOD - TOG  :     18          17\nMet TRUSOPT\n\nTRUSOPT\nUne goutte le matin\n\nA RENOUVELER   QSP  6   MOIS\n"
+                + "FOD : Papille normale\n      Macula avec OMC fictif\n      Champ rétinien normal\nFOG : Papille normale\n      Macula normale\n\nLAF OD : CRISTALLIN clair\nOCT\nMDT\n=> SURVEILLER OMC OD\n=> REVOIR DS 1 AN"),
+            new EyeChat.Fundus.FoConsultation("k3", new DateTime(2025, 9, 1), "Bio ODG = ras\nOCT\nFOD : Papille normale Macula normale"),
+        };
 }

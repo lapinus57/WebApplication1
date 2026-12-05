@@ -393,6 +393,30 @@ namespace ChatServeur
                 : $"{found} pachymétrie(s) trouvée(s), {added} ajoutée(s) ({found - added} déjà là).");
         }
 
+        /// <summary>
+        /// Reprend les consultations de StudioV (lecture seule) : pachymétrie, et ce qui est utile de chaque consultation (tonus,
+        /// traitement, constatations anormales, conclusions). Une fois par consultation.
+        /// </summary>
+        public async Task<EyeChat.SmsMail.ResumeSheet> ResumeAddConsultations(int patientId)
+        {
+            if (patientId <= 0) throw new HubException("Patient inconnu.");
+            var user = ResumeUser();
+            var services = Context.GetHttpContext()!.RequestServices;
+            var (count, pachy, pachyAdded, useful, added) = await SmsMailGuardAsync(async () =>
+            {
+                var source = services.GetRequiredService<ChatServeur.Resumes.IResumeConsultationSource>();
+                var consultations = await Task.Run(() => source.Read(patientId, CancellationToken.None));
+                var readings = EyeChat.Fundus.Pachymetry.All(consultations);
+                var p = await ResumeBook().AddPachymetryAsync(patientId, readings, user);
+                var (u, a) = await ResumeBook().AddConsultationsAsync(patientId, consultations, user);
+                return (consultations.Count, readings.Count, p, u, a);
+            });
+            if (pachyAdded + added > 0) await Clients.Others.SendAsync("ResumeChanged", patientId);
+            return ResumeBook().Sheet(patientId, count == 0 ? "Aucune consultation trouvée dans StudioV pour ce patient."
+                : $"{count} consultation(s) lue(s) : {useful} avec des informations utiles, {added} ligne(s) ajoutée(s) ; "
+                  + $"{pachy} pachymétrie(s), {pachyAdded} ajoutée(s). Déjà repris ou supprimé ici : jamais ajouté deux fois.");
+        }
+
         /// <summary>Ajoute une ligne (date facultative : « 12/03/24 », « oct 2022 »…).</summary>
         public async Task<EyeChat.SmsMail.ResumeSheet> ResumeAdd(int patientId, string? date, string eye, string text)
         {
