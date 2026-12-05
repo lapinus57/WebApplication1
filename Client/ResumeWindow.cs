@@ -61,7 +61,7 @@ namespace Client
             _search.TextChanged += (_, _) => Render();
             _sync.Click += async (_, _) => await RunAsync(c => c.InvokeAsync<ResumeSheet>("ResumeSyncStudio", PatientId));
             _pachy.Click += async (_, _) => await RunAsync(c => c.InvokeAsync<ResumeSheet>("ResumeAddPachymetry", PatientId), "Lecture des consultations…");
-            ToolTipService.SetToolTip(_sync, "Reprend les RSE du patient : ceux importés sur le serveur et ceux lus à l'instant dans StudioV (lecture seule). Une ligne déjà reprise (même modifiée ou supprimée ici) n'est jamais reprise deux fois.");
+            ToolTipService.SetToolTip(_sync, "Reprend les RSE du patient importés dans la base d'EyeChat (une ligne par date, sans doublons). Une ligne déjà reprise (même modifiée ou supprimée ici) n'est jamais reprise deux fois.");
             ToolTipService.SetToolTip(_pachy, "Lit la pachymétrie (et le TO corrigé) dans le texte des consultations StudioV, une fois par consultation");
             var add = new Button { Content = "Ajouter", VerticalAlignment = VerticalAlignment.Bottom };
             add.Click += async (_, _) => await AddAsync();
@@ -107,7 +107,7 @@ namespace Client
 
         private static HubConnection Server() => App.ChatService.GetSmsMailHistoryConnection();
 
-        /// <summary>Affiche le résumé d'un patient (et la fenêtre), puis reprend les RSE de StudioV lus à l'instant (lecture seule).</summary>
+        /// <summary>Affiche le résumé d'un patient (et la fenêtre), puis reprend les RSE importés dans la base d'EyeChat.</summary>
         public async Task LoadAsync(int patientId, string label, bool activate = true, bool syncStudio = true)
         {
             if (patientId <= 0) return;
@@ -127,8 +127,8 @@ namespace Client
                 Render();
             }
             catch (Exception ex) { _status.Text = "Résumé indisponible : " + Message(ex); return; }
-            // RSE écrits ou changés dans StudioV depuis la dernière fois : repris tout de suite (jamais deux fois la même ligne).
-            if (syncStudio) await RunAsync(c => c.InvokeAsync<ResumeSheet>("ResumeSyncStudio", patientId), "Lecture des RSE de StudioV…");
+            // RSE importés depuis la dernière fois : repris tout de suite (jamais deux fois la même ligne), lignes regroupées par date.
+            if (syncStudio) await RunAsync(c => c.InvokeAsync<ResumeSheet>("ResumeSyncStudio", patientId), "Lecture des RSE…");
         }
 
         private async Task RunAsync(Func<HubConnection, Task<ResumeSheet>> call, string working = "Enregistrement…")

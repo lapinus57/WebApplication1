@@ -19,22 +19,16 @@ public sealed record ResumeBookEntry(long Id, int Patient, DateTime? Date, strin
         ResumeView.Tags(Text), ResumeView.DrugOf(Text));
 }
 
-public sealed record ResumeSyncResult(int Read, int Added, int AlreadyThere, bool Created, int RsePostIts = -1, int OtherPostIts = 0, string StudioError = "")
+public sealed record ResumeSyncResult(int Read, int Added, int AlreadyThere, bool Created, int RsePostIts = -1, int OtherPostIts = 0, int Merged = 0)
 {
     public string Summary => (RsePostIts == 0
-        ? "Aucun RSE pour ce patient (ni dans StudioV, ni dans la copie du serveur)"
-          + (OtherPostIts > 0 ? $" : {OtherPostIts} post-it d'une autre couleur que celle des RSE (réglage « couleur des RSE » de la page Résumés)." : ".")
+        ? "Aucun RSE de ce patient dans la base d'EyeChat"
+          + (OtherPostIts > 0 ? $" ({OtherPostIts} post-it d'une autre couleur que celle des RSE : réglage « couleur des RSE » de la page Résumés)." : ".")
         : Created
-        ? $"Résumé EyeChat créé : {Added} ligne(s) reprises des RSE de StudioV."
-        : Added > 0 ? $"{Added} nouvelle(s) ligne(s) reprise(s) des RSE de StudioV ({AlreadyThere} déjà là, modifiées ou supprimées dans EyeChat comprises)."
-        : $"Rien de nouveau dans les RSE de StudioV ({AlreadyThere} ligne(s) déjà reprises).")
-        + (StudioError.Length > 0 ? " StudioV illisible pour l'instant (" + StudioError + ") : seule la copie du serveur a été lue." : "");
-}
-
-/// <summary>Post-it d'un patient lus directement dans StudioV, en lecture seule (rien n'y est jamais écrit).</summary>
-public interface IStudioPostItReader
-{
-    IReadOnlyList<StudioPostIt> ForPatient(int patient, CancellationToken ct);
+        ? $"Résumé EyeChat créé : {Added} ligne(s) reprises des RSE."
+        : Added > 0 ? $"{Added} nouvelle(s) ligne(s) reprise(s) des RSE ({AlreadyThere} déjà là, modifiées ou supprimées dans EyeChat comprises)."
+        : $"Rien de nouveau dans les RSE ({AlreadyThere} ligne(s) déjà reprises).")
+        + (Merged > 0 ? $" {Merged} ligne(s) regroupée(s) avec une autre de la même date ou en double." : "");
 }
 
 /// <summary>Deux postes ont modifié la même entrée : la seconde modification est refusée.</summary>
@@ -115,17 +109,12 @@ public sealed class ResumeBook
     /// Crée le résumé à partir des RSE de StudioV copiés sur le serveur, ou y ajoute les lignes nouvelles des RSE.
     /// Une ligne déjà reprise (même date, même texte), même modifiée ou supprimée depuis dans EyeChat, n'est jamais reprise à nouveau.
     /// </summary>
-    /// <param name="studio">Post-it du patient lus à l'instant dans StudioV (null : StudioV non lu) ; ils complètent ou remplacent
-    /// (même NumPI) ceux de la copie du serveur, pour reprendre aussi les RSE écrits ou changés depuis le dernier import.</param>
-    public async Task<ResumeSyncResult> SyncFromStudioAsync(int patient, string user, CancellationToken ct = default,
-        IReadOnlyList<StudioPostIt>? studio = null, string studioError = "")
+    public async Task<ResumeSyncResult> SyncFromStudioAsync(int patient, string user, CancellationToken ct = default)
     {
         var rseColor = store.Settings().RseColor;
-        var all = store.For(patient).ToDictionary(p => p.NumPI, p => new StudioPostIt(p.NumPI, patient, p.Date, p.Color, p.Text));
-        foreach (var p in studio ?? Array.Empty<StudioPostIt>())
-            if (p.Patient == patient && !string.IsNullOrWhiteSpace(p.Text)) all[p.NumPI] = p;
-        var postIts = all.Values.Where(p => p.Color == rseColor).OrderBy(p => p.Date ?? DateTime.MinValue).ThenBy(p => p.NumPI).ToList();
-        var others = all.Values.Count(p => p.Color != rseColor);
+        var all = store.For(patient);
+        var postIts = all.Where(p => p.Color == rseColor).OrderBy(p => p.Date ?? DateTime.MinValue).ThenBy(p => p.NumPI).ToList();
+        var others = all.Count(p => p.Color != rseColor);
         var parsed = ResumeView.ParseMany(postIts.Select(p => p.Text));
         await Gate.WaitAsync(ct);
         try
@@ -150,8 +139,9 @@ public sealed class ResumeBook
                 if (Insert(c, tx, patient, e.Date, e.DateText, e.Approximate, e.Eye, e.Text, ResumeBookEntry.FromStudio, key, user)) added++;
                 else there++;
             }
+            var merged = MergeByDate(c, tx, patient, user);
             tx.Commit();
-            return new ResumeSyncResult(parsed.Entries.Count, added, there, created, postIts.Count, others, studioError);
+            return new ResumeSyncResult(parsed.Entries.Count, added, there, created, postIts.Count, others, (int)merged);
         }
         finally { Gate.Release(); }
     }
@@ -170,6 +160,7 @@ public sealed class ResumeBook
                 if (Insert(c, tx, patient, p.Date.Date, p.Date.ToString("dd/MM/yy", CultureInfo.InvariantCulture), false, ResumeEye.Both,
                         "Pachymétrie : " + p.Summary[..p.Summary.LastIndexOf(" (le ", StringComparison.Ordinal)], ResumeBookEntry.FromPachymetry, "pachy|" + p.ConsultationId, user))
                     added++;
+            MergeByDate(c, tx, patient, user);
             tx.Commit();
             return added;
         }
@@ -191,8 +182,10 @@ public sealed class ResumeBook
             id.Transaction = tx;
             id.CommandText = "SELECT last_insert_rowid()";
             var newId = Convert.ToInt64(id.ExecuteScalar(), CultureInfo.InvariantCulture);
+            // Même date qu'une ligne existante : le texte rejoint cette ligne (une ligne par date).
+            var kept = MergeByDate(c, tx, patient, user, newId);
             tx.Commit();
-            return newId;
+            return kept;
         }
         finally { Gate.Release(); }
     }
@@ -237,6 +230,10 @@ public sealed class ResumeBook
             bind(cmd);
             if (cmd.ExecuteNonQuery() == 0)
                 throw new ResumeConflictException("Cette ligne a été modifiée ou supprimée entre-temps (sur un autre poste ?). Rechargez le résumé, puis recommencez.");
+            // Date changée pour celle d'une autre ligne : les deux n'en font plus qu'une.
+            using var tx = c.BeginTransaction();
+            MergeByDate(c, tx, patient, user);
+            tx.Commit();
         }
         finally { Gate.Release(); }
     }
@@ -259,6 +256,75 @@ public sealed class ResumeBook
         cmd.Parameters.AddWithValue("$u", U(DateTime.UtcNow));
         cmd.Parameters.AddWithValue("$by", user);
         cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Clé de regroupement : la date exacte, sinon la date approximative telle qu'écrite (« oct 2022 ») ; null sans date.</summary>
+    public static string? DateKey(DateTime? date, string dateText, bool approximate) =>
+        date is DateTime d && !approximate ? d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+        : dateText.Trim().Length > 0 ? "~" + ResumeView.Normalize(dateText) : null;
+
+    /// <summary>
+    /// Une ligne par date : les lignes d'un patient à la même date sont réunies dans la plus ancienne (textes à la suite, œil indiqué
+    /// devant chaque texte quand ils diffèrent), les autres sont marquées supprimées (une reprise des RSE ne les fait pas revenir).
+    /// Un texte déjà présent (ou contenu dans un autre) n'est gardé qu'une fois ; sans date, seuls les doublons sont retirés.
+    /// Renvoie le nombre de lignes retirées, ou, avec <paramref name="follow"/>, l'id de la ligne où celle-ci a abouti.
+    /// </summary>
+    private static long MergeByDate(SqliteConnection c, SqliteTransaction tx, int patient, string user, long follow = 0)
+    {
+        var rows = new List<(long Id, string? Key, string Eye, string Text)>();
+        using (var read = c.CreateCommand())
+        {
+            read.Transaction = tx;
+            read.CommandText = "SELECT id, date, date_text, approximate, eye, text FROM entry WHERE patient_id = $p AND deleted = 0 ORDER BY id";
+            read.Parameters.AddWithValue("$p", patient);
+            using var r = read.ExecuteReader();
+            while (r.Read())
+                rows.Add((r.GetInt64(0), DateKey(r.IsDBNull(1) ? null : DateTime.Parse(r.GetString(1), CultureInfo.InvariantCulture), r.GetString(2), r.GetInt32(3) != 0),
+                    r.GetString(4), r.GetString(5)));
+        }
+        var now = U(DateTime.UtcNow);
+        long removed = 0, landed = follow;
+        static string Same(string t) => System.Text.RegularExpressions.Regex.Replace(ResumeView.Normalize(t), @"[\s.,;:!\-–—•*]+", " ").Trim();
+        foreach (var group in rows.GroupBy(r => r.Key ?? "#" + Same(r.Text)).Where(g => g.Count() > 1))
+        {
+            var list = group.ToList();
+            var named = list.Select(r => r.Eye).Where(e => e != "G").Distinct().ToList();
+            var mixed = list.Select(r => r.Eye).Distinct().Count() > 1;
+            var parts = new List<(string Norm, string Text)>();
+            foreach (var r in list)
+            {
+                var norm = Same(r.Text);
+                if (norm.Length == 0 || parts.Any(p => p.Norm.Contains(norm, StringComparison.Ordinal))) continue;
+                parts.RemoveAll(p => norm.Contains(p.Norm, StringComparison.Ordinal));
+                var text = r.Text.Trim();
+                if (mixed && r.Eye != "G" && !text.StartsWith(r.Eye + " ", StringComparison.OrdinalIgnoreCase)) text = r.Eye + " : " + text;
+                parts.Add((norm, text));
+            }
+            using (var up = c.CreateCommand())
+            {
+                up.Transaction = tx;
+                up.CommandText = "UPDATE entry SET text = $t, eye = $e, updated_utc = $u, updated_by = $by, version = version + 1 WHERE id = $id";
+                up.Parameters.AddWithValue("$t", string.Join("\n", parts.Select(p => p.Text)));
+                up.Parameters.AddWithValue("$e", named.Count == 0 ? "G" : named.Count == 1 ? named[0] : "ODG");
+                up.Parameters.AddWithValue("$u", now);
+                up.Parameters.AddWithValue("$by", user);
+                up.Parameters.AddWithValue("$id", list[0].Id);
+                up.ExecuteNonQuery();
+            }
+            foreach (var r in list.Skip(1))
+            {
+                using var del = c.CreateCommand();
+                del.Transaction = tx;
+                del.CommandText = "UPDATE entry SET deleted = 1, updated_utc = $u, updated_by = $by, version = version + 1 WHERE id = $id";
+                del.Parameters.AddWithValue("$u", now);
+                del.Parameters.AddWithValue("$by", user);
+                del.Parameters.AddWithValue("$id", r.Id);
+                del.ExecuteNonQuery();
+                removed++;
+                if (r.Id == follow) landed = list[0].Id;
+            }
+        }
+        return follow != 0 ? landed : removed;
     }
 
     /// <summary>Ajoute une entrée ; false si une entrée de même origine (<paramref name="key"/>) existe déjà, même supprimée.</summary>

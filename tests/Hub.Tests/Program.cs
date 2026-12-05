@@ -45,7 +45,6 @@ try
     builder.Services.AddSingleton(resumeStore);
     builder.Services.AddSingleton(new ChatServeur.Resumes.ResumeBook(resumeStore));
     builder.Services.AddSingleton<ChatServeur.Resumes.IResumeConsultationSource, FakeResumeConsultations>();
-    builder.Services.AddSingleton<ChatServeur.Resumes.IStudioPostItReader, FakeStudioPostIts>();
     builder.Services.AddScoped<ChatServeur.SmsMail.DayPostItService>();
     var agendaSnapshot = new ChatServeur.SmsMail.AgendaSnapshot(Path.Combine(folder, "agenda-pre-lecture.db"));
     builder.Services.AddSingleton(agendaSnapshot);
@@ -553,11 +552,24 @@ try
     var gone = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeDelete", 701, cv.Id, 2);
     Check(gone.Lines.All(l => l.Id != cv.Id), "Résumé (poste) : ligne supprimée");
     Check(ChatServeur.ChatHubStateFilter.IsSlowExternal("ResumeAddPachymetry"), "Résumé (poste) : la lecture des consultations ne bloque pas le hub");
-    Check(ChatServeur.ChatHubStateFilter.IsSlowExternal("ResumeSyncStudio"), "Résumé (poste) : la lecture de StudioV ne bloque pas le hub");
-    var live = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 702);
-    Check(live.Exists && live.Lines.Count == 1 && live.Lines[0].Text.Contains("Glaucome"), "Résumé (poste) : RSE absent de la copie, lu dans StudioV et repris");
-    var liveAgain = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 702);
-    Check(liveAgain.Lines.Count == 1 && liveAgain.Notice.Contains("Rien de nouveau"), "Résumé (poste) : RSE de StudioV pas repris deux fois");
+    // Une ligne par date : deux post-it RSE du même patient (OD puis OG le même jour, et une ligne recopiée) ne font qu'une ligne.
+    await resumeStore.UpsertAsync(new[]
+    {
+        new ChatServeur.Resumes.StudioPostIt(950, 702, new DateTime(2023, 1, 1), 12648392, "ŒIL DROIT\n12/03/24 : OCT OD normal\n20/08/24 : IVT EYLEA OD"),
+        new ChatServeur.Resumes.StudioPostIt(951, 702, new DateTime(2024, 9, 1), 12648392, "ŒIL GAUCHE\n12/03/24 : OCT OG œdème maculaire\n\nRSE recopié :\n20/08/24 : IVT EYLEA OD"),
+        new ChatServeur.Resumes.StudioPostIt(952, 703, null, 65535, "Rappeler"),
+    }, 12648392);
+    var byDate = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 702);
+    var march = byDate.Lines.Where(l => l.Date == "12/03/24").ToList();
+    Check(march.Count == 1 && march[0].Eye == "ODG" && march[0].Text.Contains("OD : OCT OD normal") && march[0].Text.Contains("OG : OCT OG"),
+        "Résumé (poste) : une seule ligne pour une date (OD et OG réunis)");
+    Check(byDate.Lines.Count(l => l.Date == "20/08/24") == 1 && byDate.Lines.Single(l => l.Date == "20/08/24").Text.Split('\n').Length == 1,
+        "Résumé (poste) : ligne recopiée gardée une seule fois");
+    var sameDay = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeAdd", 702, "12/03/2024", "OD", "Champ visuel OD normal");
+    Check(sameDay.Lines.Count(l => l.Date == "12/03/24") == 1 && sameDay.Lines.Single(l => l.Date == "12/03/24").Text.Contains("Champ visuel OD normal"),
+        "Résumé (poste) : saisie à une date existante ajoutée à sa ligne");
+    var resync = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 702);
+    Check(resync.Lines.Count == sameDay.Lines.Count && resync.Notice.Contains("Rien de nouveau"), "Résumé (poste) : lignes regroupées pas reprises de nouveau");
     var otherColor = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 703);
     Check(otherColor.Lines.Count == 0 && otherColor.Notice.Contains("1 post-it d'une autre couleur"), "Résumé (poste) : post-it d'une autre couleur signalé");
 
@@ -880,16 +892,6 @@ sealed class FakeAgenda : ChatServeur.SmsMail.ISmsMailAgenda
         PostIts = new() { new() { PatientCode = 4242, Date = from, Text = "avec sa fille", Nom = "AGENDA", Prenom = "Serveur" } },
         Names = new() { new() { Nom = "AGENDA", Prenom = "Serveur" } }
     });
-}
-
-sealed class FakeStudioPostIts : ChatServeur.Resumes.IStudioPostItReader
-{
-    public IReadOnlyList<ChatServeur.Resumes.StudioPostIt> ForPatient(int patient, CancellationToken ct) => patient switch
-    {
-        702 => new[] { new ChatServeur.Resumes.StudioPostIt(950, 702, new DateTime(2025, 2, 1), 12648392, "Glaucome chronique ODG") },
-        703 => new[] { new ChatServeur.Resumes.StudioPostIt(951, 703, null, 65535, "Rappeler") },
-        _ => Array.Empty<ChatServeur.Resumes.StudioPostIt>(),
-    };
 }
 
 sealed class FakeResumeConsultations : ChatServeur.Resumes.IResumeConsultationSource

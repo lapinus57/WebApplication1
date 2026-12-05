@@ -371,20 +371,7 @@ namespace ChatServeur
         {
             if (patientId <= 0) throw new HubException("Patient inconnu.");
             var user = ResumeUser();
-            // RSE du patient lus à l'instant dans StudioV (lecture seule) : ceux écrits depuis le dernier import de la copie sont repris aussi.
-            var reader = Context.GetHttpContext()!.RequestServices.GetService<ChatServeur.Resumes.IStudioPostItReader>();
-            IReadOnlyList<ChatServeur.Resumes.StudioPostIt>? studio = null;
-            var studioError = "";
-            if (reader != null)
-            {
-                try { studio = await Task.Run(() => reader.ForPatient(patientId, CancellationToken.None)); }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    studioError = ex.GetType().Name;
-                    _logger.LogWarning("Résumé {Patient} : post-it de StudioV illisibles ({Error}).", patientId, ex.Message);
-                }
-            }
-            var result = await SmsMailGuardAsync(() => ResumeBook().SyncFromStudioAsync(patientId, user, CancellationToken.None, studio, studioError));
+            var result = await SmsMailGuardAsync(() => ResumeBook().SyncFromStudioAsync(patientId, user));
             if (result.Added > 0) await Clients.Others.SendAsync("ResumeChanged", patientId);
             return ResumeBook().Sheet(patientId, result.Summary);
         }

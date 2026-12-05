@@ -690,7 +690,7 @@ try
     var expectedLines = ChatServeur.Resumes.ResumeView.Parse(fictive).Entries.Count;
     Check(created.Contains($"Résumé EyeChat créé : {expectedLines} ligne(s)") && book.Entries(99).Count == expectedLines && created.Contains("Reprendre les nouveautés"),
         "Résumé EyeChat : créé depuis les RSE StudioV, une ligne par date");
-    Check((await PostResume("Sync", created)).Contains($"Rien de nouveau dans les RSE de StudioV ({expectedLines} ligne(s) déjà reprises)"), "Résumé EyeChat : reprise sans doublon");
+    Check((await PostResume("Sync", created)).Contains($"Rien de nouveau dans les RSE ({expectedLines} ligne(s) déjà reprises)"), "Résumé EyeChat : reprise sans doublon");
     var ectropion = book.Entries(99).Single(e => e.Text.Contains("ectropion"));
     var savedLine = await PostResume("Save", created, ("id", ectropion.Id.ToString()), ("version", ectropion.Version.ToString()), ("date", "18/12/24"), ("eye", "OD"), ("text", "Opéré ectropion OD Dr B., bon résultat"));
     var after = book.Entries(99).Single(e => e.Id == ectropion.Id);
