@@ -397,6 +397,7 @@ namespace Client
                 {
                     app._widget = new PostItWidgetWindow();
                     app._widget.Clicked += () => app._dayPostIt?.BringBack();
+                    app._widget.ResumeClicked += (patient, label) => ShowResume(patient, label);
                     DayPostItWindow.NoteShown += app.OnNoteShown;
                     Services.Telemetry.Usage("postit.widget");
                 }
@@ -440,6 +441,7 @@ namespace Client
                     var (isNew, max) = Client.SmsMail.Services.StudioIni.NewConsultation(consultation, maxSeen);
                     if (max != maxSeen) AppSettings.Set("StudioMaxConsult", max.ToString(System.Globalization.CultureInfo.InvariantCulture));
                     _dayPostIt ??= new DayPostItWindow();
+                    _widget?.SetPatient(patient); // partie « Résumé » du widget : ce dossier
                     // Résumé affiché : il passe au dossier qui vient d'être ouvert.
                     if (_resume is { IsShown: true } shownResume && shownResume.PatientId != patient) _ = shownResume.LoadAsync(patient, "", activate: false);
                     _ = _dayPostIt.CheckLeavingPatientAsync(patient); // dossier suivant ouvert sans fermer le précédent
@@ -498,6 +500,7 @@ namespace Client
                 }
                 _studioWatcher.DossierClosed += () => m_window?.DispatcherQueue.TryEnqueue(async () =>
                 {
+                    _widget?.SetPatient(0);
                     if (_dayPostIt != null && !_exiting) await _dayPostIt.HideForClosedDossierAsync(checkExamList: true);
                 });
                 if (!_studioWatcher.Start()) { _studioWatcher.Dispose(); _studioWatcher = null; return; }

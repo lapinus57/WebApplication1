@@ -13,7 +13,7 @@ namespace Client
     /// <summary>
     /// Widget du post-it : petite fenêtre sans bordure, toujours visible, posée juste au-dessus de la barre des tâches (Windows 10
     /// et 11 : les vrais widgets de la barre des tâches n'existent plus). Il résume le post-it du dossier ouvert ; un clic fait
-    /// revenir le post-it complet pour saisir. Ne prend jamais le clavier, n'apparaît ni dans Alt+Tab ni dans la barre des tâches.
+    /// revenir le post-it complet pour saisir. À droite, une seconde partie ouvre le résumé (RSE) du patient. Ne prend jamais le clavier, n'apparaît ni dans Alt+Tab ni dans la barre des tâches.
     /// </summary>
     public sealed class PostItWidgetWindow : Window
     {
@@ -23,10 +23,15 @@ namespace Client
         private readonly Border _card;
         private readonly TextBlock _title;
         private readonly StackPanel _lines;
-        private const int WidthDip = 430;
+        private readonly Border _rseCard;
+        private readonly TextBlock _rseText;
+        private const int WidthDip = 430, RseWidthDip = 110, GapDip = 6;
 
         /// <summary>Clic sur le widget : le post-it complet doit revenir.</summary>
         public event Action? Clicked;
+
+        /// <summary>Clic sur la partie « Résumé » : ouvrir le résumé (RSE) de ce patient.</summary>
+        public event Action<int, string>? ResumeClicked;
 
         public PostItWidgetWindow()
         {
@@ -45,7 +50,31 @@ namespace Client
             };
             ToolTipService.SetToolTip(_card, "Cliquer pour ouvrir le post-it");
             _card.Tapped += (_, _) => Clicked?.Invoke();
-            Content = _card;
+
+            _rseText = new TextBlock { Text = "Résumé\nRSE", FontWeight = FontWeights.SemiBold, FontSize = 13, TextAlignment = TextAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            _rseCard = new Border
+            {
+                Padding = new Thickness(6),
+                BorderThickness = new Thickness(1),
+                BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0x6F, 0xB0, 0x68)),
+                Background = Brush("#C8FFC0"), // couleur des RSE dans StudioV
+                Child = _rseText,
+            };
+            ToolTipService.SetToolTip(_rseCard, "Cliquer pour ouvrir le résumé (RSE) du patient");
+            _rseCard.Tapped += (_, _) =>
+            {
+                var patient = _patient > 0 ? _patient : _last?.PatientId ?? 0;
+                if (patient > 0) ResumeClicked?.Invoke(patient, _last?.PatientId == patient ? _title.Text : "");
+            };
+
+            var grid = new Grid { ColumnSpacing = GapDip };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(RseWidthDip) });
+            Grid.SetColumn(_rseCard, 1);
+            grid.Children.Add(_card);
+            grid.Children.Add(_rseCard);
+            Content = grid;
             Title = "Post-it EyeChat";
 
             var id = Win32Interop.GetWindowIdFromWindow(WindowNative.GetWindowHandle(this));
@@ -66,6 +95,14 @@ namespace Client
 
         private bool _exiting;
         private DayPostIt? _last;
+        private int _patient;
+
+        /// <summary>Dossier ouvert dans StudioV (0 : aucun), même sans post-it : la partie « Résumé » l'ouvre.</summary>
+        public void SetPatient(int patient)
+        {
+            _patient = patient;
+            _rseCard.Opacity = patient > 0 || _last is { PatientId: > 0 } ? 1 : 0.45;
+        }
 
         /// <summary>Réglage changé (place) : même contenu, replacé.</summary>
         public void Refresh() => Update(_last);
@@ -87,6 +124,8 @@ namespace Client
             foreach (var line in content.Lines)
                 _lines.Children.Add(new TextBlock { Text = line, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis });
             _card.Background = Brush(content.HasNote && !string.IsNullOrWhiteSpace(note!.Color) ? note.Color : "#FFF8B0");
+            // Résumé : seulement quand un dossier est ouvert.
+            _rseCard.Opacity = _patient > 0 || note is { PatientId: > 0 } ? 1 : 0.45;
             Place(18 + 17 + content.Lines.Count * 17 + 4);
             if (!_appWindow.IsVisible) _appWindow.Show(false); // sans prendre le clavier
         }
@@ -98,7 +137,7 @@ namespace Client
             {
                 var scale = GetDpiForWindow(WindowNative.GetWindowHandle(this)) / 96.0;
                 if (scale <= 0) scale = 1;
-                var width = (int)Math.Round(WidthDip * scale);
+                var width = (int)Math.Round((WidthDip + GapDip + RseWidthDip) * scale);
                 var height = (int)Math.Round(heightDip * scale);
                 var area = DisplayArea.GetFromWindowId(_appWindow.Id, DisplayAreaFallback.Primary).WorkArea;
                 var margin = (int)Math.Round(8 * scale);
