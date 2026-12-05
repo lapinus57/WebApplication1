@@ -271,6 +271,9 @@ public sealed class ResumeBook
         cmd.ExecuteNonQuery();
     }
 
+    /// <summary>Auteur affiché des regroupements et remises en forme faits par EyeChat (pas par la personne qui a ouvert le résumé).</summary>
+    public const string Automatic = "EyeChat (regroupement automatique)";
+
     /// <summary>Clé de regroupement : la date exacte, sinon la date approximative telle qu'écrite (« oct 2022 ») ; null sans date.</summary>
     public static string? DateKey(DateTime? date, string dateText, bool approximate) =>
         date is DateTime d && !approximate ? d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
@@ -303,7 +306,9 @@ public sealed class ResumeBook
             if (tidy == rows[i].Text || tidy.Length == 0) continue;
             using var fix = c.CreateCommand();
             fix.Transaction = tx;
-            fix.CommandText = "UPDATE entry SET text = $t, version = version + 1 WHERE id = $id";
+            fix.CommandText = "UPDATE entry SET text = $t, updated_utc = $u, updated_by = $by, version = version + 1 WHERE id = $id";
+            fix.Parameters.AddWithValue("$u", now);
+            fix.Parameters.AddWithValue("$by", Automatic);
             fix.Parameters.AddWithValue("$t", tidy);
             fix.Parameters.AddWithValue("$id", rows[i].Id);
             fix.ExecuteNonQuery();
@@ -333,7 +338,7 @@ public sealed class ResumeBook
                 up.Parameters.AddWithValue("$t", string.Join("\n", parts.Select(p => p.Text)));
                 up.Parameters.AddWithValue("$e", named.Count == 0 ? "G" : named.Count == 1 ? named[0] : "ODG");
                 up.Parameters.AddWithValue("$u", now);
-                up.Parameters.AddWithValue("$by", user);
+                up.Parameters.AddWithValue("$by", Automatic);
                 up.Parameters.AddWithValue("$id", list[0].Id);
                 up.ExecuteNonQuery();
             }
@@ -343,7 +348,7 @@ public sealed class ResumeBook
                 del.Transaction = tx;
                 del.CommandText = "UPDATE entry SET deleted = 1, updated_utc = $u, updated_by = $by, version = version + 1 WHERE id = $id";
                 del.Parameters.AddWithValue("$u", now);
-                del.Parameters.AddWithValue("$by", user);
+                del.Parameters.AddWithValue("$by", Automatic);
                 del.Parameters.AddWithValue("$id", r.Id);
                 del.ExecuteNonQuery();
                 removed++;
