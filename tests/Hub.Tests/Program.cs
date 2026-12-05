@@ -628,6 +628,9 @@ try
         && ChatServeur.Resumes.ConsultationTriage.Agreement(new[] { (true, true), (false, true), (false, false), (true, true) }) == 0.75,
         "ResumeTri : exemples dans la demande à Ollama, taux d'accord du lot");
     triage.Decisions.Remove("intolérance à l'iode #");
+    Check(EyeChat.Fundus.FoAccessData.InSample("1240", 20) && !EyeChat.Fundus.FoAccessData.InSample("1241", 20) && EyeChat.Fundus.FoAccessData.InSample("7", 1)
+        && Enumerable.Range(0, 2000).Count(i => EyeChat.Fundus.FoAccessData.InSample("P" + i, 20)) is > 50 and < 150,
+        "ResumeTri : échantillon « 1 patient sur N » (code numérique multiple de N, sinon empreinte stable)");
     items.Add(new ChatServeur.Resumes.ConsultationResumeItem(705, "t9", new DateTime(2023, 2, 1, 10, 0, 0), "OD : DMLA exsudative\nIVT EYLEA"));
     var sealedFile = ChatServeur.Resumes.ConsultationTriage.Export(items, "mot-de-passe-long");
     Check(!System.Text.Encoding.UTF8.GetString(sealedFile).Contains("Glaucome"), "ResumeTri : fichier chiffré (aucun texte lisible)");

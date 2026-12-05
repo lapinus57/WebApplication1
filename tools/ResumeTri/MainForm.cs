@@ -26,6 +26,8 @@ public sealed class MainForm : Form
     private readonly TextBox _user = new() { Width = 140 };
     private readonly TextBox _password = new() { Width = 140, UseSystemPasswordChar = true };
     private readonly Button _read = new() { Text = "Lire la base", AutoSize = true };
+    private readonly ComboBox _sample = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 270 };
+    private int _sampled = 1;
     private readonly Label _status = new() { AutoSize = true, Text = "Choisissez la copie de la base StudioV (.mdb), puis « Lire la base »." };
     private readonly ProgressBar _progress = new() { Width = 220, Style = ProgressBarStyle.Continuous, Visible = false };
 
@@ -72,7 +74,9 @@ public sealed class MainForm : Form
         source.Controls.Add(Caption("Groupe de travail (.mdw, facultatif)"), 0, 1);
         source.Controls.Add(_workgroup, 1, 1);
         source.Controls.Add(Browse(_workgroup, "Groupe de travail|*.mdw|Tous les fichiers|*.*"), 2, 1);
-        var login = Row(Caption("Utilisateur"), _user, Caption("Mot de passe"), _password, _read, _progress);
+        _sample.Items.AddRange(new object[] { "Toute la base", "1 patient sur 5", "1 patient sur 20 (pour apprendre vite)", "1 patient sur 100 (essai)" });
+        _sample.SelectedIndex = 0;
+        var login = Row(Caption("Utilisateur"), _user, Caption("Mot de passe"), _password, Caption("Lire"), _sample, _read, _progress);
         source.Controls.Add(login, 1, 2);
         source.SetColumnSpan(login, 2);
 
@@ -190,13 +194,16 @@ public sealed class MainForm : Form
         _work = new CancellationTokenSource();
         var token = _work.Token;
         Ready(false);
+        _triage = null;
         _progress.Visible = true; _progress.Style = ProgressBarStyle.Marquee;
         _status.Text = "Lecture de la base…";
         var watch = Stopwatch.StartNew();
         try
         {
             var progress = new Progress<int>(n => _status.Text = $"Lecture de la base… {n.ToString("N0", Fr)} consultations lues");
-            var (triage, read, skipped) = await Task.Run(() => Read(options, progress, token), token);
+            var every = _sample.SelectedIndex switch { 1 => 5, 2 => 20, 3 => 100, _ => 1 };
+            var (triage, read, skipped) = await Task.Run(() => Read(options, every, progress, token), token);
+            _sampled = every;
             _triage = triage;
             LoadDecisions();
             _all = triage.Patterns();
@@ -204,7 +211,8 @@ public sealed class MainForm : Form
             var patients = triage.Consultations.Select(c => c.Patient).Distinct().Count();
             _status.Text = $"{read.ToString("N0", Fr)} consultations lues en {watch.Elapsed.TotalSeconds:N0} s ; {triage.Consultations.Count.ToString("N0", Fr)} "
                 + $"avec du texte utile possible, pour {patients.ToString("N0", Fr)} patients ; {_all.Count.ToString("N0", Fr)} sortes de lignes."
-                + (skipped > 0 ? $" {skipped.ToString("N0", Fr)} consultations sans patient numérique ignorées." : "");
+                + (skipped > 0 ? $" {skipped.ToString("N0", Fr)} consultations sans patient numérique ignorées." : "")
+                + (_sampled > 1 ? $" Échantillon : 1 patient sur {_sampled} — vos choix serviront aussi quand vous lirez toute la base." : "");
         }
         catch (OperationCanceledException) { _status.Text = "Lecture arrêtée."; }
         catch (Exception ex) { Fail("Lecture impossible : " + ex.Message); }
@@ -216,7 +224,7 @@ public sealed class MainForm : Form
         }
     }
 
-    private static (ConsultationTriage Triage, int Read, int Skipped) Read(AccessReadOptions options, IProgress<int> progress, CancellationToken token)
+    private static (ConsultationTriage Triage, int Read, int Skipped) Read(AccessReadOptions options, int onePatientIn, IProgress<int> progress, CancellationToken token)
     {
         var data = new FoAccessData(options);
         var schema = data.Inspect();
@@ -226,7 +234,7 @@ public sealed class MainForm : Form
                 + "Tables trouvées : " + string.Join(", ", schema.Select(f => f.Table).Distinct().Take(40)));
         var triage = new ConsultationTriage();
         int read = 0, skipped = 0;
-        foreach (var (patient, consultation) in data.ReadAllResumeTimelines(mapping, token))
+        foreach (var (patient, consultation) in data.ReadAllResumeTimelines(mapping, token, onePatientIn))
         {
             if (++read % 2000 == 0) progress.Report(read);
             if (!int.TryParse(patient, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) || id <= 0) { skipped++; continue; }
@@ -430,6 +438,8 @@ public sealed class MainForm : Form
         var patients = items.Select(i => i.Patient).Distinct().Count();
         var message = $"{items.Count.ToString("N0", Fr)} consultations pour {patients.ToString("N0", Fr)} patients partiront au cabinet.";
         if (open > 0) message += $"\n\n{open.ToString("N0", Fr)} sortes de lignes ne sont pas décidées : elles ne partiront pas.";
+        if (_sampled > 1) message += $"\n\nAttention : seule une partie de la base a été lue (1 patient sur {_sampled}). Pour tous les patients, "
+            + "relisez « Toute la base » : vos choix sont gardés.";
         message += "\n\nLe fichier contient des textes de dossiers : il sera chiffré par un mot de passe (10 caractères au moins), "
             + "à donner à la page Résumés du serveur du cabinet. Continuer ?";
         if (MessageBox.Show(this, message, Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;

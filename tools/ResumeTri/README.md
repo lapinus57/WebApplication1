@@ -16,6 +16,8 @@ Avec Office 32 bits (pilote Access 32 bits), utilisez `-p:Platform=x86`. L'exéc
 
 1. **Lire la base.** Choisissez la copie de StudioV (`.mdb`). Si elle est protégée, indiquez aussi le groupe de travail (`.mdw`), l'utilisateur et le mot de passe.
    Toutes les consultations sont lues, ce qui prend quelques minutes.
+   Pour apprendre le tri sans attendre, choisissez « Lire : 1 patient sur 20 » : la lecture est bien plus rapide.
+   Vos choix sont enregistrés par sorte de ligne et resservent quand vous relisez toute la base. Le fichier pour le cabinet se fait à la fin, depuis « Toute la base ».
 2. **Trier.** Les règles d'EyeChat gardent déjà certaines lignes : le tonus, les traitements, les constatations anormales (FO, LAF, Bio, OCT) et les conclusions « => ».
    Le reste est regroupé par **sorte de ligne**, c'est-à-dire le même texte aux chiffres près. Les sortes les plus fréquentes sont en haut.
    - **G** (Garder) ou **J** (Jeter) : la décision vaut pour toutes les consultations qui contiennent cette ligne. Vous pouvez choisir plusieurs lignes à la fois.

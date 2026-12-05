@@ -225,12 +225,23 @@ public sealed class FoAccessData(AccessReadOptions options, Func<DateTime>? cloc
 
     /// <summary>
     /// Toutes les consultations de la base (Observation, REFRACTION, Ordonnance, TOD, TOG), lues en flux et triées par patient puis
-    /// par date : pour l'outil ResumeTri, sur une copie de StudioV.
+    /// par date : pour l'outil ResumeTri, sur une copie de StudioV. Avec <paramref name="onePatientIn"/> &gt; 1, seulement un patient
+    /// sur N (code patient multiple de N), pour une lecture rapide : de quoi apprendre le tri sur un échantillon.
     /// </summary>
-    public IEnumerable<(string Patient, FoConsultation Consultation)> ReadAllResumeTimelines(FoMapping mapping, CancellationToken token) =>
-        ReadTimelines(mapping, null, token);
+    public IEnumerable<(string Patient, FoConsultation Consultation)> ReadAllResumeTimelines(FoMapping mapping, CancellationToken token, int onePatientIn = 1) =>
+        ReadTimelines(mapping, null, token, Math.Max(1, onePatientIn));
 
-    private IEnumerable<(string Patient, FoConsultation Consultation)> ReadTimelines(FoMapping mapping, string? patientId, CancellationToken token)
+    /// <summary>Patient retenu dans l'échantillon « un sur N » (code numérique multiple de N, sinon empreinte stable du code).</summary>
+    public static bool InSample(string patient, int onePatientIn)
+    {
+        if (onePatientIn <= 1) return true;
+        if (long.TryParse(patient, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)) return n % onePatientIn == 0;
+        uint h = 2166136261;
+        foreach (var ch in patient.Trim().ToUpperInvariant()) h = (h ^ ch) * 16777619;
+        return h % (uint)onePatientIn == 0;
+    }
+
+    private IEnumerable<(string Patient, FoConsultation Consultation)> ReadTimelines(FoMapping mapping, string? patientId, CancellationToken token, int onePatientIn = 1)
     {
         using var connection = ReadOnlyAccess.Open(options);
         var schema = Schema(connection);
@@ -245,8 +256,14 @@ public sealed class FoAccessData(AccessReadOptions options, Func<DateTime>? cloc
         var columns = new[] { mapping.ConsultationId, mapping.ConsultationDate, observation, refraction, mapping.ConsultationPatientId }
             .Concat(extras.Where(e => e != null).Select(e => e!));
         using var command = connection.CreateCommand();
+        // Échantillon : filtré par Access quand le code patient est numérique (moins de lignes lues), sinon ici avant tout décodage.
+        var numericPatient = schema.Any(f => f.Table == mapping.ConsultationsTable && f.Name == mapping.ConsultationPatientId
+            && f.DataType is 2 or 3 or 4 or 5 or 16 or 17 or 18 or 19 or 20 or 21);
+        var sample = patientId == null && onePatientIn > 1 && numericPatient
+            ? " WHERE " + C(mapping.ConsultationPatientId) + " IS NOT NULL AND (" + C(mapping.ConsultationPatientId) + " MOD " + onePatientIn.ToString(CultureInfo.InvariantCulture) + ") = 0"
+            : "";
         command.CommandText = "SELECT " + string.Join(", ", columns.Select(C)) + " FROM " + Q(mapping.ConsultationsTable) + " AS c"
-            + (patientId != null ? " WHERE " + C(mapping.ConsultationPatientId) + " = ?" : "")
+            + (patientId != null ? " WHERE " + C(mapping.ConsultationPatientId) + " = ?" : sample)
             + " ORDER BY " + (patientId != null ? "" : C(mapping.ConsultationPatientId) + ", ") + C(mapping.ConsultationDate) + ", " + C(mapping.ConsultationId);
         if (patientId != null) AddKey(command, schema, mapping.ConsultationsTable, mapping.ConsultationPatientId, patientId);
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -267,6 +284,7 @@ public sealed class FoAccessData(AccessReadOptions options, Func<DateTime>? cloc
             var date = Date(reader.GetValue(1));
             if (date > now) continue;
             var patient = bulk ? Key(reader.GetValue(4)) : patientId!;
+            if (bulk && !InSample(patient, onePatientIn)) continue;
             int column = 5;
             string Extra(int index)
             {
