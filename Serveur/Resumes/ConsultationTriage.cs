@@ -70,6 +70,21 @@ public sealed class ConsultationTriage
         if (list.Count < ExamplesKept && (list.Count == 0 || list[^1] != index)) list.Add(index);
     }
 
+    /// <summary>
+    /// Lignes brutes d'une consultation (Observation, REFRACTION, Ordonnance, puis TOD/TOG), espaces réduits, sans les lignes vides
+    /// ou sans lettre ni chiffre : ce que le modèle lit quand on lui donne un patient entier.
+    /// </summary>
+    public static List<string> RawLines(FoConsultation c)
+    {
+        var lines = string.Join("\n", new[] { c.Text, c.RefractionText, c.PrescriptionText }.Where(t => !string.IsNullOrWhiteSpace(t)))
+            .Replace("\r\n", "\n").Replace('\r', '\n').Split('\n')
+            .Select(l => Regex.Replace(l, @"[ \t\u00a0]+", " ").Trim())
+            .Where(l => l.Any(char.IsLetterOrDigit)).ToList();
+        if (!string.IsNullOrWhiteSpace(c.Tod) || !string.IsNullOrWhiteSpace(c.Tog))
+            lines.Add($"TOD / TOG : {(string.IsNullOrWhiteSpace(c.Tod) ? "?" : c.Tod.Trim())} / {(string.IsNullOrWhiteSpace(c.Tog) ? "?" : c.Tog.Trim())}");
+        return lines;
+    }
+
     /// <summary>Sorte d'une ligne : minuscules, chiffres remplacés par « # », espaces et ponctuation de fin réduits.</summary>
     public static string Pattern(string line)
     {

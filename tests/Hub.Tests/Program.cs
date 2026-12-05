@@ -634,6 +634,8 @@ try
     var patientPrompt = ChatServeur.Resumes.OllamaLineSorter.PatientPrompt(patientHistory.Skip(2).ToList(), patientHistory.Take(1).ToList());
     Check(patientPrompt.Contains("- 01/02/2023 : => REVOIR DANS 1 AN\n") && patientPrompt.Contains("1. [01/02/2023] Vient pour renouvellement\n")
         && patientPrompt.Contains("3. [01/02/2024] Intolérance à l'iode 2024\n"), "Test sur un patient : lignes datées et numérotées, déjà retenu rappelé");
+    Check(ChatServeur.Resumes.ConsultationTriage.RawLines(new EyeChat.Fundus.FoConsultation("r1", DateTime.Today, "FOD :  drusen\r\n\r\n  ---  \n  Sera revu", "OD +1,00", Tod: "18"))
+        .SequenceEqual(new[] { "FOD : drusen", "Sera revu", "OD +1,00", "TOD / TOG : 18 / ?" }), "Essai sur un patient : lignes brutes des consultations (vides et traits retirés, tonus ajouté)");
     var fakeOllama = new FakeOllama();
     using (var sorter = new ChatServeur.Resumes.OllamaLineSorter("essai", fakeOllama))
     {

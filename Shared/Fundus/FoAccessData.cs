@@ -241,12 +241,36 @@ public sealed class FoAccessData(AccessReadOptions options, Func<DateTime>? cloc
         return h % (uint)onePatientIn == 0;
     }
 
-    private IEnumerable<(string Patient, FoConsultation Consultation)> ReadTimelines(FoMapping mapping, string? patientId, CancellationToken token, int onePatientIn = 1)
+    /// <summary>Consultations d'un patient sur une copie de StudioV (outil ResumeTri) : seuls les champs patients et consultations sont exigés.</summary>
+    public IReadOnlyList<FoConsultation> ReadPatientConsultations(FoMapping mapping, string patientId, CancellationToken token) =>
+        ReadTimelines(mapping, patientId, token, clinicalOnly: true).Select(x => x.Consultation).Take(5000).ToList();
+
+    /// <summary>Codes des patients qui ont des consultations, avec leur nombre (outil ResumeTri : patient au hasard).</summary>
+    public List<(string Patient, int Consultations)> ReadConsultationPatients(FoMapping mapping, CancellationToken token)
+    {
+        using var connection = ReadOnlyAccess.Open(options);
+        var schema = Schema(connection);
+        mapping.ValidateClinical(schema);
+        using var command = connection.CreateCommand();
+        var p = Q(mapping.ConsultationPatientId);
+        command.CommandText = $"SELECT {p}, COUNT(*) FROM {Q(mapping.ConsultationsTable)} WHERE {p} IS NOT NULL GROUP BY {p}";
+        var result = new List<(string, int)>();
+        using var reader = command.ExecuteReader()!;
+        while (reader.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            var id = Convert.ToString(reader.GetValue(0), CultureInfo.InvariantCulture)?.Trim() ?? "";
+            if (id.Length > 0) result.Add((id, Convert.ToInt32(reader.GetValue(1), CultureInfo.InvariantCulture)));
+        }
+        return result;
+    }
+
+    private IEnumerable<(string Patient, FoConsultation Consultation)> ReadTimelines(FoMapping mapping, string? patientId, CancellationToken token, int onePatientIn = 1, bool clinicalOnly = false)
     {
         using var connection = ReadOnlyAccess.Open(options);
         var schema = Schema(connection);
         mapping.SelectClinicalFields(schema);
-        if (patientId != null) mapping.Validate(schema); else mapping.ValidateClinical(schema);
+        if (patientId != null && !clinicalOnly) mapping.Validate(schema); else mapping.ValidateClinical(schema);
         string? Field(string name) => schema.FirstOrDefault(f =>
             f.Table.Equals(mapping.ConsultationsTable, StringComparison.OrdinalIgnoreCase) && f.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Name;
         var observation = mapping.ObservationFields.First(f => !f.Equals("REFRACTION", StringComparison.OrdinalIgnoreCase));

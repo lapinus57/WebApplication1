@@ -51,7 +51,7 @@ public sealed class MainForm : Form
     private readonly Button _stop = new() { Text = "Arrêter", AutoSize = true, Enabled = false };
     private readonly TextBox _patient = new() { Width = 80, PlaceholderText = "Code patient" };
     private readonly Button _preview = new() { Text = "Aperçu du résumé", AutoSize = true };
-    private readonly Button _testPatient = new() { Text = "Tester le modèle sur ce patient", AutoSize = true };
+    private readonly Button _testPatient = new() { Text = "Essai sur un patient (au hasard)…", AutoSize = true, Font = new Font(SystemFonts.MessageBoxFont!, FontStyle.Bold) };
     private readonly Button _export = new() { Text = "Créer le fichier pour le cabinet…", AutoSize = true, Font = new Font(SystemFonts.MessageBoxFont!, FontStyle.Bold) };
 
     private ConsultationTriage? _triage;
@@ -142,10 +142,14 @@ public sealed class MainForm : Form
         _preview.Click += (_, _) => Preview();
         _testPatient.Click += (_, _) =>
         {
-            if (_triage == null) return;
-            if (!int.TryParse(_patient.Text.Trim(), out var id)) { _context.Text = "Indiquez un code patient (nombre)."; return; }
+            // Pas besoin d'avoir lu la base : la fenêtre lit seulement les consultations du patient.
+            var path = _database.Text.Trim().Trim('"');
+            if (!File.Exists(path)) { Fail("Choisissez d'abord la copie de la base StudioV (.mdb)."); return; }
             SaveSettings();
-            using var test = new PatientTestForm(_triage, _model.Text, id);
+            string? decisions = _triage?.DecisionsJson();
+            if (decisions == null) try { decisions = File.Exists(DecisionsPath) ? File.ReadAllText(DecisionsPath) : null; } catch (Exception) { decisions = null; }
+            var options = new AccessReadOptions(path, "", _workgroup.Text.Trim().Trim('"'), _user.Text.Trim(), _password.Text);
+            using var test = new PatientTestForm(options, _model.Text, decisions, _patient.Text.Trim());
             test.ShowDialog(this);
         };
         _export.Click += (_, _) => Export();
@@ -187,7 +191,8 @@ public sealed class MainForm : Form
 
     private void Ready(bool loaded)
     {
-        foreach (var c in new Control[] { _keep, _drop, _clear, _learn, _ollama, _preview, _testPatient, _export, _filter, _search }) c.Enabled = loaded && _work == null;
+        foreach (var c in new Control[] { _keep, _drop, _clear, _learn, _ollama, _preview, _export, _filter, _search }) c.Enabled = loaded && _work == null;
+        _testPatient.Enabled = _work == null;
         _read.Enabled = _work == null;
         _stop.Enabled = _work != null;
     }
@@ -236,11 +241,7 @@ public sealed class MainForm : Form
     private static (ConsultationTriage Triage, int Read, int Skipped) Read(AccessReadOptions options, int onePatientIn, IProgress<int> progress, CancellationToken token)
     {
         var data = new FoAccessData(options);
-        var schema = data.Inspect();
-        var mapping = FoMapping.Suggest(schema);
-        if (mapping.ConsultationsTable.Length == 0 || mapping.ConsultationPatientId.Length == 0 || mapping.ConsultationDate.Length == 0 || mapping.ConsultationId.Length == 0)
-            throw new InvalidOperationException("Table « Consultation » (champs « N° consultation », « Code patient », « Date ») introuvable dans cette base. "
-                + "Tables trouvées : " + string.Join(", ", schema.Select(f => f.Table).Distinct().Take(40)));
+        var mapping = StudioCopy.Mapping(data);
         var triage = new ConsultationTriage();
         int read = 0, skipped = 0;
         foreach (var (patient, consultation) in data.ReadAllResumeTimelines(mapping, token, onePatientIn))

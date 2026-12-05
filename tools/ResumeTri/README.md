@@ -35,15 +35,14 @@ Avec Office 32 bits (pilote Access 32 bits), utilisez `-p:Platform=x86`. L'exéc
 6. **Créer le fichier pour le cabinet.** Il est chiffré par un mot de passe de 10 caractères au moins.
    Les lignes encore « à décider » ne partent pas.
 
-## Tester le modèle sur un patient entier
+## Essai sur un patient
 
-Tapez un code patient, puis cliquez sur « Tester le modèle sur ce patient ».
+Le bouton « Essai sur un patient (au hasard)… » marche sans avoir lu toute la base : il suffit d'avoir choisi la copie de StudioV.
 
-- Le modèle reçoit **tout l'historique** du patient (lignes datées et numérotées, par morceaux de 150 pour les gros dossiers) et choisit les lignes du résumé.
-- Il ne réécrit rien : il donne seulement des numéros, et les lignes d'origine sont recopiées telles quelles.
-- Ses choix sont comparés à ceux des règles et aux vôtres :
-  - vert foncé : il garde en plus ;
-  - rouge : il jette ce que vous gardez.
+- **Patient au hasard** choisit de préférence un patient suivi (3 consultations au moins). Vous pouvez aussi taper un code patient.
+- **À gauche** : ses consultations telles quelles. Les lignes que le modèle garde sont en vert.
+- **À droite** : ce que le modèle garde, date par date, et dans un second onglet ce que gardent les règles et vos choix, pour comparer.
+- Le modèle reçoit tout l'historique (lignes datées et numérotées, par morceaux de 150 pour les gros dossiers). Il donne seulement des numéros de lignes : il ne réécrit rien.
 - C'est un essai : rien n'est enregistré.
 
 Les modèles qui « réfléchissent » avant de répondre (MedGemma 2, Gemma 4…) sont appelés avec cette réflexion coupée, pour aller vite.

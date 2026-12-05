@@ -2,122 +2,201 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using ChatServeur.Resumes;
+using EyeChat.Data;
+using EyeChat.Fundus;
 
 namespace ResumeTri;
 
+/// <summary>Correspondance des tables de StudioV trouvée dans la copie (noms habituels).</summary>
+internal static class StudioCopy
+{
+    public static FoMapping Mapping(FoAccessData data)
+    {
+        var schema = data.Inspect();
+        var mapping = FoMapping.Suggest(schema);
+        if (mapping.ConsultationsTable.Length == 0 || mapping.ConsultationPatientId.Length == 0 || mapping.ConsultationDate.Length == 0 || mapping.ConsultationId.Length == 0)
+            throw new InvalidOperationException("Table « Consultation » (champs « N° consultation », « Code patient », « Date ») introuvable dans cette base. "
+                + "Tables trouvées : " + string.Join(", ", schema.Select(f => f.Table).Distinct().Take(40)));
+        return mapping;
+    }
+}
+
 /// <summary>
-/// Test « un patient entier » : tout l'historique du patient est donné au modèle, qui choisit les lignes du résumé (des numéros,
-/// jamais de texte réécrit). Comparé ligne par ligne avec les règles et vos choix. Rien n'est enregistré : c'est un essai.
+/// Essai sur un patient (au hasard ou choisi) : à gauche ses consultations telles quelles, les lignes gardées par le modèle en vert ;
+/// à droite ce que le modèle garde, date par date, et ce que gardent les règles et vos choix. Le modèle ne fait que choisir des
+/// lignes (des numéros) : il ne réécrit rien. Rien n'est enregistré : c'est un essai.
 /// </summary>
 public sealed class PatientTestForm : Form
 {
     private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
-    private readonly ConsultationTriage _triage;
+    private static readonly Color KeptColor = Color.FromArgb(200, 240, 200);
+    private readonly AccessReadOptions _options;
     private readonly string _model;
-    private readonly int _patient;
-    private readonly CancellationTokenSource _work = new();
-    private List<PatientLine> _lines = new();
-    private bool?[] _choices = Array.Empty<bool?>();
+    private readonly string? _decisions;
+    private readonly Random _random = new();
+    private FoAccessData? _data;
+    private FoMapping? _mapping;
+    private List<(string Patient, int Consultations)>? _patients;
+    private CancellationTokenSource? _work;
 
-    private readonly Label _head = new() { Dock = DockStyle.Top, AutoSize = false, Height = 46, Padding = new Padding(8, 6, 8, 0) };
-    private readonly CheckBox _onlyDiff = new() { Text = "Seulement les lignes où MedGemma et vos choix diffèrent", AutoSize = true, Enabled = false };
-    private readonly CheckBox _onlyKept = new() { Text = "Seulement ce que le modèle garde (son résumé)", AutoSize = true, Enabled = false };
-    private readonly DataGridView _grid = new()
-    {
-        Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false,
-        RowHeadersVisible = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect, BackgroundColor = SystemColors.Window
-    };
-    private readonly ProgressBar _progress = new() { Dock = DockStyle.Top, Height = 8 };
+    private readonly Button _randomButton = new() { Text = "Patient au hasard", AutoSize = true, Font = new Font(SystemFonts.MessageBoxFont!, FontStyle.Bold) };
+    private readonly TextBox _code = new() { Width = 90, PlaceholderText = "Code patient" };
+    private readonly Button _load = new() { Text = "Charger ce patient", AutoSize = true };
+    private readonly Label _status = new() { AutoSize = true, Padding = new Padding(8, 6, 0, 0) };
+    private readonly ProgressBar _progress = new() { Width = 200, Visible = false };
+    private readonly RichTextBox _consultations = new() { Dock = DockStyle.Fill, ReadOnly = true, Font = new Font("Consolas", 10f), BackColor = SystemColors.Window, WordWrap = true };
+    private readonly RichTextBox _modelSummary = new() { Dock = DockStyle.Fill, ReadOnly = true, Font = new Font("Segoe UI", 10f), BackColor = SystemColors.Window };
+    private readonly RichTextBox _rulesSummary = new() { Dock = DockStyle.Fill, ReadOnly = true, Font = new Font("Segoe UI", 10f), BackColor = SystemColors.Window };
 
-    public PatientTestForm(ConsultationTriage triage, string model, int patient)
+    public PatientTestForm(AccessReadOptions options, string model, string? decisionsJson, string patient)
     {
-        _triage = triage; _model = model; _patient = patient;
-        Text = $"Test sur le patient {patient} — {model} (essai : rien n'est enregistré)";
-        Width = 1200; Height = 850; StartPosition = FormStartPosition.CenterParent;
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Date", Width = 85 });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Ligne", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Modèle", Width = 80 });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Règles / vos choix", Width = 130 });
-        var options = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(8, 0, 8, 4) };
-        options.Controls.AddRange(new Control[] { _onlyDiff, _onlyKept });
-        Controls.Add(_grid);
-        Controls.Add(options);
-        Controls.Add(_progress);
-        Controls.Add(_head);
-        _onlyDiff.CheckedChanged += (_, _) => { if (_onlyDiff.Checked) _onlyKept.Checked = false; Fill(); };
-        _onlyKept.CheckedChanged += (_, _) => { if (_onlyKept.Checked) _onlyDiff.Checked = false; Fill(); };
-        _grid.CellFormatting += Format;
-        FormClosing += (_, _) => _work.Cancel();
-        Shown += async (_, _) => await RunAsync();
+        _options = options; _model = model; _decisions = decisionsJson;
+        Text = $"Essai sur un patient — {model} (rien n'est enregistré)";
+        Width = 1400; Height = 900; StartPosition = FormStartPosition.CenterParent;
+        _code.Text = patient;
+
+        var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(8), WrapContents = false };
+        top.Controls.AddRange(new Control[] { _randomButton, _code, _load, _progress, _status });
+
+        var left = new Panel { Dock = DockStyle.Fill };
+        left.Controls.Add(_consultations);
+        left.Controls.Add(new Label { Dock = DockStyle.Top, Text = "Consultations (en vert : lignes gardées par le modèle)", Font = new Font(SystemFonts.MessageBoxFont!, FontStyle.Bold), Height = 24 });
+        var tabs = new TabControl { Dock = DockStyle.Fill };
+        var t1 = new TabPage("Ce que le modèle garde"); t1.Controls.Add(_modelSummary);
+        var t2 = new TabPage("Ce que gardent les règles et vos choix"); t2.Controls.Add(_rulesSummary);
+        tabs.TabPages.Add(t1); tabs.TabPages.Add(t2);
+        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical };
+        split.Panel1.Controls.Add(left);
+        split.Panel2.Controls.Add(tabs);
+        Controls.Add(split);
+        Controls.Add(top);
+        Shown += (_, _) => split.SplitterDistance = (int)(split.Width * 0.55);
+
+        _randomButton.Click += async (_, _) => await RandomAsync();
+        _load.Click += async (_, _) => await LoadAsync(_code.Text.Trim());
+        _code.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await LoadAsync(_code.Text.Trim()); } };
+        FormClosing += (_, _) => _work?.Cancel();
+        Shown += async (_, _) => { if (_code.Text.Trim().Length > 0) await LoadAsync(_code.Text.Trim()); else await RandomAsync(); };
     }
 
-    private TriageChoice Current(PatientLine l) => _triage.ChoiceOf(ConsultationTriage.Pattern(l.Line), l.FromRules);
-
-    private async Task RunAsync()
+    private async Task<FoMapping> MappingAsync()
     {
-        _lines = _triage.PatientLines(_patient);
-        if (_lines.Count == 0) { _head.Text = "Aucune ligne pour ce patient (code inconnu, ou consultations vides)."; return; }
-        var consultations = _lines.Select(l => l.ConsultationId).Distinct().Count();
-        _progress.Maximum = _lines.Count;
-        _head.Text = $"{consultations} consultations, {_lines.Count} lignes : {_model} lit tout l'historique et choisit les lignes du résumé…";
-        var watch = Stopwatch.StartNew();
+        _data ??= new FoAccessData(_options);
+        return _mapping ??= await Task.Run(() => StudioCopy.Mapping(_data));
+    }
+
+    private async Task RandomAsync()
+    {
         try
         {
+            Busy(true, "Liste des patients…");
+            var mapping = await MappingAsync();
+            _patients ??= await Task.Run(() => _data!.ReadConsultationPatients(mapping, CancellationToken.None));
+            // De préférence un patient suivi (au moins 3 consultations) : plus intéressant pour juger le tri.
+            var followed = _patients.Where(p => p.Consultations >= 3).ToList();
+            var pool = followed.Count > 0 ? followed : _patients;
+            if (pool.Count == 0) { Busy(false, "Aucun patient avec des consultations."); return; }
+            var chosen = pool[_random.Next(pool.Count)].Patient;
+            _code.Text = chosen;
+            await LoadAsync(chosen);
+        }
+        catch (Exception ex) { Busy(false, "Impossible : " + ex.Message); }
+    }
+
+    private async Task LoadAsync(string patient)
+    {
+        if (patient.Length == 0) return;
+        _work?.Cancel();
+        var work = _work = new CancellationTokenSource();
+        var token = work.Token;
+        _consultations.Clear(); _modelSummary.Clear(); _rulesSummary.Clear();
+        try
+        {
+            Busy(true, $"Lecture des consultations du patient {patient}…");
+            var mapping = await MappingAsync();
+            var consultations = await Task.Run(() => _data!.ReadPatientConsultations(mapping, patient, token), token);
+            if (token.IsCancellationRequested) return;
+            if (consultations.Count == 0) { Busy(false, $"Aucune consultation pour le patient {patient}."); return; }
+
+            // Gauche : les consultations telles quelles, ligne par ligne (on note où est chaque ligne pour la colorer ensuite).
+            var lines = new List<PatientLine>();
+            var where = new List<(int Start, int Length)>();
+            var text = new StringBuilder();
+            foreach (var c in consultations)
+            {
+                text.Append("──────── ").Append(c.Date.ToString("dd/MM/yyyy", Fr)).Append(" ────────\n");
+                foreach (var l in ConsultationTriage.RawLines(c))
+                {
+                    where.Add((text.Length, l.Length));
+                    lines.Add(new PatientLine(c.Date, c.Id, l, false));
+                    text.Append(l).Append('\n');
+                }
+                text.Append('\n');
+            }
+            _consultations.Text = text.ToString();
+            ShowRules(patient, consultations);
+            if (lines.Count == 0) { Busy(false, "Consultations sans texte."); return; }
+
+            // Le modèle lit tout l'historique et choisit les lignes.
+            Busy(true, $"{consultations.Count} consultations, {lines.Count} lignes : {_model} choisit ce qui va dans le résumé…");
+            _progress.Maximum = lines.Count; _progress.Value = 0;
+            var watch = Stopwatch.StartNew();
             using var sorter = new OllamaLineSorter(_model);
-            var progress = new Progress<int>(n => { if (!IsDisposed) _progress.Value = Math.Min(n, _progress.Maximum); });
-            _choices = await sorter.SelectForPatientAsync(_lines, _work.Token, progress);
+            var progress = new Progress<int>(n => { if (!IsDisposed && _work == work) _progress.Value = Math.Min(n, _progress.Maximum); });
+            var chosen = await sorter.SelectForPatientAsync(lines, token, progress);
+            if (token.IsCancellationRequested || IsDisposed) return;
+
+            var summary = new StringBuilder();
+            var lastDate = DateTime.MinValue;
+            int kept = 0, unread = 0;
+            for (var i = 0; i < lines.Count; i++)
+            {
+                if (chosen[i] is null) unread++;
+                if (chosen[i] != true) continue;
+                kept++;
+                _consultations.Select(where[i].Start, where[i].Length);
+                _consultations.SelectionBackColor = KeptColor;
+                if (lines[i].Date.Date != lastDate)
+                {
+                    if (summary.Length > 0) summary.Append('\n');
+                    summary.Append(lines[i].Date.ToString("dd/MM/yy", Fr)).Append('\n');
+                    lastDate = lines[i].Date.Date;
+                }
+                summary.Append("    ").Append(lines[i].Line).Append('\n');
+            }
+            _consultations.Select(0, 0);
+            _modelSummary.Text = kept > 0 ? summary.ToString() : "Le modèle n'a rien gardé.";
+            Busy(false, $"Patient {patient} : {consultations.Count} consultations, {lines.Count} lignes ; le modèle en garde {kept} "
+                + $"({watch.Elapsed.TotalSeconds:N0} s)." + (unread > 0 ? $" {unread} lignes sans réponse lisible." : ""));
         }
-        catch (OperationCanceledException) { return; }
-        catch (Exception ex) { if (!IsDisposed) _head.Text = "Échec : " + ex.Message; return; }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { if (!IsDisposed) Busy(false, "Échec : " + ex.Message); }
+    }
+
+    /// <summary>Onglet de comparaison : ce que donneraient les règles et vos décisions enregistrées pour ce patient.</summary>
+    private void ShowRules(string patient, IReadOnlyList<FoConsultation> consultations)
+    {
+        var triage = new ConsultationTriage();
+        try { if (_decisions != null) triage.LoadDecisions(_decisions); } catch (Exception) { /* sans décisions : les règles seules */ }
+        var id = int.TryParse(patient, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : 0;
+        foreach (var c in consultations) triage.Add(id, c);
+        var b = new StringBuilder();
+        foreach (var c in triage.Consultations)
+        {
+            var kept = triage.Kept(c);
+            if (kept.Count == 0) continue;
+            b.Append(c.Date.ToString("dd/MM/yy", Fr)).Append('\n');
+            foreach (var l in kept) b.Append("    ").Append(l).Append('\n');
+            b.Append('\n');
+        }
+        _rulesSummary.Text = b.Length > 0 ? b.ToString() : "Les règles et vos choix ne gardent rien pour ce patient.";
+    }
+
+    private void Busy(bool busy, string message)
+    {
         if (IsDisposed) return;
-        _progress.Visible = false;
-        int kept = 0, unread = 0, both = 0, onlyModel = 0, onlyYou = 0;
-        for (var i = 0; i < _lines.Count; i++)
-        {
-            var mine = Current(_lines[i]);
-            if (_choices[i] is not bool m) { unread++; continue; }
-            if (m) kept++;
-            if (m && mine == TriageChoice.Keep) both++;
-            else if (m && mine != TriageChoice.Keep) onlyModel++;
-            else if (!m && mine == TriageChoice.Keep) onlyYou++;
-        }
-        _head.Text = $"{watch.Elapsed.TotalSeconds:N0} s — {consultations} consultations, {_lines.Count} lignes. Le modèle garde {kept} lignes : "
-            + $"{both} gardées aussi par les règles / vos choix, {onlyModel} en plus (vert foncé) ; il en jette {onlyYou} que vous gardez (rouge)."
-            + (unread > 0 ? $" {unread} lignes sans réponse lisible." : "");
-        _onlyDiff.Enabled = _onlyKept.Enabled = true;
-        Fill();
-    }
-
-    private void Fill()
-    {
-        _grid.Rows.Clear();
-        for (var i = 0; i < _lines.Count; i++)
-        {
-            var l = _lines[i];
-            var mine = Current(l);
-            var m = i < _choices.Length ? _choices[i] : null;
-            var differs = m is bool b && b != (mine == TriageChoice.Keep);
-            if (_onlyDiff.Checked && !differs) continue;
-            if (_onlyKept.Checked && m != true) continue;
-            var row = _grid.Rows.Add(l.Date.ToString("dd/MM/yy", Fr), l.Line,
-                m switch { true => "garder", false => "jeter", _ => "?" },
-                (mine switch { TriageChoice.Keep => "garder", TriageChoice.Drop => "jeter", _ => "à décider" }) + (l.FromRules ? " (règles)" : ""));
-            _grid.Rows[row].Tag = i;
-        }
-    }
-
-    private void Format(object? sender, DataGridViewCellFormattingEventArgs e)
-    {
-        if (e.RowIndex < 0 || e.CellStyle == null || _grid.Rows[e.RowIndex].Tag is not int i) return;
-        var mine = Current(_lines[i]) == TriageChoice.Keep;
-        var m = _choices.Length > i ? _choices[i] : null;
-        e.CellStyle.BackColor = m switch
-        {
-            true when mine => Color.FromArgb(226, 246, 226),
-            true => Color.FromArgb(190, 232, 190),
-            false when mine => Color.FromArgb(246, 214, 214),
-            _ => SystemColors.Window
-        };
-        if (m != true) e.CellStyle.ForeColor = Color.DimGray;
+        _status.Text = message;
+        _progress.Visible = busy;
+        _randomButton.Enabled = _load.Enabled = true;
     }
 }
