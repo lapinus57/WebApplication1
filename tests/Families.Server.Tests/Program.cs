@@ -641,6 +641,16 @@ try
     Check(parsed.Outline.Select(o => o.Title).SequenceEqual(new[] { "Œil droit", "2003", "2024", "Œil gauche", "2012", "2013", "2022" }), "Résumé : plan (sections et années)");
     var twice = ChatServeur.Resumes.ResumeView.Parse("oct 2002 : début du TT pour HTO : TIMOPTOL 0,25 LP\nnov 2003 : mettre TIMOPTOL 0,50 LP\n\nRSE recopié :\noct 2002 : début du TT  pour HTO : TIMOPTOL 0,25 LP\nNov 2003 : mettre TIMOPTOL 0,50 LP.");
     Check(twice.Duplicates == 2 && twice.Entries.Count(e => e.Text.Contains("TIMOPTOL")) == 2, "Résumé : lignes en double (deux RSE qui se recopient) masquées");
+    var block = ChatServeur.Resumes.ResumeView.Parse(string.Join("\n", new[]
+    {
+        "oct 2020 :  SANS  TRAITEMENT  TOD -  TOG :       18        21", "                    Tonus rectifié     -1       -1      17   20", "",
+        "                     OCT        FOD : Papille  excavée", "                                     pas de perte de fibres   RNFL 101", "                 => NERFS OPTIQUES NORMAUX ODG", "",
+        "fev 2021:  SANS  TRAITEMENT  TOD -  TOG :  25  28", "                   =>  Tonus trop fort,  mettre MONOPROST", "",
+        "25/03/25 : FOD : Papille excavée", "                    => NERF OPTIQUE OD NORMAL",
+    }));
+    Check(block.Entries.Count == 3 && block.Entries[0].Text.Contains("RNFL 101") && block.Entries[0].Text.Contains("NERFS OPTIQUES NORMAUX") && block.Entries[0].Is("OCT") && block.Entries[0].Is("Tonus")
+        && block.Entries[1].Date == new DateTime(2021, 2, 1) && block.Entries[1].Is("Traitement") && block.Entries[2].Text.Contains("NERF OPTIQUE OD"),
+        "Résumé : bloc daté avec lignes en retrait (même après une ligne vide) gardé sous sa date");
     var cards = ChatServeur.Resumes.ResumeView.Synthesis(parsed, fictive);
     Check(cards.Single(c => c.Title == "À savoir").Lines[0].Contains("Ne supporte pas") && cards.Single(c => c.Title.StartsWith("Tonus")).Lines[0].Contains("OD 558 µm · OG 560 µm (TO corrigé 17 / 15)")
         && cards.Single(c => c.Title == "Injections").Lines.Any(l => l.StartsWith("OG : LUCENTIS 3")) && cards.Single(c => c.Title.StartsWith("Traitement")).Lines[0].Contains("GANFORT"),

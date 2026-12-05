@@ -90,8 +90,11 @@ public static class ResumeView
             }
             // Ligne de suite : après une ligne datée, après « Pachymétrie : », ou commençant par une minuscule.
             // Sinon (texte sans date du général, par exemple), chaque ligne est une entrée.
+            // Une ligne en retrait (« ··· OCT FOD : … », « ··· => NERF OPTIQUE NORMAL ») reste sous la date, même après une ligne vide.
+            bool indented = lines[i].Length > 0 && char.IsWhiteSpace(lines[i][0]);
             bool continuation = entries.Count > 0 && entries[^1].Section == section && !SubHeader(line)
-                && (entries[^1].Text.ToString().TrimEnd().EndsWith(':') || (!blank && (entries[^1].Date != null || char.IsLower(line[0]))));
+                && (entries[^1].Text.ToString().TrimEnd().EndsWith(':') || (indented && date == null)
+                    || (!blank && (entries[^1].Date != null || char.IsLower(line[0]) || line.StartsWith("=>"))));
             blank = false;
             bool newEntry = date != null || !continuation;
             if (newEntry) entries.Add((i, date, dateText, approx, sectionEye, section, new StringBuilder(rest)));
