@@ -231,6 +231,7 @@ AcuityTimingChecks.Run(Check);
 await AdvisorChecks.RunAsync(Check);
 ExamLearningChecks.Run(Check);
 ExamReviewChecks.Run(Check);
+PachymetryChecks.Run(Check, day);
 await LocalRulesChecks.RunAsync(Check);
 Console.WriteLine($"{count} FO checks passed.");
 
