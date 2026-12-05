@@ -6,7 +6,7 @@ namespace ChatServeur.Families;
 
 /// <summary>
 /// Post-it EyeChat du jour, un par famille (data\day-postits.db). La famille est figée à la première saisie : un recalcul des
-/// familles dans la journée ne déplace pas le post-it. Utile le jour même seulement : les post-it de plus de 30 jours sont effacés.
+/// familles dans la journée ne déplace pas le post-it. Gardés KeepDays jours (400 par défaut, réglage « DayPostIt:KeepDays »), puis effacés à un enregistrement.
 /// </summary>
 public sealed class DayPostItStore
 {
