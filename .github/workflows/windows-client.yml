@@ -90,11 +90,23 @@ jobs:
       - name: Compile server and Razor pages
         run: dotnet build Serveur/Serveur.csproj --configuration Release
       - name: Verify Windows x86 server publication
-        run: dotnet publish Serveur/Serveur.csproj --configuration Release -p:PublishProfile=FolderProfile -p:PublishDir=../artifacts/server-x86/
+        run: dotnet publish Serveur/Serveur.csproj --configuration Release -p:PublishProfile=FolderProfile -p:PublishDir=../artifacts/server-x86/ -p:EmitCompilerGeneratedFiles=true
       - name: Compile WinUI x64 client without package signing
         run: dotnet build Client/Client.csproj --configuration Release -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false
       - name: Compile WinUI x86 client for 32-bit Access without package signing
         run: dotnet build Client/Client.csproj --configuration Release -p:Platform=x86 -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false
+      - name: Show Razor generator details on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem Serveur/obj -Filter *.GeneratedMSBuildEditorConfig.editorconfig -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Output "== $($_.FullName)"
+            Get-Content $_.FullName | Where-Object { $_ -like 'build_property.*' }
+          }
+          Get-ChildItem Serveur/obj -Filter AccessSettings_cshtml.g.cs -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Output "== $($_.FullName)"
+            Get-Content $_.FullName -TotalCount 170
+          }
       - name: Show XAML compiler details on failure
         if: failure()
         shell: pwsh
