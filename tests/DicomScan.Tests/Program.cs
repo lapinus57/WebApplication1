@@ -1,0 +1,115 @@
+// Vérifie l'outil tools/DicomScan sur des fichiers DICOM fictifs : la structure est décrite,
+// et le rapport ne contient ni nom, ni identifiant, ni date, ni valeur de mesure.
+using System.IO.Compression;
+using System.Text;
+using DicomScan;
+using FellowOakDicom;
+
+int checks = 0;
+void Check(bool condition, string message)
+{
+    if (!condition) throw new Exception("ÉCHEC : " + message);
+    checks++;
+}
+
+var folder = Path.Combine(Path.GetTempPath(), "dicomscan-tests-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(Path.Combine(folder, "sous-dossier"));
+try
+{
+    DicomDataset Patient(DicomUID sop, string modality) => new()
+    {
+        { DicomTag.SOPClassUID, sop },
+        { DicomTag.SOPInstanceUID, DicomUID.Generate() },
+        { DicomTag.StudyInstanceUID, DicomUID.Generate() },
+        { DicomTag.SeriesInstanceUID, DicomUID.Generate() },
+        { DicomTag.PatientName, "ZORGLUB^Hortense" },
+        { DicomTag.PatientID, "987654" },
+        { DicomTag.PatientBirthDate, "19410612" },
+        { DicomTag.StudyDate, "20261204" },
+        { DicomTag.Modality, modality },
+        { DicomTag.Manufacturer, "TOPCON" },
+        { DicomTag.ManufacturerModelName, "Maestro2" },
+        { DicomTag.SoftwareVersions, "2.0.7" },
+        { DicomTag.InstitutionName, "Cabinet Quelconque" },
+    };
+
+    // 1. Rapport PDF encapsulé : un libellé en clair, un autre dans un flux compressé, le nom du patient dans le texte.
+    byte[] Flate(string text)
+    {
+        using var output = new MemoryStream();
+        using (var z = new ZLibStream(output, CompressionLevel.Optimal, leaveOpen: true)) z.Write(Encoding.Latin1.GetBytes(text));
+        return output.ToArray();
+    }
+    var pdf = new MemoryStream();
+    void Write(string s) => pdf.Write(Encoding.Latin1.GetBytes(s));
+    Write("%PDF-1.4\n1 0 obj << /Type /Pages /Count 1 >> endobj\n2 0 obj << /Type /Page >> endobj\n");
+    Write("3 0 obj << /Length 60 >>\nstream\nBT (Name: ZORGLUB Hortense) Tj (Average Thickness) Tj (208.9) Tj ET\nendstream\nendobj\n");
+    var compressed = Flate("BT (RNFL) Tj (Superior) Tj (141) Tj (Cup Area) Tj ET");
+    Write($"4 0 obj << /Length {compressed.Length} /Filter /FlateDecode >>\nstream\n");
+    pdf.Write(compressed);
+    Write("\nendstream\nendobj\n%%EOF");
+    var report = Patient(DicomUID.EncapsulatedPDFStorage, "DOC");
+    report.Add(DicomTag.MIMETypeOfEncapsulatedDocument, "application/pdf");
+    report.Add(DicomTag.DocumentTitle, "Radial Report ZORGLUB 04/12/2026");
+    report.Add(DicomTag.EncapsulatedDocument, pdf.ToArray());
+    new DicomFile(report).Save(Path.Combine(folder, "rapport.dcm"));
+
+    // 2. Compte rendu structuré : une mesure d'épaisseur avec sa valeur.
+    DicomDataset Code(string value, string meaning) => new() { { DicomTag.CodeValue, value }, { DicomTag.CodingSchemeDesignator, "99TEST" }, { DicomTag.CodeMeaning, meaning } };
+    var num = new DicomDataset
+    {
+        { DicomTag.ValueType, "NUM" },
+        new DicomSequence(DicomTag.ConceptNameCodeSequence, Code("CST", "Central subfield thickness")),
+        new DicomSequence(DicomTag.MeasuredValueSequence, new DicomDataset
+        {
+            { DicomTag.NumericValue, "263" },
+            new DicomSequence(DicomTag.MeasurementUnitsCodeSequence, new DicomDataset { { DicomTag.CodeValue, "um" }, { DicomTag.CodingSchemeDesignator, "UCUM" }, { DicomTag.CodeMeaning, "micrometer" } }),
+        }),
+    };
+    var sr = Patient(DicomUID.ComprehensiveSRStorage, "SR");
+    sr.Add(DicomTag.ValueType, "CONTAINER");
+    sr.Add(new DicomSequence(DicomTag.ContentSequence, num));
+    sr.Add(DicomTag.SeriesDescription, "Macula 3D ZORGLUB 987654");
+    new DicomFile(sr).Save(Path.Combine(folder, "sous-dossier", "mesures"));
+
+    // 3. Coupes OCT avec données privées du fabricant (valeurs d'épaisseur dedans), œil gauche, deux fichiers.
+    for (int i = 0; i < 2; i++)
+    {
+        var oct = Patient(DicomUID.OphthalmicTomographyImageStorage, "OPT");
+        oct.Add(DicomTag.ImageLaterality, "L");
+        oct.Add(DicomTag.Rows, (ushort)4);
+        oct.Add(DicomTag.Columns, (ushort)8);
+        oct.Add(DicomTag.NumberOfFrames, "12");
+        oct.Add(DicomTag.ImageType, "ORIGINAL", "PRIMARY");
+        oct.Add(DicomTag.PixelData, new byte[32 * 12]);
+        var tag = oct.GetPrivateTag(new DicomTag(0x0029, 0x0001, "TOPCON_OCT_TEST"));
+        oct.Add(new DicomFloatingPointSingle(tag, 263.5f, 241.0f, 198.25f));
+        new DicomFile(oct).Save(Path.Combine(folder, $"oct{i}.dcm"));
+    }
+    File.WriteAllText(Path.Combine(folder, "lisezmoi.txt"), "pas du DICOM");
+
+    var (files, notDicom, unreadable) = Inspector.ScanFolder(folder);
+    Check(files.Count == 4 && notDicom == 1 && unreadable == 0, $"4 fichiers DICOM (dont un sans extension), 1 autre : {files.Count}/{notDicom}/{unreadable}");
+    var text = Inspector.Report(files, notDicom, unreadable, Path.GetFileName(folder));
+    Console.WriteLine(text);
+
+    Check(text.Contains("Encapsulated PDF Storage") && text.Contains("Ophthalmic Tomography Image Storage") && text.Contains("Comprehensive SR Storage"), "Types d'objets nommés");
+    Check(text.Contains("TOPCON · Maestro2 · 2.0.7"), "Appareil et version");
+    Check(text.Contains("=== Type 1 : 2 fichier(s) ===") && text.Contains("L ×2") && text.Contains("8×4") && text.Contains("12 à 12 image(s)"), "Coupes OCT regroupées, œil et taille");
+    Check(text.Contains("1 page(s), texte présent") && text.Contains("Average Thickness") && text.Contains("RNFL") && text.Contains("Cup Area"), "PDF : libellés lus en clair et dans le flux compressé");
+    Check(text.Contains("Central subfield thickness [um]"), "SR : nom et unité de la mesure");
+    Check(text.Contains("Données privées « TOPCON_OCT_TEST »") && text.Contains("FL"), "Données privées du fabricant signalées");
+    Check(text.Contains("Radial Report *** #") && text.Contains("Macula 3D *** ***"), "Titres libres : nom et numéros masqués");
+    Check(text.Contains("PatientName") && text.Contains("NumericValue"), "Noms des champs présents (sans leur valeur)");
+
+    foreach (var secret in new[] { "ZORGLUB", "Hortense", "987654", "1941", "19410612", "20261204", "2026", "04/12", "263", "208.9", "141", "241", "198", "Quelconque" })
+        Check(!text.Contains(secret, StringComparison.OrdinalIgnoreCase), "Le rapport ne contient pas « " + secret + " »");
+
+    Check(Inspector.Clean("OCT ZORGLUB 12/03/2024 n°4567", new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "zorglub" }, numbers: true) == "OCT *** # n°#", "Nettoyage d'un texte libre");
+}
+finally
+{
+    Directory.Delete(folder, recursive: true);
+}
+
+Console.WriteLine($"{checks} vérifications réussies.");
