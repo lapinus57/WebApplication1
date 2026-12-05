@@ -114,6 +114,17 @@ try
     Check(Inspector.SplitPaths("\"E:\\a b\\x.dcm\" \"E:\\a b\\y.dcm\"").SequenceEqual(new[] { "E:\\a b\\x.dcm", "E:\\a b\\y.dcm" })
         && Inspector.SplitPaths("E:\\test\\new 2").Single() == "E:\\test\\new 2", "Chemins glissés : guillemets, plusieurs fichiers, espaces");
 
+    // Fichier abîmé (préambule DICOM puis un champ tronqué) au nom du patient : raison donnée, sans le nom.
+    var broken = Path.Combine(folder, "1162_ZORGLUB_Hortense_R_04122026_001.dcm");
+    var bytes = File.ReadAllBytes(Path.Combine(folder, "oct0.dcm"));
+    File.WriteAllBytes(broken, bytes.Take(132).Concat(new byte[] { 0x02, 0x00, 0x10, 0x00, 0x55, 0x49, 0xFF, 0x7F, 0x31 }).ToArray());
+    var withBroken = Inspector.Scan(new[] { broken, named });
+    var brokenText = Inspector.Report(withBroken.Files, withBroken.NotDicom, withBroken.Unreadable, "2 fichier(s) choisi(s)");
+    Console.WriteLine(brokenText.Split('\n').Take(6).Aggregate((a, b) => a + "\n" + b));
+    Check(withBroken.Unreadable == 1 && brokenText.Contains("Fichiers illisibles :") && brokenText.Contains("« DICM » présent") && brokenText.Contains("< 1 Mo"),
+        "Fichier illisible : raison, signature et taille");
+    Check(!brokenText.Contains("ZORGLUB") && !brokenText.Contains("Hortense") && !brokenText.Contains("1162") && !brokenText.Contains("04122026"), "Raison sans nom de fichier");
+
     Check(Inspector.Clean("OCT ZORGLUB 12/03/2024 n°4567", new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "zorglub" }, numbers: true) == "OCT *** # n°#", "Nettoyage d'un texte libre");
 }
 finally

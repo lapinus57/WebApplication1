@@ -37,6 +37,16 @@ public sealed record PdfSummary(int Pages, bool HasText, IReadOnlyList<string> R
 
 public static class Inspector
 {
+    static Inspector()
+    {
+        // Les exports d'appareils ont souvent des valeurs hors norme (texte trop long, nombre mal formé) :
+        // on lit quand même au lieu de rejeter le fichier.
+        new DicomSetupBuilder().SkipValidation().Build();
+    }
+
+    /// <summary>Raison de chaque fichier illisible (sans nom de fichier) → nombre de fichiers.</summary>
+    public static SortedDictionary<string, int> LastUnreadable { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Libellés des rapports Topcon : leur présence en clair dit si les chiffres pourront être lus dans le PDF.</summary>
     public static readonly string[] KnownLabels =
     {
@@ -60,6 +70,7 @@ public static class Inspector
     {
         var files = new List<FileSummary>();
         int notDicom = 0, unreadable = 0, seen = 0;
+        LastUnreadable.Clear();
         var all = paths.SelectMany(p => Directory.Exists(p)
             ? Directory.EnumerateFiles(p, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
             : File.Exists(p) ? new[] { p } : Array.Empty<string>());
@@ -67,13 +78,26 @@ public static class Inspector
         {
             if (++seen % 50 == 0) progress?.Invoke(seen);
             if (!LooksLikeDicom(path)) { notDicom++; continue; }
-            try
+            if (Path.GetFileName(path).Equals("DICOMDIR", StringComparison.OrdinalIgnoreCase)) { notDicom++; continue; }
+            Exception? error = null;
+            // Lecture normale, puis sans les gros champs (images), puis sans l'image : un champ mal formé ne doit pas tout bloquer.
+            foreach (var option in new[] { FileReadOption.ReadLargeOnDemand, FileReadOption.SkipLargeTags })
             {
-                var file = DicomFile.Open(path, FileReadOption.ReadLargeOnDemand);
-                if (Path.GetFileName(path).Equals("DICOMDIR", StringComparison.OrdinalIgnoreCase)) { notDicom++; continue; }
-                files.Add(Inspect(file.Dataset));
+                try
+                {
+                    var file = DicomFile.Open(path, option);
+                    files.Add(Inspect(file.Dataset));
+                    error = null;
+                    break;
+                }
+                catch (Exception ex) { error ??= ex; }
             }
-            catch (Exception) { unreadable++; }
+            if (error != null)
+            {
+                unreadable++;
+                var reason = Describe(error, path);
+                LastUnreadable[reason] = LastUnreadable.TryGetValue(reason, out var n) ? n + 1 : 1;
+            }
         }
         return (files, notDicom, unreadable);
     }
@@ -89,6 +113,36 @@ public static class Inspector
         if (!line.Contains('"')) return new() { line };
         return System.Text.RegularExpressions.Regex.Matches(line, "\"([^\"]+)\"|(\\S+)")
             .Select(m => (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Trim()).Where(p => p.Length > 0).ToList();
+    }
+
+    /// <summary>
+    /// Raison d'un échec de lecture, sans le nom ni le chemin du fichier (ils contiennent le nom du patient) :
+    /// type d'erreur, message nettoyé, signature du fichier (« DICM » présent ou non, premiers octets) et taille.
+    /// </summary>
+    internal static string Describe(Exception error, string path)
+    {
+        var words = new HashSet<string>(Regex.Split(Path.GetFileNameWithoutExtension(path), @"[\s_.,;-]+").Where(w => w.Length >= 2), StringComparer.OrdinalIgnoreCase);
+        var message = (error.InnerException ?? error).Message.Replace(path, "<fichier>").Replace(Path.GetFileName(path), "<fichier>");
+        message = Regex.Replace(message, @"[A-Za-z]:\\[^\s'""]+|/[^\s'""]+/[^\s'""]+", "<chemin>");
+        message = Clean(message, words, numbers: false);
+        message = Regex.Replace(message, @"\d{5,}", "#");
+        // Les valeurs citées dans un message (« Content "DUPONT" does not validate… ») peuvent être des données patient.
+        message = Regex.Replace(message, @"""[^""]*""|'[^']*'|«[^»]*»|\[[^\]]*\]", "«…»");
+        if (message.Length > 160) message = message[..160] + "…";
+        string signature;
+        long size = 0;
+        try
+        {
+            using var stream = File.OpenRead(path);
+            size = stream.Length;
+            var head = new byte[132];
+            int read = stream.Read(head, 0, head.Length);
+            signature = read == 132 && Encoding.ASCII.GetString(head, 128, 4) == "DICM" ? "« DICM » présent"
+                : "début " + string.Concat(head.Take(Math.Min(read, 8)).Select(b => b is >= 0x20 and < 0x7F ? ((char)b).ToString() : "."));
+        }
+        catch (Exception) { signature = "fichier non lisible"; }
+        var bucket = size switch { < 1024 * 1024 => "< 1 Mo", < 10 * 1024 * 1024 => "1 à 10 Mo", < 100 * 1024 * 1024 => "10 à 100 Mo", _ => "> 100 Mo" };
+        return $"{(error.InnerException ?? error).GetType().Name} : {message} ({signature}, {bucket})";
     }
 
     /// <summary>Fichier DICOM : « DICM » à l'octet 128, ou extension .dcm (anciens fichiers sans préambule).</summary>
@@ -211,6 +265,11 @@ public static class Inspector
         w.AppendLine("DicomScan — structure des fichiers DICOM (aucun nom, identifiant, date ou valeur de mesure)");
         w.AppendLine($"Source : {source}");
         w.AppendLine($"{files.Count} fichier(s) DICOM, {notDicom} autre(s) fichier(s), {unreadable} illisible(s).");
+        if (unreadable > 0 && LastUnreadable.Count > 0)
+        {
+            w.AppendLine("Fichiers illisibles :");
+            foreach (var (reason, count) in LastUnreadable) w.AppendLine($"  ×{count} {reason}");
+        }
         int n = 0;
         foreach (var group in files.GroupBy(f => f.GroupKey).OrderByDescending(g => g.Count()))
         {
