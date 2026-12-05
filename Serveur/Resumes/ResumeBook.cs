@@ -136,7 +136,7 @@ public sealed class ResumeBook
             {
                 ct.ThrowIfCancellationRequested();
                 var key = "rse|" + Hash(ResumeView.Key(e.Date, e.DateText, e.Text));
-                if (Insert(c, tx, patient, e.Date, e.DateText, e.Approximate, e.Eye, e.Text, ResumeBookEntry.FromStudio, key, user)) added++;
+                if (Insert(c, tx, patient, e.Date, e.DateText, e.Approximate, e.Eye, Lines(e.Text), ResumeBookEntry.FromStudio, key, user)) added++;
                 else there++;
             }
             var merged = MergeByDate(c, tx, patient, user);
@@ -238,8 +238,18 @@ public sealed class ResumeBook
         finally { Gate.Release(); }
     }
 
-    /// <summary>Retours à la ligne toujours en « \n » (les postes Windows envoient « \r » ou « \r\n »).</summary>
-    private static string Lines(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+    /// <summary>
+    /// Retours à la ligne toujours en « \n » (les postes Windows envoient « \r » ou « \r\n ») ; les longues suites d'espaces
+    /// (colonnes des post-it StudioV : « Dr X      OD = 9/10 ») deviennent un retour à la ligne.
+    /// </summary>
+    public static string Lines(string text)
+    {
+        var t = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"(?<=\S)[ \t\u00A0]{4,}(?=\S)", "\n");
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"[ \t\u00A0]+(?=\n|$)", "");
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"\n{3,}", "\n\n");
+        return t.Trim();
+    }
 
     private static (DateTime? Date, string Label, bool Approximate) CheckInput(string? date, string text)
     {
@@ -286,6 +296,19 @@ public sealed class ResumeBook
                     r.GetString(4), r.GetString(5)));
         }
         var now = U(DateTime.UtcNow);
+        // Textes repris avant ce nettoyage (espaces de mise en colonnes de StudioV) : remis en forme une fois.
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var tidy = Lines(rows[i].Text);
+            if (tidy == rows[i].Text || tidy.Length == 0) continue;
+            using var fix = c.CreateCommand();
+            fix.Transaction = tx;
+            fix.CommandText = "UPDATE entry SET text = $t, version = version + 1 WHERE id = $id";
+            fix.Parameters.AddWithValue("$t", tidy);
+            fix.Parameters.AddWithValue("$id", rows[i].Id);
+            fix.ExecuteNonQuery();
+            rows[i] = rows[i] with { Text = tidy };
+        }
         long removed = 0, landed = follow;
         static string Same(string t) => System.Text.RegularExpressions.Regex.Replace(ResumeView.Normalize(t), @"[\s.,;:!\-–—•*]+", " ").Trim();
         foreach (var group in rows.GroupBy(r => r.Key ?? "#" + Same(r.Text)).Where(g => g.Count() > 1))

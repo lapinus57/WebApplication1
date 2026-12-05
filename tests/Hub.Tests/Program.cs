@@ -570,6 +570,8 @@ try
         "Résumé (poste) : saisie à une date existante ajoutée à sa ligne");
     var crlf = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeAdd", 702, "01/01/20", "OG", "RM consulte\rV3F OG = déchirure\r\n+ déchirure à 5h");
     Check(crlf.Lines.Single(l => l.Date == "01/01/20").Text == "RM consulte\nV3F OG = déchirure\n+ déchirure à 5h", "Résumé (poste) : retours à la ligne du poste gardés");
+    Check(ChatServeur.Resumes.ResumeBook.Lines("OD : angio OCT Dr X" + new string(' ', 120) + "OD = 9/10   \r\nFOD = RAS") == "OD : angio OCT Dr X\nOD = 9/10\nFOD = RAS",
+        "Résumé : espaces de mise en colonnes de StudioV remplacés par un retour à la ligne");
     var resync = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 702);
     Check(resync.Lines.Count == crlf.Lines.Count && resync.Notice.Contains("Rien de nouveau"), "Résumé (poste) : lignes regroupées pas reprises de nouveau");
     var otherColor = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 703);
