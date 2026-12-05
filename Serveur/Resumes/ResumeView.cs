@@ -36,6 +36,8 @@ public sealed class ParsedResume
     public required IReadOnlyList<ResumeOutline> Outline { get; init; }
     /// <summary>Ligne du texte → œil de sa section (pour colorer le texte brut).</summary>
     public required IReadOnlyList<ResumeEye> LineEyes { get; init; }
+    /// <summary>Lignes identiques (même date, même texte) masquées : souvent deux post-it RSE qui se recopient.</summary>
+    public int Duplicates { get; init; }
 }
 
 /// <summary>
@@ -64,6 +66,7 @@ public static class ResumeView
         var section = "Général";
         var sectionEye = ResumeEye.General;
         int? lastYear = null;
+        bool blank = false; // une ligne vide (ou de séparation) termine la ligne datée précédente
 
         for (int i = 0; i < lines.Length; i++)
         {
@@ -77,7 +80,7 @@ public static class ResumeView
                 continue;
             }
             lineEyes[i] = sectionEye;
-            if (line.Length == 0 || Regex.IsMatch(line, @"^[\*=_\-–—~#.\s]+$", RegexOptions.None, Limit)) continue;
+            if (line.Length == 0 || Regex.IsMatch(line, @"^[\*=_\-–—~#.\s]+$", RegexOptions.None, Limit)) { blank = true; continue; }
 
             var (date, dateText, approx, rest) = ReadDate(line);
             if (date is DateTime d && d.Year != lastYear)
@@ -88,7 +91,8 @@ public static class ResumeView
             // Ligne de suite : après une ligne datée, après « Pachymétrie : », ou commençant par une minuscule.
             // Sinon (texte sans date du général, par exemple), chaque ligne est une entrée.
             bool continuation = entries.Count > 0 && entries[^1].Section == section && !SubHeader(line)
-                && (entries[^1].Date != null || entries[^1].Text.ToString().TrimEnd().EndsWith(':') || char.IsLower(line[0]));
+                && (entries[^1].Text.ToString().TrimEnd().EndsWith(':') || (!blank && (entries[^1].Date != null || char.IsLower(line[0]))));
+            blank = false;
             bool newEntry = date != null || !continuation;
             if (newEntry) entries.Add((i, date, dateText, approx, sectionEye, section, new StringBuilder(rest)));
             else entries[^1].Text.Append('\n').Append(line);
@@ -100,7 +104,10 @@ public static class ResumeView
             var tags = Tags(body);
             return new ResumeEntry(e.Line, e.Date, e.DateText, e.Approx, EyeOf(body, e.SectionEye), e.Section, body, tags, DrugOf(body));
         }).Where(e => e.Text.Length > 0 || e.Date != null).ToList();
-        return new ParsedResume { Lines = lines, Entries = parsed, Outline = outline, LineEyes = lineEyes };
+        // Même date et même texte (aux espaces, accents et majuscules près) : on ne garde que la première.
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var unique = parsed.Where(e => seen.Add($"{e.Date:yyyy-MM-dd}|{Normalize(e.DateText)}|{Regex.Replace(Normalize(e.Text), @"[\s.,;:]+", " ").Trim()}")).ToList();
+        return new ParsedResume { Lines = lines, Entries = unique, Outline = outline, LineEyes = lineEyes, Duplicates = parsed.Count - unique.Count };
     }
 
     /// <summary>« ŒIL DROIT », « OEIL GAUCHE : », « OD », « GÉNÉRAL », « GLAUCOME » seuls sur leur ligne.</summary>

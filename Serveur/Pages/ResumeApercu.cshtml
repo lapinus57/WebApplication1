@@ -48,6 +48,11 @@
         {
             <section class="registry-card rse">
                 <h2>Résumé · patient @id <small class="registry-help">@Model.PostItCount post-it · @r.Entries.Count lignes reconnues · @r.Lines.Count lignes de texte</small></h2>
+                @if (r.Duplicates > 0)
+                {
+                    <p class="registry-notice">@r.Duplicates ligne(s) en double masquée(s) (même date, même texte)@(Model.PostItCount > 1 ? $" : les {Model.PostItCount} post-it RSE de ce patient se recopient sans doute en partie" : "").
+                        @(Model.Vue == "D" ? "Le texte complet ci-dessous les montre encore." : "")</p>
+                }
 
                 @if (Model.Vue == "A")
                 {

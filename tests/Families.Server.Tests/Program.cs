@@ -639,6 +639,8 @@ try
     Check(groups.Count(g => g.Series != null) == 1 && groups.Single(g => g.Series != null).Series!.Entries.Count == 3 && groups.Single(g => g.Series != null).Series!.Drug == "LUCENTIS",
         "Résumé : série de 3 injections LUCENTIS OG regroupée");
     Check(parsed.Outline.Select(o => o.Title).SequenceEqual(new[] { "Œil droit", "2003", "2024", "Œil gauche", "2012", "2013", "2022" }), "Résumé : plan (sections et années)");
+    var twice = ChatServeur.Resumes.ResumeView.Parse("oct 2002 : début du TT pour HTO : TIMOPTOL 0,25 LP\nnov 2003 : mettre TIMOPTOL 0,50 LP\n\nRSE recopié :\noct 2002 : début du TT  pour HTO : TIMOPTOL 0,25 LP\nNov 2003 : mettre TIMOPTOL 0,50 LP.");
+    Check(twice.Duplicates == 2 && twice.Entries.Count(e => e.Text.Contains("TIMOPTOL")) == 2, "Résumé : lignes en double (deux RSE qui se recopient) masquées");
     var cards = ChatServeur.Resumes.ResumeView.Synthesis(parsed, fictive);
     Check(cards.Single(c => c.Title == "À savoir").Lines[0].Contains("Ne supporte pas") && cards.Single(c => c.Title.StartsWith("Tonus")).Lines[0].Contains("OD 558 µm · OG 560 µm (TO corrigé 17 / 15)")
         && cards.Single(c => c.Title == "Injections").Lines.Any(l => l.StartsWith("OG : LUCENTIS 3")) && cards.Single(c => c.Title.StartsWith("Traitement")).Lines[0].Contains("GANFORT"),
@@ -650,8 +652,12 @@ try
     foreach (var (vue, expected) in new[] { ("A", "Injections LUCENTIS OG · 3 injections"), ("B", "id=\"y2013\""), ("C", "OD 558 µm · OG 560 µm"), ("D", "class=\"lvl0\" href=\"#l5\">Œil droit") })
     {
         var view = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync($"/Resumes/Apercu?Patient=99&Vue={vue}&Onglet=OG"));
-        Check(view.Contains(expected) && view.Contains("Essayer les présentations"), $"Aperçu du résumé : présentation {vue}");
+        Check(view.Contains(expected) && view.Contains("Essayer les présentations") && !view.Contains("en double masquée"), $"Aperçu du résumé : présentation {vue}");
     }
+    await resumeStore.UpsertAsync(new[] { new ChatServeur.Resumes.StudioPostIt(501, 98, new DateTime(2024, 1, 1), 12648392, "oct 2002 : TIMOPTOL 0,25 LP"),
+        new ChatServeur.Resumes.StudioPostIt(502, 98, new DateTime(2025, 1, 1), 12648392, "oct 2002 : TIMOPTOL 0,25 LP\nnov 2003 : TIMOPTOL 0,50 LP") }, 12648392);
+    var doubled = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Resumes/Apercu?Patient=98&Vue=B"));
+    Check(doubled.Contains("1 ligne(s) en double masquée(s)") && doubled.Contains("les 2 post-it RSE") && doubled.Contains("2 lignes affichées"), "Aperçu : doublons entre deux RSE masqués et signalés");
     var searched = await http.GetStringAsync("/Resumes/Apercu?Patient=99&Vue=D&Q=lucentis");
     Check(searched.Contains("<mark>LUCENTIS</mark>") && searched.Contains("3 ligne(s)"), "Aperçu D : recherche surlignée");
     var filtered = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Resumes/Apercu?Patient=99&Vue=B&Yeux=OD&Theme=Chirurgie"));
