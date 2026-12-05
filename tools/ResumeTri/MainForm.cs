@@ -51,6 +51,7 @@ public sealed class MainForm : Form
     private readonly Button _stop = new() { Text = "Arrêter", AutoSize = true, Enabled = false };
     private readonly TextBox _patient = new() { Width = 80, PlaceholderText = "Code patient" };
     private readonly Button _preview = new() { Text = "Aperçu du résumé", AutoSize = true };
+    private readonly Button _testPatient = new() { Text = "Tester le modèle sur ce patient", AutoSize = true };
     private readonly Button _export = new() { Text = "Créer le fichier pour le cabinet…", AutoSize = true, Font = new Font(SystemFonts.MessageBoxFont!, FontStyle.Bold) };
 
     private ConsultationTriage? _triage;
@@ -111,7 +112,7 @@ public sealed class MainForm : Form
         split.Panel1.Controls.Add(left);
         split.Panel2.Controls.Add(right);
 
-        var bottom = Row(Caption("Modèle"), _model, _learn, _ollama, _stop, Caption("   "), _patient, _preview, Caption("   "), _export);
+        var bottom = Row(Caption("Modèle"), _model, _learn, _ollama, _stop, Caption("   "), _patient, _preview, _testPatient, Caption("   "), _export);
         bottom.Dock = DockStyle.Bottom;
         bottom.Padding = new Padding(8);
         var status = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(8, 0, 8, 0) };
@@ -139,6 +140,14 @@ public sealed class MainForm : Form
             Refilter();
         };
         _preview.Click += (_, _) => Preview();
+        _testPatient.Click += (_, _) =>
+        {
+            if (_triage == null) return;
+            if (!int.TryParse(_patient.Text.Trim(), out var id)) { _context.Text = "Indiquez un code patient (nombre)."; return; }
+            SaveSettings();
+            using var test = new PatientTestForm(_triage, _model.Text, id);
+            test.ShowDialog(this);
+        };
         _export.Click += (_, _) => Export();
         KeyDown += (_, e) =>
         {
@@ -178,7 +187,7 @@ public sealed class MainForm : Form
 
     private void Ready(bool loaded)
     {
-        foreach (var c in new Control[] { _keep, _drop, _clear, _learn, _ollama, _preview, _export, _filter, _search }) c.Enabled = loaded && _work == null;
+        foreach (var c in new Control[] { _keep, _drop, _clear, _learn, _ollama, _preview, _testPatient, _export, _filter, _search }) c.Enabled = loaded && _work == null;
         _read.Enabled = _work == null;
         _stop.Enabled = _work != null;
     }

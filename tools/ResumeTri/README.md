@@ -35,6 +35,19 @@ Avec Office 32 bits (pilote Access 32 bits), utilisez `-p:Platform=x86`. L'exéc
 6. **Créer le fichier pour le cabinet.** Il est chiffré par un mot de passe de 10 caractères au moins.
    Les lignes encore « à décider » ne partent pas.
 
+## Tester le modèle sur un patient entier
+
+Tapez un code patient, puis cliquez sur « Tester le modèle sur ce patient ».
+
+- Le modèle reçoit **tout l'historique** du patient (lignes datées et numérotées, par morceaux de 150 pour les gros dossiers) et choisit les lignes du résumé.
+- Il ne réécrit rien : il donne seulement des numéros, et les lignes d'origine sont recopiées telles quelles.
+- Ses choix sont comparés à ceux des règles et aux vôtres :
+  - vert foncé : il garde en plus ;
+  - rouge : il jette ce que vous gardez.
+- C'est un essai : rien n'est enregistré.
+
+Les modèles qui « réfléchissent » avant de répondre (MedGemma 2, Gemma 4…) sont appelés avec cette réflexion coupée, pour aller vite.
+
 ## Au cabinet
 
 Sur le serveur EyeChat, page **Résumés**, section « Résumés préparés avec l'outil ResumeTri » : choisissez le fichier, tapez le mot de passe, puis cliquez sur **Importer les résumés**.

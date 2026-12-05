@@ -628,6 +628,19 @@ try
         && ChatServeur.Resumes.ConsultationTriage.Agreement(new[] { (true, true), (false, true), (false, false), (true, true) }) == 0.75,
         "ResumeTri : exemples dans la demande à Ollama, taux d'accord du lot");
     triage.Decisions.Remove("intolérance à l'iode #");
+    var patientHistory = triage.PatientLines(705);
+    Check(patientHistory.Select(l => l.Line).SequenceEqual(new[] { "=> REVOIR DANS 1 AN", "Glaucome chronique connu", "Vient pour renouvellement", "Vient pour renouvellement", "Intolérance à l'iode 2024" })
+        && patientHistory[0].FromRules && patientHistory[4].Date.Year == 2024, "Test sur un patient : tout son historique, dans l'ordre des dates");
+    var patientPrompt = ChatServeur.Resumes.OllamaLineSorter.PatientPrompt(patientHistory.Skip(2).ToList(), patientHistory.Take(1).ToList());
+    Check(patientPrompt.Contains("- 01/02/2023 : => REVOIR DANS 1 AN\n") && patientPrompt.Contains("1. [01/02/2023] Vient pour renouvellement\n")
+        && patientPrompt.Contains("3. [01/02/2024] Intolérance à l'iode 2024\n"), "Test sur un patient : lignes datées et numérotées, déjà retenu rappelé");
+    var fakeOllama = new FakeOllama();
+    using (var sorter = new ChatServeur.Resumes.OllamaLineSorter("essai", fakeOllama))
+    {
+        var chosen = await sorter.SelectForPatientAsync(patientHistory, CancellationToken.None);
+        Check(chosen.SequenceEqual(new bool?[] { false, true, false, false, true }) && fakeOllama.Requests == 2 && fakeOllama.LastBody.Contains("\"think\":false") == false,
+            "Test sur un patient : numéros choisis par le modèle ; option « think » retirée si Ollama la refuse");
+    }
     Check(EyeChat.Fundus.FoAccessData.InSample("1240", 20) && !EyeChat.Fundus.FoAccessData.InSample("1241", 20) && EyeChat.Fundus.FoAccessData.InSample("7", 1)
         && Enumerable.Range(0, 2000).Count(i => EyeChat.Fundus.FoAccessData.InSample("P" + i, 20)) is > 50 and < 150,
         "ResumeTri : échantillon « 1 patient sur N » (code numérique multiple de N, sinon empreinte stable)");
@@ -979,4 +992,21 @@ sealed class FakeResumeConsultations : ChatServeur.Resumes.IResumeConsultationSo
             new EyeChat.Fundus.FoConsultation("k3", new DateTime(2025, 9, 1), "Bio ODG = ras\nOCT\nFOD : Papille normale Macula normale"),
             new EyeChat.Fundus.FoConsultation("k4", new DateTime(2025, 11, 4), "OCT", PrescriptionText: "XALATAN\nUne goutte le soir. 1 Flacon\nQSP 3 MOIS", Tod: "19", Tog: "20"),
         };
+}
+
+sealed class FakeOllama : HttpMessageHandler
+{
+    public int Requests;
+    public string LastBody = "";
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Requests++;
+        LastBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+        if (LastBody.Contains("\"think\":false"))
+            return new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest) { Content = new StringContent("{\"error\":\"think value not supported\"}") };
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"done\":true,\"message\":{\"role\":\"assistant\",\"content\":\"{\\\"garder\\\":[2,5]}\"}}")
+        };
+    }
 }
