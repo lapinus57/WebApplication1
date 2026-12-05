@@ -34,15 +34,20 @@ public static class ConsultationDigest
 
     /// <summary>Texte retenu pour une consultation (vide : rien d'utile).</summary>
     /// <remarks>Textes Observation, REFRACTION et Ordonnance ; si le texte ne donne pas le tonus, les champs TOD et TOG.</remarks>
-    public static string Of(FoConsultation c)
+    public static string Of(FoConsultation c) => string.Join("\n", Candidates(c).Lines);
+
+    /// <summary>
+    /// Lignes retenues par les règles, et lignes restantes qu'elles n'ont su classer (ni retenues, ni écartées comme posologie,
+    /// intitulé d'examen seul, réfraction…) : un modèle de langage local peut choisir parmi ces dernières, recopiées telles quelles.
+    /// </summary>
+    public static (List<string> Lines, List<string> Other) Candidates(FoConsultation c)
     {
-        var digest = Of(string.Join("\n", new[] { c.Text, c.RefractionText, c.PrescriptionText }.Where(t => !string.IsNullOrWhiteSpace(t))));
-        if (digest.StartsWith("TO ", StringComparison.Ordinal) || digest.Contains("\nTO ", StringComparison.Ordinal)) return digest;
+        var (lines, other) = Analyze(string.Join("\n", new[] { c.Text, c.RefractionText, c.PrescriptionText }.Where(t => !string.IsNullOrWhiteSpace(t))));
+        if (lines.Any(l => l.StartsWith("TO ", StringComparison.Ordinal))) return (lines, other);
         var tod = Pressure(c.Tod);
         var tog = Pressure(c.Tog);
-        if (tod.Length == 0 && tog.Length == 0) return digest;
-        var to = $"TO {(tod.Length > 0 ? tod : "?")} / {(tog.Length > 0 ? tog : "?")}";
-        return digest.Length == 0 ? to : to + "\n" + digest;
+        if (tod.Length > 0 || tog.Length > 0) lines.Insert(0, $"TO {(tod.Length > 0 ? tod : "?")} / {(tog.Length > 0 ? tog : "?")}");
+        return (lines, other);
     }
 
     /// <summary>Valeur d'un champ TOD/TOG : un tonus plausible (5 à 70), sinon rien.</summary>
@@ -53,10 +58,13 @@ public static class ConsultationDigest
             && v is >= 5 and <= 70 ? m.Groups[1].Value : "";
     }
 
-    public static string Of(string? text)
+    public static string Of(string? text) => string.Join("\n", Analyze(text).Lines);
+
+    private static (List<string> Lines, List<string> Other) Analyze(string? text)
     {
         var lines = (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         var output = new List<string>();
+        var leftover = new List<string>();
         var prescribed = new List<string>();
         var treatment = new List<string>();
         var airMeasure = false;
@@ -119,7 +127,9 @@ public static class ConsultationDigest
                     if (!IsNormalOnly(next)) body.Append(", ").Append(next);
                 }
                 if (body.Length > 0) output.Add("=> " + body);
+                continue;
             }
+            if (!Noise(line)) leftover.Add(line);
         }
         var head = new List<string>();
         if (treatment.Count > 0) head.Add("Traitement : " + string.Join(" ; ", treatment.Distinct(StringComparer.OrdinalIgnoreCase)));
@@ -128,8 +138,18 @@ public static class ConsultationDigest
         if (others.Count > 0) head.Add("Ordonnance : " + string.Join(", ", others));
         // Tonus en tête, puis traitement, constatations et conclusions dans l'ordre du texte.
         var tonusLines = output.Where(o => o.StartsWith("TO ", StringComparison.Ordinal)).ToList();
-        return string.Join("\n", tonusLines.Concat(head).Concat(output.Except(tonusLines)).Distinct());
+        return (tonusLines.Concat(head).Concat(output.Except(tonusLines)).Distinct().ToList(), leftover.Distinct().ToList());
     }
+
+    private static readonly Regex ExamLabel = new(
+        @"^(OCT|MDT|FO|LAF|BIO|CV|CHAMP\s+VISUEL|ANGIO\w*|R[ÉE]TINO\w*|BIOM[ÉE]TRIE|TOPO\w*|CONTR[ÔO]LE(\s+\w+)?|TONUS(\s+MESUR\w*)?(\s+PAR\s+\w+)?|MESURE\s+PAR\s+.*|"
+        + @"OCT\s+[A-Z+ ,]*|SANS\s+DILAT\w*|DILATATION|A\s+RENOUVELER.*|QSP.*)$", I, Limit);
+    private static readonly Regex Refraction = new(
+        @"^((OD|OG|ODG)\s*[:=]?\s*)?[+-]?\d{1,2}[.,]\d{2}\b|\b(VL|VP|ADD|AV|lunettes?|verres?|progressifs?|lentilles?)\b.*\d", I, Limit);
+
+    /// <summary>Ligne sans intérêt pour le résumé, sans avoir besoin du modèle : posologie, intitulé d'examen seul, réfraction.</summary>
+    private static bool Noise(string line) =>
+        line.Length < 3 || Posology.IsMatch(line) || ExamLabel.IsMatch(line) || Refraction.IsMatch(line) || !line.Any(char.IsLetter);
 
     private static string Squeeze(string s) => Regex.Replace(s, @"[ \t ]+", " ", RegexOptions.None, Limit).Trim();
 
