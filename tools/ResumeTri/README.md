@@ -21,11 +21,16 @@ Avec Office 32 bits (pilote Access 32 bits), utilisez `-p:Platform=x86`. L'exéc
    - **G** (Garder) ou **J** (Jeter) : la décision vaut pour toutes les consultations qui contiennent cette ligne. Vous pouvez choisir plusieurs lignes à la fois.
    - À droite, la ligne est montrée dans quelques consultations, pour juger dans son contexte.
    - Le filtre « Lignes que les règles retiennent » permet aussi de jeter ce que les règles gardent à tort.
-3. **Ollama** (facultatif). « Trier avec Ollama les lignes non décidées » envoie les lignes au modèle local (par défaut `qwen2.5:7b`) par paquets de 25.
+3. **Apprendre par lots** (conseillé avant de laisser Ollama trier seul).
+   - 10 consultations sont tirées au hasard. Ollama propose ce qu'il garde, ligne par ligne ; vous cochez ou décochez pour corriger, puis vous validez.
+   - Vos corrections sont données en **exemple** à Ollama pour le lot suivant (vos 80 choix les plus récents). Il imite donc de mieux en mieux vos choix. Le modèle lui-même n'est pas modifié.
+   - Le **taux d'accord** de chaque lot s'affiche. Quand il reste haut (par exemple 90 % sur plusieurs lots), laissez Ollama trier le reste.
+   - Chaque choix vaut pour la même ligne (aux chiffres près) dans toutes les consultations.
+4. **Ollama** (facultatif). « Trier avec Ollama les lignes non décidées » envoie les lignes au modèle local (par défaut `qwen2.5:7b`) par paquets de 25, avec vos choix en exemple.
    - Il commence par les lignes les plus fréquentes. Vous pouvez l'arrêter et le reprendre quand vous voulez.
    - **Vos décisions ne sont jamais remplacées.** Relisez ensuite les filtres « Lignes gardées » et « Lignes jetées ».
-4. **Aperçu.** Tapez un code patient, puis « Aperçu du résumé » : vous voyez ce qui partira pour ce patient.
-5. **Créer le fichier pour le cabinet.** Il est chiffré par un mot de passe de 10 caractères au moins.
+5. **Aperçu.** Tapez un code patient, puis « Aperçu du résumé » : vous voyez ce qui partira pour ce patient.
+6. **Créer le fichier pour le cabinet.** Il est chiffré par un mot de passe de 10 caractères au moins.
    Les lignes encore « à décider » ne partent pas.
 
 ## Au cabinet

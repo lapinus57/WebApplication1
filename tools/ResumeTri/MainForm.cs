@@ -44,6 +44,7 @@ public sealed class MainForm : Form
     private readonly TextBox _context = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Font = new Font("Consolas", 9.5f) };
 
     private readonly TextBox _model = new() { Width = 130 };
+    private readonly Button _learn = new() { Text = "Apprendre par lots…", AutoSize = true };
     private readonly Button _ollama = new() { Text = "Trier avec Ollama les lignes non décidées", AutoSize = true };
     private readonly Button _stop = new() { Text = "Arrêter", AutoSize = true, Enabled = false };
     private readonly TextBox _patient = new() { Width = 80, PlaceholderText = "Code patient" };
@@ -106,7 +107,7 @@ public sealed class MainForm : Form
         split.Panel1.Controls.Add(left);
         split.Panel2.Controls.Add(right);
 
-        var bottom = Row(Caption("Modèle"), _model, _ollama, _stop, Caption("   "), _patient, _preview, Caption("   "), _export);
+        var bottom = Row(Caption("Modèle"), _model, _learn, _ollama, _stop, Caption("   "), _patient, _preview, Caption("   "), _export);
         bottom.Dock = DockStyle.Bottom;
         bottom.Padding = new Padding(8);
         var status = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(8, 0, 8, 0) };
@@ -125,6 +126,14 @@ public sealed class MainForm : Form
         _clear.Click += (_, _) => Decide(TriageChoice.Undecided);
         _ollama.Click += async (_, _) => await SortWithOllamaAsync();
         _stop.Click += (_, _) => _work?.Cancel();
+        _learn.Click += (_, _) =>
+        {
+            if (_triage == null) return;
+            SaveSettings();
+            using var learn = new LearnForm(_triage, _model.Text, SaveDecisions);
+            learn.ShowDialog(this);
+            Refilter();
+        };
         _preview.Click += (_, _) => Preview();
         _export.Click += (_, _) => Export();
         KeyDown += (_, e) =>
@@ -165,7 +174,7 @@ public sealed class MainForm : Form
 
     private void Ready(bool loaded)
     {
-        foreach (var c in new Control[] { _keep, _drop, _clear, _ollama, _preview, _export, _filter, _search }) c.Enabled = loaded && _work == null;
+        foreach (var c in new Control[] { _keep, _drop, _clear, _learn, _ollama, _preview, _export, _filter, _search }) c.Enabled = loaded && _work == null;
         _read.Enabled = _work == null;
         _stop.Enabled = _work != null;
     }
@@ -296,7 +305,7 @@ public sealed class MainForm : Form
         foreach (var p in selected)
         {
             if (choice == TriageChoice.Undecided) _triage.Decisions.Remove(p.Pattern);
-            else _triage.Decisions[p.Pattern] = new TriageDecision(choice, ConsultationTriage.ByYou);
+            else _triage.Decisions[p.Pattern] = new TriageDecision(choice, ConsultationTriage.ByYou, DateTime.Now);
         }
         SaveDecisions();
         var stays = _filter.SelectedIndex == 4 || _filter.SelectedIndex == 1;
@@ -352,11 +361,13 @@ public sealed class MainForm : Form
         try
         {
             using var sorter = new OllamaLineSorter(_model.Text);
+            // Vos choix (lots d'apprentissage, G/J) servent d'exemples : Ollama les imite.
+            var examples = _triage.Examples();
             for (var i = 0; i < todo.Count; i += batch)
             {
                 token.ThrowIfCancellationRequested();
                 var part = todo.Skip(i).Take(batch).ToList();
-                var answer = await sorter.SortAsync(part.Select(p => p.Example).ToList(), token);
+                var answer = await sorter.SortAsync(part.Select(p => p.Example).ToList(), token, examples);
                 if (answer == null) failed += part.Count;
                 else
                     for (var k = 0; k < part.Count; k++)

@@ -618,6 +618,16 @@ try
     Check(ChatServeur.Resumes.OllamaLineSorter.Parse("{\"garder\":[2,9,0,\"x\"]}", 3) is { } keepMask && keepMask.SequenceEqual(new[] { false, true, false })
         && ChatServeur.Resumes.OllamaLineSorter.Parse("pas du json", 3) == null && ChatServeur.Resumes.OllamaLineSorter.Prompt(new[] { "a\n b", "c" }) == "1. a b\n2. c\n",
         "ResumeTri : réponse d'Ollama lue (numéros hors liste ignorés), réponse illisible laissée à décider");
+    var lot = triage.RandomBatch(10, new Random(1));
+    Check(lot.Count == 1 && lot[0].Id == "t2", "ResumeTri : lot au hasard parmi les consultations qui ont encore une ligne à décider");
+    triage.Decisions["intolérance à l'iode #"] = new(ChatServeur.Resumes.TriageChoice.Keep, ChatServeur.Resumes.ConsultationTriage.ByYou, DateTime.Now);
+    var examples = triage.Examples();
+    Check(examples.Count == 3 && examples[0] == ("Intolérance à l'iode 2024", true) && examples.All(e => e.Line != "Vient pour renouvellement")
+        && triage.RandomBatch(10, new Random(1)).Count == 0, "ResumeTri : vos choix (les plus récents d'abord) donnés en exemple, pas ceux d'Ollama");
+    Check(ChatServeur.Resumes.OllamaLineSorter.Prompt(new[] { "x" }, new[] { ("a", true), ("b", false) }).Contains("GARDER : a\nJETER : b\n\nLignes à classer :\n1. x")
+        && ChatServeur.Resumes.ConsultationTriage.Agreement(new[] { (true, true), (false, true), (false, false), (true, true) }) == 0.75,
+        "ResumeTri : exemples dans la demande à Ollama, taux d'accord du lot");
+    triage.Decisions.Remove("intolérance à l'iode #");
     items.Add(new ChatServeur.Resumes.ConsultationResumeItem(705, "t9", new DateTime(2023, 2, 1, 10, 0, 0), "OD : DMLA exsudative\nIVT EYLEA"));
     var sealedFile = ChatServeur.Resumes.ConsultationTriage.Export(items, "mot-de-passe-long");
     Check(!System.Text.Encoding.UTF8.GetString(sealedFile).Contains("Glaucome"), "ResumeTri : fichier chiffré (aucun texte lisible)");
