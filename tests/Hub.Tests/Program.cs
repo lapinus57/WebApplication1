@@ -588,6 +588,7 @@ try
     Check(june != null && june.Source == "Consultation" && june.Text == "TO 18 / 17 sous traitement (air)\nTraitement : Met TRUSOPT\nFOD : Macula avec OMC fictif\n=> SURVEILLER OMC OD\n=> REVOIR DS 1 AN"
         && consults.Lines.All(l => l.Date != "01/09/25") && consults.Lines.Any(l => l.Source == "Pachymétrie"),
         "Résumé (poste) : consultations reprises, posologie et examens normaux laissés de côté");
+    Check(consults.Lines.Single(l => l.Date == "04/11/25").Text == "TO 19 / 20\nOrdonnance : XALATAN", "Résumé (poste) : tonus des champs TOD/TOG et ordonnance repris");
     var consultsAgain = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeAddConsultations", 704);
     Check(consultsAgain.Lines.Count == consults.Lines.Count && consultsAgain.Notice.Contains("0 ligne(s) ajoutée(s)"), "Résumé (poste) : consultations pas reprises deux fois");
     var resync = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeSyncStudio", 702);
@@ -926,5 +927,6 @@ sealed class FakeResumeConsultations : ChatServeur.Resumes.IResumeConsultationSo
                 "TONUS MESURE PAR AIR\nAVEC  TRAITEMENT   TOD - TOG  :     18          17\nMet TRUSOPT\n\nTRUSOPT\nUne goutte le matin\n\nA RENOUVELER   QSP  6   MOIS\n"
                 + "FOD : Papille normale\n      Macula avec OMC fictif\n      Champ rétinien normal\nFOG : Papille normale\n      Macula normale\n\nLAF OD : CRISTALLIN clair\nOCT\nMDT\n=> SURVEILLER OMC OD\n=> REVOIR DS 1 AN"),
             new EyeChat.Fundus.FoConsultation("k3", new DateTime(2025, 9, 1), "Bio ODG = ras\nOCT\nFOD : Papille normale Macula normale"),
+            new EyeChat.Fundus.FoConsultation("k4", new DateTime(2025, 11, 4), "OCT", PrescriptionText: "XALATAN\nUne goutte le soir. 1 Flacon\nQSP 3 MOIS", Tod: "19", Tog: "20"),
         };
 }

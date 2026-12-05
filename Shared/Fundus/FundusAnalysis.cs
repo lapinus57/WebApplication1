@@ -11,7 +11,8 @@ namespace EyeChat.Fundus;
 public enum FoStatus { Planned, Verify, ProbablyPerformed }
 public enum FoFindingKind { Request, Potential, Performed, Cancelled }
 public sealed record FoConsultation(string Id, DateTime Date, string Text, string RefractionText = "",
-    string CcamCodes = "", string LocalActCode = "", bool ActLinkAvailable = false);
+    string CcamCodes = "", string LocalActCode = "", bool ActLinkAvailable = false,
+    string PrescriptionText = "", string Tod = "", string Tog = "");
 public sealed record FoFinding(FoFindingKind Kind, string Excerpt, string Reason = "", bool AmbiguousTiming = false, bool HasConflict = false);
 public sealed record FoAnalysis(string SourceId, DateTime SourceDate, string Excerpt, FoStatus Status,
     string Reason, string EvidenceHash, string LaterExcerpt, DateTime? LaterDate, bool HasConflict = false,

@@ -33,7 +33,25 @@ public static class ConsultationDigest
     private static IEnumerable<string> DrugNames => ResumeView.Drugs.Concat(ResumeView.Drops);
 
     /// <summary>Texte retenu pour une consultation (vide : rien d'utile).</summary>
-    public static string Of(FoConsultation c) => Of(string.Join("\n", new[] { c.Text, c.RefractionText }.Where(t => !string.IsNullOrWhiteSpace(t))));
+    /// <remarks>Textes Observation, REFRACTION et Ordonnance ; si le texte ne donne pas le tonus, les champs TOD et TOG.</remarks>
+    public static string Of(FoConsultation c)
+    {
+        var digest = Of(string.Join("\n", new[] { c.Text, c.RefractionText, c.PrescriptionText }.Where(t => !string.IsNullOrWhiteSpace(t))));
+        if (digest.StartsWith("TO ", StringComparison.Ordinal) || digest.Contains("\nTO ", StringComparison.Ordinal)) return digest;
+        var tod = Pressure(c.Tod);
+        var tog = Pressure(c.Tog);
+        if (tod.Length == 0 && tog.Length == 0) return digest;
+        var to = $"TO {(tod.Length > 0 ? tod : "?")} / {(tog.Length > 0 ? tog : "?")}";
+        return digest.Length == 0 ? to : to + "\n" + digest;
+    }
+
+    /// <summary>Valeur d'un champ TOD/TOG : un tonus plausible (5 à 70), sinon rien.</summary>
+    private static string Pressure(string value)
+    {
+        var m = Regex.Match(value ?? "", @"^\s*(\d{1,2}(?:[.,]\d)?)\s*(?:mm\s*hg)?\s*$", I, Limit);
+        return m.Success && double.TryParse(m.Groups[1].Value.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)
+            && v is >= 5 and <= 70 ? m.Groups[1].Value : "";
+    }
 
     public static string Of(string? text)
     {

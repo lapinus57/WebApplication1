@@ -205,6 +205,56 @@ public sealed class FoAccessData(AccessReadOptions options, Func<DateTime>? cloc
         return ReadClinicalTimeline(connection, schema, mapping, patientId, Now, token);
     }
 
+    /// <summary>
+    /// Consultations d'un patient pour le résumé (lecture seule) : Observation et REFRACTION, plus, s'ils existent dans la table
+    /// des consultations, Ordonnance, TOD et TOG.
+    /// </summary>
+    public IReadOnlyList<FoConsultation> ReadResumeTimeline(FoMapping mapping, string patientId, CancellationToken token)
+    {
+        using var connection = ReadOnlyAccess.Open(options);
+        var schema = Schema(connection);
+        mapping.SelectClinicalFields(schema);
+        mapping.Validate(schema);
+        string? Field(string name) => schema.FirstOrDefault(f =>
+            f.Table.Equals(mapping.ConsultationsTable, StringComparison.OrdinalIgnoreCase) && f.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Name;
+        var observation = mapping.ObservationFields.First(f => !f.Equals("REFRACTION", StringComparison.OrdinalIgnoreCase));
+        var refraction = mapping.ObservationFields.First(f => f.Equals("REFRACTION", StringComparison.OrdinalIgnoreCase));
+        var extras = new[] { "Ordonnance", "TOD", "TOG" }.Select(Field).ToArray();
+        string C(string column) => "c." + Q(column);
+        var columns = new[] { mapping.ConsultationId, mapping.ConsultationDate, observation, refraction }.Concat(extras.Where(e => e != null).Select(e => e!));
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT " + string.Join(", ", columns.Select(C)) + " FROM " + Q(mapping.ConsultationsTable) + " AS c WHERE "
+            + C(mapping.ConsultationPatientId) + " = ? ORDER BY " + C(mapping.ConsultationDate) + ", " + C(mapping.ConsultationId);
+        AddKey(command, schema, mapping.ConsultationsTable, mapping.ConsultationPatientId, patientId);
+        var rows = new List<FoConsultation>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        long total = 0;
+        var now = Now;
+        using var reader = command.ExecuteReader()!;
+        while (reader.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            var id = Key(reader.GetValue(0));
+            if (!seen.Add(id)) continue;
+            var date = Date(reader.GetValue(1));
+            if (date > now) continue;
+            int column = 4;
+            string Extra(int index)
+            {
+                if (extras[index] == null) return "";
+                var value = reader.GetValue(column++);
+                return index == 0 ? FoMedicalText.Read(value) : (Convert.ToString(value, CultureInfo.InvariantCulture) ?? "").Trim();
+            }
+            var row = new FoConsultation(id, date, FoMedicalText.Read(reader.GetValue(2)), FoMedicalText.Read(reader.GetValue(3)),
+                PrescriptionText: Extra(0), Tod: Extra(1), Tog: Extra(2));
+            total += row.Text.Length + row.RefractionText.Length + row.PrescriptionText.Length;
+            if (rows.Count >= 10_000 || total > 10_000_000)
+                throw new FoDataException("Volume de consultations inhabituel pour ce patient : lecture interrompue sans résultat partiel.");
+            rows.Add(row);
+        }
+        return rows;
+    }
+
     public DateTime? ReadBirthDate(FoMapping mapping, string patientId)
     {
         using var connection = ReadOnlyAccess.Open(options);
