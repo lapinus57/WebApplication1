@@ -109,8 +109,80 @@ public static class ResumeView
         }).Where(e => e.Text.Length > 0 || e.Date != null).ToList();
         // Même date et même texte (aux espaces, accents et majuscules près) : on ne garde que la première.
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var unique = parsed.Where(e => seen.Add($"{e.Date:yyyy-MM-dd}|{Normalize(e.DateText)}|{Regex.Replace(Normalize(e.Text), @"[\s.,;:]+", " ").Trim()}")).ToList();
+        var unique = parsed.Where(e => seen.Add(Key(e.Date, e.DateText, e.Text))).ToList();
         return new ParsedResume { Lines = lines, Entries = unique, Outline = outline, LineEyes = lineEyes, Duplicates = parsed.Count - unique.Count };
+    }
+
+    /// <summary>
+    /// Plusieurs post-it RSE d'un patient : chacun est lu séparément (sa section « ŒIL GAUCHE » ne déborde pas sur le suivant),
+    /// puis les lignes sont réunies, sans les doublons d'un post-it à l'autre.
+    /// </summary>
+    public static ParsedResume ParseMany(IEnumerable<string> texts)
+    {
+        var lines = new List<string>();
+        var eyes = new List<ResumeEye>();
+        var outline = new List<ResumeOutline>();
+        var entries = new List<ResumeEntry>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        int duplicates = 0;
+        foreach (var text in texts)
+        {
+            if (lines.Count > 0) { lines.Add(""); eyes.Add(ResumeEye.General); }
+            int offset = lines.Count;
+            var one = Parse(text);
+            lines.AddRange(one.Lines);
+            eyes.AddRange(one.LineEyes);
+            outline.AddRange(one.Outline.Select(o => o with { Line = o.Line + offset }));
+            duplicates += one.Duplicates;
+            foreach (var e in one.Entries)
+                if (seen.Add(Key(e.Date, e.DateText, e.Text))) entries.Add(e with { Line = e.Line + offset });
+                else duplicates++;
+        }
+        return new ParsedResume { Lines = lines, Entries = entries, Outline = outline, LineEyes = eyes, Duplicates = duplicates };
+    }
+
+    /// <summary>Identité d'une ligne : même date et même texte, aux espaces, accents, majuscules et ponctuation près.</summary>
+    public static string Key(DateTime? date, string dateText, string text) =>
+        $"{date:yyyy-MM-dd}|{Normalize(dateText)}|{Regex.Replace(Normalize(text), @"[\s.,;:]+", " ").Trim()}";
+
+    /// <summary>Date saisie seule (« 12/03/24 », « oct 2022 », « printemps 2003 ») ; null si vide ou illisible.</summary>
+    public static (DateTime? Date, string Text, bool Approximate)? ParseDate(string? text)
+    {
+        var t = (text ?? "").Trim();
+        if (t.Length == 0) return null;
+        var (date, label, approx, rest) = ReadDate(t + " :");
+        return date == null || rest.Trim().Length > 0 ? null : (date, label, approx);
+    }
+
+    /// <summary>
+    /// Résumé rangé (entrées enregistrées) mis sous la même forme qu'un texte lu : sections Général, Œil droit,
+    /// Œil gauche, Les deux yeux, une ligne par entrée « date : texte ». Sert aux quatre présentations.
+    /// </summary>
+    public static ParsedResume FromEntries(IEnumerable<ResumeEntry> entries)
+    {
+        var ordered = entries.ToList();
+        var lines = new List<string>();
+        var eyes = new List<ResumeEye>();
+        var outline = new List<ResumeOutline>();
+        var placed = new List<ResumeEntry>();
+        foreach (var (eye, title) in new[] { (ResumeEye.General, "Général"), (ResumeEye.Both, "Les deux yeux"), (ResumeEye.Right, "Œil droit"), (ResumeEye.Left, "Œil gauche") })
+        {
+            var part = ordered.Where(e => e.Eye == eye).OrderBy(e => e.Date ?? DateTime.MinValue).ThenBy(e => e.Line).ToList();
+            if (part.Count == 0) continue;
+            outline.Add(new ResumeOutline(title, lines.Count, 0));
+            lines.Add(title.ToUpperInvariant()); eyes.Add(eye);
+            int? year = null;
+            foreach (var e in part)
+            {
+                if (e.Date is DateTime d && d.Year != year) { outline.Add(new ResumeOutline(d.Year.ToString(CultureInfo.InvariantCulture), lines.Count, 1)); year = d.Year; }
+                placed.Add(e with { Section = title });
+                var body = e.Text.Split('\n');
+                lines.Add((e.DateText.Length > 0 ? e.DateText + " : " : "") + body[0]); eyes.Add(eye);
+                foreach (var more in body.Skip(1)) { lines.Add("        " + more); eyes.Add(eye); }
+            }
+            lines.Add(""); eyes.Add(eye);
+        }
+        return new ParsedResume { Lines = lines, Entries = placed, Outline = outline, LineEyes = eyes };
     }
 
     /// <summary>« ŒIL DROIT », « OEIL GAUCHE : », « OD », « GÉNÉRAL », « GLAUCOME » seuls sur leur ligne.</summary>
@@ -131,7 +203,7 @@ public static class ResumeView
         line.Length is > 2 and < 40 && line.TrimEnd().EndsWith(':') && line.Count(char.IsLetter) > 2 && line.Where(char.IsLetter).All(char.IsUpper);
 
     /// <summary>Date en début de ligne : « 12/03/14 : », « 12/03/2014 », « oct 2022 », « printemps 2003 », « 2019 : ».</summary>
-    internal static (DateTime? Date, string Text, bool Approximate, string Remainder) ReadDate(string line)
+    public static (DateTime? Date, string Text, bool Approximate, string Remainder) ReadDate(string line)
     {
         var m = Regex.Match(line, @"^(?:le\s+)?(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})\b\s*[:\-–—,]?\s*", RegexOptions.IgnoreCase, Limit);
         if (m.Success && int.TryParse(m.Groups[1].Value, out var day) && int.TryParse(m.Groups[2].Value, out var month) && int.TryParse(m.Groups[3].Value, out var year))
@@ -166,7 +238,7 @@ public static class ResumeView
         return year <= pivot ? 2000 + year : 1900 + year;
     }
 
-    private static ResumeEye EyeOf(string text, ResumeEye sectionEye)
+    public static ResumeEye EyeOf(string text, ResumeEye sectionEye)
     {
         var n = Normalize(text);
         bool both = Regex.IsMatch(n, @"\b(odg|ao|deux yeux|bilateral\w*)\b", RegexOptions.None, Limit);
@@ -177,7 +249,7 @@ public static class ResumeView
         return right && left ? ResumeEye.Both : right ? ResumeEye.Right : left ? ResumeEye.Left : sectionEye;
     }
 
-    private static IReadOnlySet<string> Tags(string text)
+    public static IReadOnlySet<string> Tags(string text)
     {
         var n = Normalize(text);
         var u = text.ToUpperInvariant();
@@ -192,7 +264,7 @@ public static class ResumeView
         return tags;
     }
 
-    private static string DrugOf(string text)
+    public static string DrugOf(string text)
     {
         var u = text.ToUpperInvariant();
         return Drugs.FirstOrDefault(u.Contains) ?? "";

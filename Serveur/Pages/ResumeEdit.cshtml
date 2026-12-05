@@ -1,0 +1,110 @@
+@page "/Resumes/Patient"
+@model Serveur.Pages.ResumeEditModel
+@using ChatServeur.Resumes
+@{
+    ViewData["Title"] = "Résumé du patient";
+    var eyes = new[] { ("G", "Général"), ("OD", "OD"), ("OG", "OG"), ("ODG", "Les deux") };
+}
+<link rel="stylesheet" href="~/css/patient-registry.css" asp-append-version="true" />
+<section class="registry">
+    <header class="registry-heading">
+        <div><p class="registry-eyebrow">PATIENTS · RÉSUMÉS</p><h1>Résumé du patient (EyeChat)</h1>
+            <p>Le résumé tenu par EyeChat : une ligne par date, modifiable. Il part des RSE de StudioV copiés sur ce serveur,
+               puis se complète ici. StudioV n'est jamais modifié. <a asp-page="/Resumes">Retour aux résumés</a></p></div>
+    </header>
+    @if (Model.Error.Length > 0) { <div class="registry-error" role="alert">@Model.Error</div> }
+    @if (Model.Notice.Length > 0) { <div class="registry-notice" role="status">@Model.Notice</div> }
+
+    <section class="registry-card">
+        <form method="get" class="registry-filters">
+            <label>Numéro du patient (StudioV)<input type="number" name="Patient" min="1" value="@Model.Patient" required /></label>
+            <button type="submit">Ouvrir</button>
+        </form>
+    </section>
+
+    @if (Model.Patient is int id && id > 0)
+    {
+        <section class="registry-card">
+            <h2>Patient @id <small class="registry-help">@Model.Entries.Count ligne(s) · @Model.RsePostIts RSE StudioV copié(s) sur le serveur</small></h2>
+            <div class="registry-filters">
+                <form method="post" asp-page-handler="Sync" asp-route-Patient="@id">
+                    <button type="submit" class="@(Model.Exists ? "secondary" : "")" disabled="@(Model.RsePostIts == 0)">
+                        @(Model.Exists ? "Reprendre les nouveautés des RSE StudioV" : "Créer le résumé depuis les RSE StudioV")</button>
+                </form>
+                <form method="post" asp-page-handler="Pachymetry" asp-route-Patient="@id">
+                    <button type="submit" class="secondary">Ajouter la pachymétrie des consultations</button>
+                </form>
+                <a href="/Resumes/Apercu?Patient=@id&Vue=C">Voir les 4 présentations</a>
+            </div>
+            <p class="registry-help">Une ligne déjà reprise d'un RSE (même date, même texte) n'est jamais reprise une seconde fois, même si elle a été
+                modifiée ou supprimée ici. La pachymétrie est lue dans le texte des consultations (lecture seule), une fois par consultation.</p>
+        </section>
+
+        <section class="registry-card">
+            <h2>Ajouter une ligne</h2>
+            <form method="post" asp-page-handler="Add" asp-route-Patient="@id" class="rse-edit">
+                <label>Date<input name="date" value="@Model.Draft.Date" placeholder="12/03/24, oct 2022, 2019 (vide = sans date)" maxlength="40" /></label>
+                <label>Œil<select name="eye">@foreach (var (code, label) in eyes) { <option value="@code" selected="@(Model.Draft.Eye == code)">@label</option> }</select></label>
+                <label class="wide">Texte<textarea name="text" rows="3" required maxlength="20000">@Model.Draft.Text</textarea></label>
+                <button type="submit">Ajouter</button>
+            </form>
+        </section>
+
+        <section class="registry-card">
+            <nav class="rse-tabs">
+                @foreach (var (key, label) in new[] { ("Tout", "Tout"), ("G", "Général"), ("OD", "Œil droit"), ("OG", "Œil gauche"), ("ODG", "Les deux") })
+                {
+                    <a class="@(Model.Oeil == key ? "on" : "")" href="?Patient=@id&Oeil=@key">@label</a>
+                }
+            </nav>
+            @if (Model.Entries.Count == 0)
+            {
+                <p>@(Model.Exists ? "Le résumé est vide." : "Pas encore de résumé EyeChat pour ce patient : créez-le depuis les RSE, ou ajoutez une ligne.")</p>
+            }
+            <ul class="rse-list">
+                @foreach (var e in Model.Shown())
+                {
+                    <li class="eye-@ResumeEditModel.EyeCode(e.Eye).ToLowerInvariant()" id="e@(e.Id)">
+                        @if (Model.Edit == e.Id)
+                        {
+                            <form method="post" asp-page-handler="Save" asp-route-Patient="@id" asp-route-Oeil="@Model.Oeil" class="rse-edit">
+                                <input type="hidden" name="id" value="@e.Id" /><input type="hidden" name="version" value="@e.Version" />
+                                <label>Date<input name="date" value="@e.DateText" maxlength="40" /></label>
+                                <label>Œil<select name="eye">@foreach (var (code, label) in eyes) { <option value="@code" selected="@(ResumeEditModel.EyeCode(e.Eye) == code)">@label</option> }</select></label>
+                                <label class="wide">Texte<textarea name="text" rows="@Math.Clamp(e.Text.Split('\n').Length + 1, 3, 20)" required maxlength="20000">@e.Text</textarea></label>
+                                <button type="submit">Enregistrer</button>
+                                <a href="?Patient=@id&Oeil=@Model.Oeil#e@(e.Id)">Annuler</a>
+                            </form>
+                        }
+                        else
+                        {
+                            <span class="d">@(e.DateText.Length > 0 ? e.DateText : "—")@(e.Approximate ? " ≈" : "")</span>
+                            <span class="t">@e.Text</span>
+                            <span class="meta">@ResumeView.EyeLabel(e.Eye) · @e.Source@(e.Version > 1 ? $" · modifiée par {e.UpdatedBy} le {e.UpdatedUtc.ToLocalTime():dd/MM/yy HH:mm}" : "")
+                                <a href="?Patient=@id&Oeil=@Model.Oeil&Edit=@e.Id#e@(e.Id)">modifier</a>
+                                <form method="post" asp-page-handler="Delete" asp-route-Patient="@id" asp-route-Oeil="@Model.Oeil" class="inline">
+                                    <input type="hidden" name="id" value="@e.Id" /><input type="hidden" name="version" value="@e.Version" />
+                                    <button type="submit" class="link" onclick="return confirm('Supprimer cette ligne du résumé EyeChat ? (StudioV n\'est pas touché)')">supprimer</button>
+                                </form></span>
+                        }
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+</section>
+<style>
+.rse-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.rse-tabs a{padding:6px 12px;border-radius:16px;border:1px solid var(--border,#d0d4da);text-decoration:none}
+.rse-tabs a.on{background:var(--accent,#2b6cb0);color:#fff;border-color:transparent}
+.rse-list{list-style:none;padding:0;margin:0}
+.rse-list>li{padding:6px 8px;border-left:4px solid #999;margin:4px 0;white-space:pre-wrap}
+.rse-list .d{font-weight:600;font-variant-numeric:tabular-nums;margin-right:6px}
+.rse-list .meta{display:block;font-size:.8em;opacity:.75;white-space:normal}
+.rse-list .meta a,.rse-list .meta button.link{margin-left:8px}
+.eye-od{border-left-color:#2b6cb0 !important}.eye-og{border-left-color:#dd6b20 !important}.eye-odg{border-left-color:#805ad5 !important}
+form.inline{display:inline}button.link{background:none;border:none;padding:0;color:var(--accent,#2b6cb0);text-decoration:underline;cursor:pointer;font:inherit}
+.rse-edit{display:grid;grid-template-columns:200px 140px;gap:8px;align-items:end;white-space:normal}
+.rse-edit .wide{grid-column:1 / -1}.rse-edit textarea{width:100%;font:13px/1.4 Consolas,"Cascadia Mono",monospace}
+@@media (max-width:600px){.rse-edit{grid-template-columns:1fr}}
+</style>

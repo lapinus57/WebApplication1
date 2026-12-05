@@ -13,7 +13,7 @@ namespace Serveur.Pages;
 /// sur les vrais RSE copiés sur le serveur, sans en choisir une. Lecture seule : rien n'est modifié.
 /// </summary>
 [Authorize]
-public sealed class ResumeApercuModel(ResumeStore store) : PageModel
+public sealed class ResumeApercuModel(ResumeStore store, ResumeBook book) : PageModel
 {
     [BindProperty(SupportsGet = true)] public int? Patient { get; set; }
     [BindProperty(SupportsGet = true)] public string Vue { get; set; } = "C";
@@ -30,6 +30,8 @@ public sealed class ResumeApercuModel(ResumeStore store) : PageModel
     public List<(int Patient, long Characters, int PostIts)> Longest { get; private set; } = new();
     public string Text { get; private set; } = "";
     public int PostItCount { get; private set; }
+    /// <summary>Affiche le résumé EyeChat (modifiable) plutôt que les RSE bruts.</summary>
+    public bool FromBook { get; private set; }
     public ParsedResume? Resume { get; private set; }
 
     public void OnGet()
@@ -38,12 +40,22 @@ public sealed class ResumeApercuModel(ResumeStore store) : PageModel
         var rseColor = store.Settings().RseColor;
         Longest = store.LongestRse(rseColor);
         if (Patient is not int id || id <= 0) return;
+        // Résumé tenu par EyeChat s'il existe (entrées modifiées), sinon les RSE de StudioV lus tels quels.
+        if (book.Exists(id))
+        {
+            var entries = book.Entries(id);
+            FromBook = true;
+            PostItCount = entries.Count;
+            Resume = ResumeView.FromEntries(entries.Select(e => e.ToView()));
+            Text = string.Join("\n", Resume.Lines);
+            return;
+        }
         var all = store.For(id);
         var rse = all.Where(p => p.Color == rseColor).ToList();
         var shown = (rse.Count > 0 ? rse : all).OrderBy(p => p.Date ?? DateTime.MinValue).ThenBy(p => p.NumPI).ToList();
         PostItCount = shown.Count;
         Text = string.Join("\n\n", shown.Select(p => p.Text.Trim()));
-        Resume = ResumeView.Parse(Text);
+        Resume = ResumeView.ParseMany(shown.Select(p => p.Text));
     }
 
     public string Link(string? vue = null, string? onglet = null, string[]? yeux = null, string? theme = null, string? q = null)

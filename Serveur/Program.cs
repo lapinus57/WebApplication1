@@ -169,6 +169,9 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<ChatServeur.SmsMai
 builder.Services.AddSingleton(new ChatServeur.Families.FamilyStore(Path.Combine(dbFolder, "families.db")));
 // Post-it de StudioV (résumés) importés d'un fichier copie de tPostIT : data\resumes.db. La base de StudioV n'est jamais modifiée.
 builder.Services.AddSingleton(new ChatServeur.Resumes.ResumeStore(Path.Combine(dbFolder, "resumes.db")));
+// Résumé tenu par EyeChat (une entrée par date, modifiable), dans la même base resumes.db.
+builder.Services.AddSingleton(p => new ChatServeur.Resumes.ResumeBook(p.GetRequiredService<ChatServeur.Resumes.ResumeStore>()));
+builder.Services.AddScoped<ChatServeur.Resumes.IResumeConsultationSource, ChatServeur.Resumes.ResumeConsultations>();
 builder.Services.AddSingleton(new ChatServeur.Ideas.IdeaStore(Path.Combine(dbFolder, "ideas.db")));
 builder.Services.AddScoped<ChatServeur.Resumes.IResumeSource, ChatServeur.Resumes.AccessResumeSource>();
 builder.Services.AddSingleton<ChatServeur.Families.FamilyRebuild>();

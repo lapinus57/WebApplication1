@@ -69,6 +69,9 @@ public sealed class ResumeStore
         }
     }
 
+    /// <summary>Même base (resumes.db) pour le résumé modifiable (<see cref="ResumeBook"/>).</summary>
+    internal SqliteConnection OpenConnection() => Open();
+
     private SqliteConnection Open() { var c = new SqliteConnection(_connectionString); c.Open(); return c; }
     private static string U(DateTime utc) => utc.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
     private static DateTime P(string s) => DateTime.Parse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);

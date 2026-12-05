@@ -47,7 +47,8 @@
         else
         {
             <section class="registry-card rse">
-                <h2>Résumé · patient @id <small class="registry-help">@Model.PostItCount post-it · @r.Entries.Count lignes reconnues · @r.Lines.Count lignes de texte</small></h2>
+                <h2>Résumé · patient @id <small class="registry-help">@(Model.FromBook ? $"résumé EyeChat · {r.Entries.Count} lignes" : $"{Model.PostItCount} post-it RSE · {r.Entries.Count} lignes reconnues · {r.Lines.Count} lignes de texte")</small>
+                    <a class="registry-help" href="/Resumes/Patient?Patient=@id">@(Model.FromBook ? "modifier" : "créer le résumé EyeChat (modifiable)")</a></h2>
                 @if (r.Duplicates > 0)
                 {
                     <p class="registry-notice">@r.Duplicates ligne(s) en double masquée(s) (même date, même texte)@(Model.PostItCount > 1 ? $" : les {Model.PostItCount} post-it RSE de ce patient se recopient sans doute en partie" : "").

@@ -237,6 +237,8 @@ try
     builder.Services.AddScoped<ChatServeur.Diagnostics.DiagnosticChecks>();
     builder.Services.AddSingleton(new ChatServeur.Resumes.ResumeStore(Path.Combine(folder, "resumes-page.db")));
     builder.Services.AddSingleton<ChatServeur.Resumes.IResumeSource>(new FakeResumes());
+    builder.Services.AddSingleton(p => new ChatServeur.Resumes.ResumeBook(p.GetRequiredService<ChatServeur.Resumes.ResumeStore>()));
+    builder.Services.AddSingleton<ChatServeur.Resumes.IResumeConsultationSource>(new FakeConsultations());
     var app = builder.Build();
     using (var scope = app.Services.CreateScope())
         scope.ServiceProvider.GetRequiredService<ChatServeur.ChatDbContext>().Database.EnsureCreated();
@@ -674,6 +676,48 @@ try
     Check(filtered.Contains("2 lignes affichées") && filtered.Contains("ectropion"), "Aperçu B : filtre œil et thème");
     var longest = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Resumes/Apercu"));
     Check(longest.Contains("href=\"?Patient=99&Vue=C\""), "Aperçu : patients aux RSE les plus longs proposés");
+    // Résumé EyeChat modifiable : création depuis les RSE, modification, conflit, suppression, reprise, saisie, pachymétrie.
+    var book = app.Services.GetRequiredService<ChatServeur.Resumes.ResumeBook>();
+    async Task<string> PostResume(string handler, string page, params (string Key, string Value)[] fields)
+    {
+        var form = new List<KeyValuePair<string, string>> { new("__RequestVerificationToken", Token(page)) };
+        form.AddRange(fields.Select(f => new KeyValuePair<string, string>(f.Key, f.Value)));
+        return System.Net.WebUtility.HtmlDecode(await (await http.PostAsync($"/Resumes/Patient?Patient=99&handler={handler}", new FormUrlEncodedContent(form))).Content.ReadAsStringAsync());
+    }
+    var editPage = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Resumes/Patient?Patient=99"));
+    Check(editPage.Contains("Créer le résumé depuis les RSE StudioV") && editPage.Contains("Pas encore de résumé EyeChat"), "Résumé EyeChat : pas encore créé");
+    var created = await PostResume("Sync", editPage);
+    var expectedLines = ChatServeur.Resumes.ResumeView.Parse(fictive).Entries.Count;
+    Check(created.Contains($"Résumé EyeChat créé : {expectedLines} ligne(s)") && book.Entries(99).Count == expectedLines && created.Contains("Reprendre les nouveautés"),
+        "Résumé EyeChat : créé depuis les RSE StudioV, une ligne par date");
+    Check((await PostResume("Sync", created)).Contains($"Rien de nouveau dans les RSE de StudioV ({expectedLines} ligne(s) déjà reprises)"), "Résumé EyeChat : reprise sans doublon");
+    var ectropion = book.Entries(99).Single(e => e.Text.Contains("ectropion"));
+    var savedLine = await PostResume("Save", created, ("id", ectropion.Id.ToString()), ("version", ectropion.Version.ToString()), ("date", "18/12/24"), ("eye", "OD"), ("text", "Opéré ectropion OD Dr B., bon résultat"));
+    var after = book.Entries(99).Single(e => e.Id == ectropion.Id);
+    Check(savedLine.Contains("Ligne modifiée.") && after is { Version: 2, DateText: "18/12/24", Text: "Opéré ectropion OD Dr B., bon résultat" } && after.Date == new DateTime(2024, 12, 18)
+        && savedLine.Contains("modifiée par"), "Résumé EyeChat : ligne modifiée (date et texte), auteur noté");
+    var conflict = await PostResume("Save", savedLine, ("id", ectropion.Id.ToString()), ("version", "1"), ("date", ""), ("eye", "OD"), ("text", "autre poste"));
+    Check(conflict.Contains("modifiée ou supprimée entre-temps") && book.Entries(99).Single(e => e.Id == ectropion.Id).Text.Contains("bon résultat"), "Résumé EyeChat : modification concurrente refusée");
+    var badDate = await PostResume("Add", savedLine, ("date", "un jour"), ("eye", "OG"), ("text", "Texte à garder"));
+    Check(badDate.Contains("Date « un jour » non comprise") && badDate.Contains("Texte à garder"), "Résumé EyeChat : date incomprise refusée, saisie gardée");
+    var addedLine = await PostResume("Add", savedLine, ("date", "nov 2026"), ("eye", "OG"), ("text", "Champ visuel OG stable"));
+    Check(addedLine.Contains("Ligne ajoutée.") && book.Entries(99).Any(e => e is { Text: "Champ visuel OG stable", Approximate: true, Source: "Saisie", Eye: ChatServeur.Resumes.ResumeEye.Left }),
+        "Résumé EyeChat : ligne saisie ajoutée");
+    var cataractLine = book.Entries(99).Single(e => e.Text.Contains("CATARACTE"));
+    var deleted = await PostResume("Delete", addedLine, ("id", cataractLine.Id.ToString()), ("version", cataractLine.Version.ToString()));
+    Check(deleted.Contains("Ligne supprimée.") && !book.Entries(99).Any(e => e.Text.Contains("CATARACTE")), "Résumé EyeChat : ligne supprimée");
+    await resumeStore.UpsertAsync(new[] { new ChatServeur.Resumes.StudioPostIt(503, 99, new DateTime(2026, 6, 1), 12648392, "printemps 2003 : Opéré CATARACTE OD\n03/06/26 : OCT OD stable") }, 12648392);
+    var resync = await PostResume("Sync", deleted);
+    Check(resync.Contains("1 nouvelle(s) ligne(s) reprise(s)") && book.Entries(99).Any(e => e.Text == "OCT OD stable") && !book.Entries(99).Any(e => e.Text.Contains("CATARACTE"))
+        && book.Entries(99).Single(e => e.Id == ectropion.Id).Text.Contains("bon résultat"),
+        "Résumé EyeChat : seule la nouveauté du RSE est reprise (ni la ligne supprimée, ni écrasement)");
+    var pachy = await PostResume("Pachymetry", resync);
+    Check(pachy.Contains("1 pachymétrie(s) trouvée(s) dans les consultations, 1 ajoutée(s)") && book.Entries(99).Any(e => e.Source == "Pachymétrie" && e.Text.Contains("OD 550 µm (TO brute 17 → corrigée 16)") && e.DateText == "02/05/25"),
+        "Résumé EyeChat : pachymétrie des consultations ajoutée");
+    Check((await PostResume("Pachymetry", pachy)).Contains("0 ajoutée(s) au résumé (1 déjà là)"), "Résumé EyeChat : pachymétrie pas ajoutée deux fois");
+    var fromBook = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/Resumes/Apercu?Patient=99&Vue=A&Onglet=OD"));
+    Check(fromBook.Contains("résumé EyeChat") && fromBook.Contains("bon résultat") && !fromBook.Contains("CATARACTE") && fromBook.Contains("OCT OD stable"),
+        "Aperçu : utilise le résumé EyeChat (modifications comprises)");
     // Page Tri des post-it : groupes du fichier copie, décision « inutiles » puis « utiles ».
     var triPage = System.Net.WebUtility.HtmlDecode(await http.GetStringAsync("/TriPostIt"));
     Check(triPage.Contains("<strong>3</strong> post-it à trier") && triPage.Contains("value=\"rappeler\"") && triPage.Contains("value=\"sans patient\"") && triPage.Contains("value=\"(vide)\""),
@@ -712,6 +756,15 @@ sealed class TestAuth(Microsoft.Extensions.Options.IOptionsMonitor<Microsoft.Asp
         return Task.FromResult(Microsoft.AspNetCore.Authentication.AuthenticateResult.Success(
             new Microsoft.AspNetCore.Authentication.AuthenticationTicket(new System.Security.Claims.ClaimsPrincipal(identity), "test")));
     }
+}
+
+sealed class FakeConsultations : ChatServeur.Resumes.IResumeConsultationSource
+{
+    public IReadOnlyList<EyeChat.Fundus.FoConsultation> Read(int patient, CancellationToken ct) => new[]
+    {
+        new EyeChat.Fundus.FoConsultation("c1", new DateTime(2025, 5, 2), "RAS", "Pachymétrie :\nOD = 550 µm (TO Brute = 17) -> 16\nOG = 548 µm (TO Brute = 15) -> 14"),
+        new EyeChat.Fundus.FoConsultation("c2", new DateTime(2025, 9, 1), "Contrôle", "AV 10/10"),
+    };
 }
 
 sealed class FakeResumes : ChatServeur.Resumes.IResumeSource
