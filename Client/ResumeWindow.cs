@@ -249,8 +249,20 @@ namespace Client
             var eye = new ComboBox { Header = "Œil", Width = 110 };
             foreach (var (_, label) in Eyes) eye.Items.Add(label);
             eye.SelectedIndex = Math.Max(0, Array.FindIndex(Eyes, e => e.Code == line.Eye));
-            var text = new TextBox { Text = ToBox(line.Text), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 120, MaxHeight = 420 };
+            var boxText = ToBox(line.Text);
+            var lineCount = boxText.Split('\r').Length;
+            // Hauteur donnée d'après le nombre de lignes (sinon la zone pouvait n'en montrer qu'une), défilement au-delà.
+            var text = new TextBox
+            {
+                Text = boxText, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontSize = 13,
+                Height = Math.Clamp(28 + lineCount * 20, 120, 460),
+            };
             ScrollViewer.SetVerticalScrollBarVisibility(text, ScrollBarVisibility.Auto);
+            // Contrôle : ce que la zone contient vraiment (nombres seulement).
+            var check = new TextBlock { FontSize = 10.5, Opacity = 0.6 };
+            void Count() => check.Text = $"{text.Text.Split('\r').Length} ligne(s), {text.Text.Length} caractères (ligne enregistrée : {lineCount} ligne(s), {line.Text.Length} caractères)";
+            text.TextChanged += (_, _) => Count();
+            Count();
             var save = new Button { Content = "Enregistrer" };
             save.Click += async (_, _) => await RunAsync(c => c.InvokeAsync<ResumeSheet>("ResumeUpdate", PatientId, line.Id, line.Version, date.Text,
                 Eyes[Math.Max(0, eye.SelectedIndex)].Code, FromBox(text.Text)));
@@ -273,6 +285,7 @@ namespace Client
             var stack = new StackPanel { Spacing = 4 };
             stack.Children.Add(head);
             stack.Children.Add(text);
+            stack.Children.Add(check);
             stack.Children.Add(buttons);
             return new Border
             {
