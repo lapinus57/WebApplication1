@@ -97,19 +97,23 @@ namespace EyeChat.SmsMail
             return letters.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
         }
 
-        /// <summary>« 2 » : on ne fixe pas le rendez-vous, il ne peut donc pas être suivi de « ok ».</summary>
+        /// <summary>
+        /// « 2 » (ou « 2 ans ») : contrôle dans 2 ans, le rendez-vous n'est pas fixé, il ne peut donc pas être suivi de « ok ».
+        /// Tous les autres délais (« 2 sem », « 2 mois », « 1,5 an »…) se fixent.
+        /// </summary>
         public static bool CanBeFixed(string? delay)
         {
             var d = (delay ?? string.Empty).Trim();
-            return d.Length > 0 && d != "2";
+            if (d.EndsWith("ok", StringComparison.OrdinalIgnoreCase)) d = d[..^2].Trim();
+            return d.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(d, @"^2\s*(a|an|ans)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         }
 
-        /// <summary>Nombre de rendez-vous qu'il faut avoir pris : « 6-1 » → 2, « 4-8-12 » → 3, « 1,5 » → 1.</summary>
+        /// <summary>Nombre de rendez-vous qu'il faut avoir pris : « 6-1 » → 2, « 4-8-12 » → 3, « 3+3 mois » → 2, « 1,5 » ou « 4/6 mois » → 1.</summary>
         public static int ExpectedAppointments(string? delay)
         {
             var d = (delay ?? string.Empty).Trim();
             if (d.EndsWith("ok", StringComparison.OrdinalIgnoreCase)) d = d[..^2];
-            return Math.Max(1, d.Split('-', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length);
+            return Math.Max(1, d.Split(new[] { '-', '+' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length);
         }
 
         public bool IsEmpty => Cotation.Trim().Length == 0 && Delay.Trim().Length == 0 && Ordo.Trim().Length == 0 && Comment.Trim().Length == 0;

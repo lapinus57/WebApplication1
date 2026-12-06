@@ -717,6 +717,11 @@ try
     Check(named.Members.Single().Name == "Léa MARTIN" && unknown.Members.Single().Name == "36991",
         "Post-it du jour : patient sans RDV ni famille nommé d'après le registre (numéro seulement s'il est inconnu)");
 
+    Check(!EyeChat.SmsMail.DayPostItLine.CanBeFixed("2") && !EyeChat.SmsMail.DayPostItLine.CanBeFixed("2 ans") && !EyeChat.SmsMail.DayPostItLine.CanBeFixed("2 an")
+        && EyeChat.SmsMail.DayPostItLine.CanBeFixed("2 sem") && EyeChat.SmsMail.DayPostItLine.CanBeFixed("2 mois") && EyeChat.SmsMail.DayPostItLine.CanBeFixed("1,5 an")
+        && EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("3+3 mois") == 2 && EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("4/6 mois") == 1,
+        "Post-it : seul « 2 ans » n'est jamais fixé ; « 3+3 mois » attend 2 RDV");
+
     // 12 bis. Note vidée alors que le post-it a des lignes : seule la note est vidée, le post-it reste (la croix l'effaçait).
     await secretariat.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 900, Cotation = "CS" }, new List<int>());
     var withLine = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 900);
