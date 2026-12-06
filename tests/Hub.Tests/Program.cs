@@ -702,6 +702,21 @@ try
     Check((await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 602)).Members.Single().PatientId == 602
         && (await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 601)).Text == "", "Membre retiré avant la première saisie : pas dans le post-it");
 
+    // 12 ter. Patient sans RDV ce jour-là et hors famille : son nom vient du registre des patients (pas son numéro seul).
+    using (var regScope = app.Services.CreateScope())
+    {
+        var regDb = regScope.ServiceProvider.GetRequiredService<ChatDbContext>();
+        regDb.PatientRegistry.Add(new ChatServeur.Registry.PatientRegistryEntry
+        {
+            SourceKey = "test", AccessPatientId = "36990", LastName = "MARTIN", FirstName = "Léa", SearchName = "martin lea 36990", IsActive = true, ImportedUtc = DateTime.UtcNow
+        });
+        await regDb.SaveChangesAsync();
+    }
+    var named = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 36990);
+    var unknown = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 36991);
+    Check(named.Members.Single().Name == "Léa MARTIN" && unknown.Members.Single().Name == "36991",
+        "Post-it du jour : patient sans RDV ni famille nommé d'après le registre (numéro seulement s'il est inconnu)");
+
     // 12 bis. Note vidée alors que le post-it a des lignes : seule la note est vidée, le post-it reste (la croix l'effaçait).
     await secretariat.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 900, Cotation = "CS" }, new List<int>());
     var withLine = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 900);

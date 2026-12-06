@@ -56,17 +56,60 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
         return rows;
     }
 
+    /// <summary>
+    /// Noms trouvés dans le registre des patients (copie des fiches de StudioV sur le serveur), pour ceux qui n'ont pas de
+    /// rendez-vous ce jour-là et ne sont dans aucune famille : sans cela, seul leur numéro s'affichait sur le post-it.
+    /// </summary>
+    private Dictionary<int, string> RegistryNames(IEnumerable<int> ids)
+    {
+        var keys = ids.Where(i => i > 0).Distinct().Select(i => i.ToString(CultureInfo.InvariantCulture)).ToList();
+        var result = new Dictionary<int, string>();
+        if (keys.Count == 0) return result;
+        try
+        {
+            using var scope = scopes.CreateScope();
+            var db = scope.ServiceProvider.GetService<ChatServeur.ChatDbContext>();
+            if (db == null) return result;
+            var rows = db.PatientRegistry.Where(p => keys.Contains(p.AccessPatientId))
+                .Select(p => new { p.AccessPatientId, p.FirstName, p.LastName, p.IsActive, p.ImportedUtc }).ToList();
+            foreach (var g in rows.GroupBy(p => p.AccessPatientId))
+            {
+                var best = g.OrderByDescending(p => p.IsActive).ThenByDescending(p => p.ImportedUtc).First();
+                var name = $"{best.FirstName} {best.LastName}".Trim();
+                if (name.Length > 0 && int.TryParse(g.Key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)) result[id] = name;
+            }
+        }
+        catch (Exception ex)
+        {
+            ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Error, "postit.noms-registre", EyeChat.Telemetry.TelemetryScrub.Error(ex));
+        }
+        return result;
+    }
+
+    private static bool IsNumberOnly(string name, int id) => string.IsNullOrWhiteSpace(name) || name.Trim() == id.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Remplace les noms manquants (numéro seul) par ceux du registre.</summary>
+    private void FillNames(IEnumerable<DayPostItMember> members)
+    {
+        var missing = members.Where(m => IsNumberOnly(m.Name, m.PatientId)).ToList();
+        if (missing.Count == 0) return;
+        var names = RegistryNames(missing.Select(m => m.PatientId));
+        foreach (var m in missing) if (names.TryGetValue(m.PatientId, out var n)) m.Name = n;
+    }
+
     /// <summary>Famille du patient (ou le patient seul), avec les noms connus.</summary>
     private List<DayPostItMember> Family(int patientId, IReadOnlyList<RdvInfo> today)
     {
         var membership = families.Memberships(new[] { patientId }).FirstOrDefault();
         var stored = membership != null ? families.Families(number: membership.FamilyNumber).FirstOrDefault() : null;
         var ids = membership?.Members.Count > 0 ? membership.Members : new List<int> { patientId };
-        return ids.Select(id => new DayPostItMember
+        var members = ids.Select(id => new DayPostItMember
         {
             PatientId = id,
             Name = today.FirstOrDefault(r => r.Id == id) is { } r ? $"{r.Prenom} {r.Nom}".Trim() : stored?.NameOf(id) ?? id.ToString(CultureInfo.InvariantCulture),
         }).ToList();
+        FillNames(members);
+        return members;
     }
 
     private static void AddTimes(DayPostIt note, IReadOnlyList<RdvInfo> today)
@@ -87,6 +130,10 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
         var today = await TodayAsync(day.Date);
         var note = store.Find(patientId, day.Date) ?? new DayPostIt { PatientId = patientId, Day = day.Date, Members = Family(patientId, today) };
         AddTimes(note, today);
+        FillNames(note.Members);
+        // Lignes enregistrées avec le numéro seul (avant que le nom soit connu) : affichées avec le nom.
+        foreach (var l in note.Lines.Where(l => IsNumberOnly(l.Name, l.PatientId)))
+            if (note.Members.FirstOrDefault(m => m.PatientId == l.PatientId && !IsNumberOnly(m.Name, m.PatientId)) is { } known) l.Name = known.Name;
         return note;
     }
 
@@ -152,7 +199,8 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
         if (personId <= 0 || personId == patientId) throw new InvalidOperationException("Personne inconnue.");
         var today = await TodayAsync(day.Date);
         var rdv = today.FirstOrDefault(r => r.Id == personId);
-        var name = rdv != null ? $"{rdv.Prenom} {rdv.Nom}".Trim() : personId.ToString(CultureInfo.InvariantCulture);
+        var name = rdv != null ? $"{rdv.Prenom} {rdv.Nom}".Trim() : "";
+        if (name.Length == 0) name = RegistryNames(new[] { personId }).TryGetValue(personId, out var n) ? n : personId.ToString(CultureInfo.InvariantCulture);
         return await store.AddPersonAsync(day.Date, patientId, new DayPostItMember { PatientId = personId, Name = name }, author, Family(patientId, today));
     }
 
