@@ -33,8 +33,8 @@
                 </Grid>
                 <Grid ColumnSpacing="6">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="80" />
-                        <ColumnDefinition Width="90" />
+                        <ColumnDefinition Width="150" />
+                        <ColumnDefinition Width="105" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
@@ -45,11 +45,14 @@
                     <TextBox x:Name="OrdoBox" Grid.Column="3" Header="Ordonnance" TextChanged="Line_TextChanged" />
                 </Grid>
                 <StackPanel x:Name="CotationShortcuts" Orientation="Horizontal" Spacing="3" />
-                <StackPanel Orientation="Horizontal" Spacing="4">
-                    <StackPanel x:Name="DelayShortcuts" Orientation="Horizontal" Spacing="3" />
-                    <Border Width="10" />
-                    <StackPanel x:Name="OrdoShortcuts" Orientation="Horizontal" Spacing="3" />
-                </StackPanel>
+                <!-- Prochain RDV : une rangée par unité (jours, semaines, mois, ans), un clic écrit « 3j », « 2sem », « 4mois », « 1an »… -->
+                <Grid x:Name="DelayShortcuts" ColumnSpacing="6" RowSpacing="3">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="62" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                </Grid>
+                <StackPanel x:Name="OrdoShortcuts" Orientation="Horizontal" Spacing="3" />
                 <TextBox x:Name="CommentBox" Header="Commentaire" TextWrapping="Wrap" AcceptsReturn="True" MaxLength="300" TextChanged="Line_TextChanged" />
             </StackPanel>
         </Border>
@@ -59,8 +62,10 @@
             <StackPanel Spacing="4">
                 <!-- Une ligne par patient, chacune avec « Corriger » (les secrétaires corrigent sans ouvrir le dossier). -->
                 <StackPanel x:Name="FamilyLinesPanel" Spacing="2" />
-                <!-- Prochains RDV de chacun : bleu déjà fixé, vert fixé aujourd'hui. -->
-                <TextBlock x:Name="AppointmentsText" TextWrapping="Wrap" FontSize="13" Foreground="Black" IsTextSelectionEnabled="True" Visibility="Collapsed" />
+                <!-- Prochains RDV de chacun, en pastilles bien lisibles : bleu déjà fixé, vert fixé aujourd'hui. -->
+                <Border x:Name="AppointmentsBox" Background="White" BorderBrush="#E5DCA0" BorderThickness="1" CornerRadius="6" Padding="10,8,10,8" Visibility="Collapsed">
+                    <StackPanel x:Name="AppointmentsPanel" Spacing="4" />
+                </Border>
                 <TextBox x:Name="NoteText" Header="Note pour la famille" AcceptsReturn="True" TextWrapping="Wrap" FontSize="14"
                          Background="Transparent" BorderThickness="0" Foreground="Black"
                          TextChanged="NoteText_TextChanged" LostFocus="NoteText_LostFocus" />

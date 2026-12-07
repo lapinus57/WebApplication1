@@ -61,14 +61,30 @@ namespace Client
                 presenter.IsMaximizable = false;
                 presenter.IsMinimizable = true; // la croix réduit le post-it dans la barre des tâches
             }
-            _appWindow.Resize(new Windows.Graphics.SizeInt32(470, 500));
+            _appWindow.Resize(new Windows.Graphics.SizeInt32(520, 640));
             var area = DisplayArea.GetFromWindowId(id, DisplayAreaFallback.Primary).WorkArea;
-            _appWindow.Move(new Windows.Graphics.PointInt32(area.X + area.Width - 490, area.Y + 20));
+            _appWindow.Move(new Windows.Graphics.PointInt32(area.X + area.Width - 540, area.Y + 20));
             // Raccourcis : ils remplissent les champs, qui restent en saisie libre.
             foreach (var cotation in DayPostItLine.CommonCotations)
                 CotationShortcuts.Children.Add(Shortcut(cotation, () => CotationBox.Text = Toggle(CotationBox.Text, cotation)));
-            foreach (var delay in DayPostItLine.CommonDelays)
-                DelayShortcuts.Children.Add(Shortcut(delay, () => { DelayBox.Text = delay; }));
+            for (var row = 0; row < DayPostItLine.DelayRows.Length; row++)
+            {
+                var (unit, values) = DayPostItLine.DelayRows[row];
+                DelayShortcuts.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                var label = new TextBlock { Text = unit, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 0x44, 0x44, 0x44)), VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetRow(label, row);
+                DelayShortcuts.Children.Add(label);
+                var buttons = new Controls.WrapPanel { HorizontalSpacing = 3, VerticalSpacing = 3 };
+                foreach (var (text, written) in values)
+                {
+                    var button = Shortcut(text, () => { DelayBox.Text = written; });
+                    ToolTipService.SetToolTip(button, written);
+                    buttons.Children.Add(button);
+                }
+                Grid.SetRow(buttons, row);
+                Grid.SetColumn(buttons, 1);
+                DelayShortcuts.Children.Add(buttons);
+            }
             foreach (var ordo in DayPostItLine.Ordonnances)
                 OrdoShortcuts.Children.Add(Shortcut(ordo, () => OrdoBox.Text = Toggle(OrdoBox.Text, ordo)));
             ApplyMode();
@@ -607,39 +623,50 @@ namespace Client
         /// </summary>
         private void ShowAppointments()
         {
-            AppointmentsText.Inlines.Clear();
-            if (_note == null || _appointmentsFor != _note.PatientId) { AppointmentsText.Visibility = Visibility.Collapsed; return; }
+            AppointmentsPanel.Children.Clear();
+            if (_note == null || _appointmentsFor != _note.PatientId) { AppointmentsBox.Visibility = Visibility.Collapsed; return; }
             var fr = CultureInfo.GetCultureInfo("fr-FR");
             var people = _note.Members
                 .Where(m => m.AppointmentTime.HasValue || _note.Lines.Any(l => l.PatientId == m.PatientId && !l.IsEmpty) || _appointments.Any(a => a.PatientId == m.PatientId))
                 .OrderBy(m => m.PatientId == _note.PatientId ? 0 : 1).ToList();
-            if (people.Count == 0) { AppointmentsText.Visibility = Visibility.Collapsed; return; }
-            Microsoft.UI.Xaml.Documents.Run R(string text, Windows.UI.Color? color = null, bool bold = false)
-            {
-                var run = new Microsoft.UI.Xaml.Documents.Run { Text = text, FontWeight = bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal };
-                if (color is { } c) run.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(c);
-                return run;
-            }
-            var inlines = AppointmentsText.Inlines;
-            inlines.Add(R("Prochains RDV  ", bold: true));
-            inlines.Add(R("● déjà fixé", AlreadyFixedColor));
-            inlines.Add(R("   "));
-            inlines.Add(R("● fixé aujourd'hui", FixedTodayColor, bold: true));
+            if (people.Count == 0) { AppointmentsBox.Visibility = Visibility.Collapsed; return; }
+            Microsoft.UI.Xaml.Media.SolidColorBrush B(Windows.UI.Color c) => new(c);
+            var black = B(Windows.UI.Color.FromArgb(255, 0x1A, 0x1A, 0x1A));
+            AppointmentsPanel.Children.Add(new TextBlock { Text = "Prochains RDV", FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = black });
             foreach (var person in people)
             {
-                inlines.Add(new Microsoft.UI.Xaml.Documents.LineBreak());
-                inlines.Add(R(person.Name + " : ", bold: true));
+                AppointmentsPanel.Children.Add(new TextBlock { Text = person.Name, FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = black, Margin = new Thickness(0, 4, 0, 0), IsTextSelectionEnabled = true });
                 var mine = _appointments.Where(a => a.PatientId == person.PatientId).OrderBy(a => a.Start).ToList();
-                if (mine.Count == 0) { inlines.Add(R("aucun RDV à venir", Windows.UI.Color.FromArgb(255, 0x6B, 0x6B, 0x6B))); continue; }
-                for (var i = 0; i < mine.Count; i++)
+                if (mine.Count == 0)
                 {
-                    if (i > 0) inlines.Add(R(" · "));
-                    var a = mine[i];
-                    var text = a.Start.ToString(a.Start.TimeOfDay == TimeSpan.Zero ? "ddd d MMM yyyy" : "ddd d MMM yyyy HH:mm", fr);
-                    inlines.Add(R(text, a.FixedToday ? FixedTodayColor : AlreadyFixedColor, a.FixedToday));
+                    AppointmentsPanel.Children.Add(new TextBlock { Text = "aucun RDV à venir", FontSize = 14, Foreground = B(Windows.UI.Color.FromArgb(255, 0x6B, 0x6B, 0x6B)) });
+                    continue;
                 }
+                var pills = new Controls.WrapPanel { HorizontalSpacing = 6, VerticalSpacing = 6 };
+                foreach (var a in mine)
+                {
+                    var today = a.FixedToday;
+                    var text = a.Start.ToString(a.Start.TimeOfDay == TimeSpan.Zero ? "ddd d MMM yyyy" : "ddd d MMM yyyy · HH:mm", fr);
+                    pills.Children.Add(new Border
+                    {
+                        Background = B(today ? Windows.UI.Color.FromArgb(255, 0xD1, 0xFA, 0xE5) : Windows.UI.Color.FromArgb(255, 0xDB, 0xEA, 0xFE)),
+                        BorderBrush = B(today ? Windows.UI.Color.FromArgb(255, 0x6E, 0xE7, 0xB7) : Windows.UI.Color.FromArgb(255, 0x93, 0xC5, 0xFD)),
+                        BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 4, 10, 4),
+                        Child = new TextBlock
+                        {
+                            Text = text, FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, IsTextSelectionEnabled = true,
+                            Foreground = B(today ? FixedTodayColor : AlreadyFixedColor),
+                        },
+                    });
+                }
+                AppointmentsPanel.Children.Add(pills);
             }
-            AppointmentsText.Visibility = Visibility.Visible;
+            var legend = new TextBlock { FontSize = 12, Margin = new Thickness(0, 4, 0, 0) };
+            legend.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "■ fixé aujourd'hui", Foreground = B(FixedTodayColor), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            legend.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "    " });
+            legend.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "■ déjà fixé", Foreground = B(AlreadyFixedColor), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            AppointmentsPanel.Children.Add(legend);
+            AppointmentsBox.Visibility = Visibility.Visible;
         }
 
         private async void CheckFixed_Click(object sender, RoutedEventArgs e)

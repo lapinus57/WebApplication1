@@ -54,8 +54,19 @@ namespace EyeChat.SmsMail
         public DateTime? UpdatedAt { get; set; }
 
         /// <summary>Raccourcis proposés ; le délai et l'ordonnance restent en saisie libre.</summary>
-        public static readonly string[] CommonCotations = { "CS", "OR", "CV", "V3F" };
-        public static readonly string[] CommonDelays = { "1", "1,5", "2", "6-1", "4-8-12" };
+        public static readonly string[] CommonCotations = { "CS", "OR", "CV", "V3F", "DE20" };
+
+        /// <summary>
+        /// Boutons du prochain RDV, une rangée par unité : (texte du bouton, texte écrit dans la case). « 2an » : contrôle dans
+        /// 2 ans, jamais fixé. « 6-1 » = 6 mois puis 1 an ; « 4-8-12 » = 4, 8 puis 12 mois ; « 3+3mois » = deux RDV à 3 mois.
+        /// </summary>
+        public static readonly (string Unit, (string Label, string Text)[] Values)[] DelayRows =
+        {
+            ("Jours", new[] { ("1", "1j"), ("2", "2j"), ("3", "3j"), ("4", "4j"), ("lun", "lun"), ("mar", "mar"), ("mer", "mer"), ("jeu", "jeu"), ("ven", "ven") }),
+            ("Semaines", new[] { ("1", "1sem"), ("1,5", "1,5sem"), ("2", "2sem"), ("3", "3sem"), ("4", "4sem") }),
+            ("Mois", new[] { ("1", "1mois"), ("1,5", "1,5mois"), ("2", "2mois"), ("3", "3mois"), ("4/6", "4/6mois"), ("3+3", "3+3mois"), ("6-1", "6-1"), ("4-8-12", "4-8-12") }),
+            ("Ans", new[] { ("1", "1an"), ("1,5", "1,5an"), ("2", "2an") }),
+        };
         public static readonly string[] Ordonnances = { "LUN", "LEN", "GOU" };
 
         /// <summary>Cotations d'un examen fait par l'orthoptiste : le patient doit être dans la liste des patients d'EyeChat.</summary>
