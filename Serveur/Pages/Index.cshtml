@@ -302,7 +302,9 @@
                         <input type="hidden" name="UserEdit.Id" value="@user.Id" />
                         <div class="managed-identity">
                             <span class="user-avatar">@(string.IsNullOrWhiteSpace(user.DisplayName) ? "?" : user.DisplayName[..1].ToUpperInvariant())</span>
-                            <span><strong>@user.Username</strong><small class="@(user.IsOnline ? "is-online-text" : "")">@(user.IsOnline ? "● En ligne" : "Hors ligne")</small></span>
+                            <span><strong>@(string.IsNullOrWhiteSpace(user.DisplayName) ? user.Username : user.DisplayName)</strong>
+                                <small title="Identifiant du compte : le nom saisi à la connexion sur le poste. Il ne change pas avec le nom affiché.">compte : @user.Username</small>
+                                <small class="@(user.IsOnline ? "is-online-text" : "")">@(user.IsOnline ? "● En ligne" : "Hors ligne")</small></span>
                         </div>
                         <label><span>Nom affiché</span><input name="UserEdit.DisplayName" value="@user.DisplayName" required maxlength="80" /></label>
                         <label><span>Salle</span><input value="@(string.IsNullOrWhiteSpace(user.Room) ? "—" : user.Room)" readonly disabled title="La salle dépend du poste où l'utilisateur est connecté" /></label>
