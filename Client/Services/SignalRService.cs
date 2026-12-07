@@ -1,4 +1,4 @@
-using Client.Models;
+﻿using Client.Models;
 using Client.Helpers;
 using Client;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -864,6 +864,12 @@ namespace Client.Services
                 {
                     PreparePatient(patient);
                     var existing = Patients.FirstOrDefault(p => p.Id == patient.Id);
+                    // Patient d'un autre jour (serveur ancien, « Désarchiver tout ») : jamais ajouté aux listes du jour.
+                    if (patient.HoldTime.Date != DateTime.Today)
+                    {
+                        if (existing != null) Patients.Remove(existing);
+                        return;
+                    }
                     if (existing != null)
                     {
                         var index = Patients.IndexOf(existing);

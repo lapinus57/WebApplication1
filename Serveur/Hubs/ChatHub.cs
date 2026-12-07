@@ -1,4 +1,4 @@
-using ChatServeur.Startup;
+﻿using ChatServeur.Startup;
 using System.Text.Json;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -1959,7 +1959,7 @@ namespace ChatServeur
             {
                 _db.Patients.UpdateRange(changed);
                 await _db.SaveChangesAsync();
-                foreach (var c in changed)
+                foreach (var c in changed.Where(c => c.HoldTime.Date == DateTime.Today)) // les postes n'affichent que le jour
                     await Clients.All.SendAsync("PatientUpdated", c);
             }
             //await Clients.All.SendAsync("ExamOptionsUpdated", options);
@@ -1995,7 +1995,7 @@ namespace ChatServeur
             {
                 _db.Patients.UpdateRange(changed);
                 await _db.SaveChangesAsync();
-                foreach (var c in changed)
+                foreach (var c in changed.Where(c => c.HoldTime.Date == DateTime.Today)) // les postes n'affichent que le jour
                     await Clients.All.SendAsync("PatientUpdated", c);
                 // No broadcast in silent mode
             }
@@ -2244,7 +2244,10 @@ namespace ChatServeur
 
         public async Task ArchiveTakenPatients()
         {
-            var patients = await _db.Patients.Where(p => p.IsTaken && !p.IsArchived).ToListAsync();
+            // Seulement les patients du jour : ceux des jours passés ne doivent jamais revenir dans les listes.
+            var today = DateTime.Today;
+            var tomorrow = today.AddDays(1);
+            var patients = await _db.Patients.Where(p => p.IsTaken && !p.IsArchived && p.HoldTime >= today && p.HoldTime < tomorrow).ToListAsync();
             if (patients.Any())
             {
                 foreach (var p in patients)
@@ -2261,7 +2264,10 @@ namespace ChatServeur
 
         public async Task UnarchiveAllPatients()
         {
-            var patients = await _db.Patients.Where(p => p.IsArchived).ToListAsync();
+            // Seulement les patients du jour : « Désarchiver tout » faisait revenir les patients des jours passés.
+            var today = DateTime.Today;
+            var tomorrow = today.AddDays(1);
+            var patients = await _db.Patients.Where(p => p.IsArchived && p.HoldTime >= today && p.HoldTime < tomorrow).ToListAsync();
             if (patients.Any())
             {
                 foreach (var p in patients)
