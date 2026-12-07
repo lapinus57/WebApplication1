@@ -1,4 +1,4 @@
-@page
+﻿@page
 @model Serveur.Pages.ConfigurationModel
 @using ChatServeur.Deployment
 @{
@@ -42,6 +42,15 @@
                    @string.Join(", ", Model.MissingKnown).</p>
                 <form method="post" asp-page-handler="AddKnownUsers"><button type="submit">Les ajouter à la configuration</button></form>
                 <p class="registry-help">Leurs initiales et raccourcis d'en-tête enregistrés sur le serveur sont repris ; le Secrétariat aussi.</p>
+            </div>
+        }
+        @if (Model.SecretariatDifferences.Count > 0 && !ChatServeur.Deployment.SecretariatPostes.Configured)
+        {
+            <div class="registry-notice" role="alert">
+                <p><strong>Secrétariat : la colonne ci-dessous n'est pas celle qu'utilise le serveur.</strong> Les messages du Secrétariat
+                   vont au groupe du serveur, où il manque ou reste :
+                   @string.Join(", ", Model.SecretariatDifferences.Select(d => d.User + (d.InConfig ? " (oui ici, absent du serveur)" : " (non ici, encore sur le serveur)"))).</p>
+                <form method="post" asp-page-handler="ApplySecretariat"><button type="submit">Appliquer la colonne Secrétariat au serveur</button></form>
             </div>
         }
         @if (c?.Users.Count > 0)

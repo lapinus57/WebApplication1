@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json;
 using ChatServeur;
 using ChatServeur.Deployment;
@@ -19,6 +19,8 @@ public sealed class ConfigurationModel(DeploymentConfigurationStore store, Deplo
     public string Notice { get; private set; } = "";
     /// <summary>Utilisateurs que les postes affichent (connus du serveur) mais absents de la configuration.</summary>
     public List<string> MissingKnown { get; private set; } = new();
+    /// <summary>Comptes dont la colonne « Secrétariat » n'est pas celle qu'utilise le serveur pour envoyer les messages.</summary>
+    public List<(string User, bool InConfig)> SecretariatDifferences { get; private set; } = new();
     public string Error { get; private set; } = "";
 
     /// <summary>Utilisateur en cours de modification (null : formulaire d'ajout).</summary>
@@ -39,6 +41,16 @@ public sealed class ConfigurationModel(DeploymentConfigurationStore store, Deplo
         Current = await store.LoadAsync();
         Exams = (await store.ExamsAsync()).OrderBy(e => e.Index).ToList();
         MissingKnown = await editor.MissingKnownUsersAsync();
+        SecretariatDifferences = await editor.SecretariatDifferencesAsync();
+    }
+
+    public async Task<IActionResult> OnPostApplySecretariatAsync()
+    {
+        var changed = await editor.ApplySecretariatAsync();
+        logger.LogInformation("Configuration des postes : groupe Secrétariat aligné ({Count} comptes) par {User}.", changed, User.Identity?.Name);
+        Notice = changed == 0 ? "Le groupe Secrétariat du serveur était déjà celui de la configuration."
+            : $"Groupe Secrétariat mis à jour pour {changed} compte(s) : les postes connectés suivent tout de suite.";
+        return await ReloadAsync();
     }
 
     public async Task<IActionResult> OnPostAddKnownUsersAsync()

@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 
@@ -67,6 +67,8 @@ public sealed class DeploymentEditor(ChatDbContext db)
         => o.FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Key ?? name;
 
     private static void Set(JsonObject o, string name, JsonNode? value) => o[Key(o, name)] = value;
+
+    private static bool IsSec(JsonObject u) => Get(u, "IsSecretariat") is JsonValue b && b.TryGetValue<bool>(out var sec) && sec;
 
     private static string Text(JsonObject o, string name) => Get(o, name) is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
 
@@ -166,6 +168,30 @@ public sealed class DeploymentEditor(ChatDbContext db)
     /// <summary>
     /// Utilisateurs connus du serveur (ceux que les postes affichent) absents de la configuration complète.
     /// </summary>
+    /// <summary>
+    /// Comptes dont la colonne « Secrétariat » de la configuration diffère du groupe Secrétariat réellement utilisé par le serveur
+    /// pour envoyer les messages (les deux pouvaient diverger : configuration importée, groupe changé depuis un poste…).
+    /// </summary>
+    public async Task<List<(string User, bool InConfig)>> SecretariatDifferencesAsync()
+    {
+        var (_, root) = await LoadAsync();
+        var known = (await db.KnownUsers.AsNoTracking().Select(u => u.Username).ToListAsync()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var onServer = (await db.GroupMemberships.AsNoTracking().Where(m => m.GroupName == "Secrétariat").Select(m => m.Username).ToListAsync())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return Users(root).OfType<JsonObject>()
+            .Select(u => (User: Text(u, "Username"), InConfig: IsSec(u)))
+            .Where(u => u.User.Length > 0 && known.Contains(u.User) && u.InConfig != onServer.Contains(u.User))
+            .ToList();
+    }
+
+    /// <summary>Applique la colonne « Secrétariat » de la configuration au groupe du serveur. Renvoie le nombre de comptes modifiés.</summary>
+    public async Task<int> ApplySecretariatAsync()
+    {
+        var (_, root) = await LoadAsync();
+        return await KnownUsersSync.SyncSecretariatAsync(db, Users(root).OfType<JsonObject>()
+            .Select(u => (Text(u, "Username"), IsSec(u))));
+    }
+
     public async Task<List<string>> MissingKnownUsersAsync()
     {
         var (_, root) = await LoadAsync();

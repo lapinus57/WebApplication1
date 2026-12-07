@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 
 namespace ChatServeur.Deployment;
 
@@ -80,6 +80,33 @@ public static class KnownUsersSync
         if (saved.Count == 0) return;
         await db.SaveChangesAsync();
         Synced?.Invoke(saved, secretariat);
+    }
+
+    /// <summary>
+    /// Groupe Secrétariat du serveur aligné sur la configuration (colonne « Secrétariat ») pour les comptes connus, sans rien
+    /// changer d'autre. Renvoie le nombre de comptes modifiés ; les postes connectés suivent tout de suite.
+    /// </summary>
+    public static async Task<int> SyncSecretariatAsync(ChatDbContext db, IEnumerable<(string Username, bool IsSecretariat)> users)
+    {
+        var known = await db.KnownUsers.ToListAsync();
+        var memberships = await db.GroupMemberships.Where(m => m.GroupName == "Secrétariat").ToListAsync();
+        var saved = new List<KnownUser>();
+        var secretariat = new List<string>();
+        var changed = 0;
+        foreach (var (username, isSec) in users)
+        {
+            var row = known.FirstOrDefault(k => string.Equals(k.Username, username?.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (row == null) continue;
+            var was = memberships.Any(m => string.Equals(m.Username, row.Username, StringComparison.OrdinalIgnoreCase));
+            if (was != isSec) changed++;
+            Member(db, memberships, row.Username, "Secrétariat", isSec);
+            saved.Add(row);
+            if (isSec) secretariat.Add(row.Username);
+        }
+        if (saved.Count == 0) return 0;
+        await db.SaveChangesAsync();
+        Synced?.Invoke(saved, secretariat);
+        return changed;
     }
 
     private static void Member(ChatDbContext db, List<GroupMembership> memberships, string user, string group, bool member)

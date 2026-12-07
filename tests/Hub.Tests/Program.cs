@@ -920,6 +920,29 @@ try
     await doc.InvokeAsync("SendMessage", "Docteur2", "Salle 1", "Secrétariat", "Décoché", "", DateTime.Now);
     await Task.Delay(400);
     Check(!agGot.Contains("Décoché") && docGot.Count(c => c == "Décoché") == 1, "Secrétariat décoché : plus reçu");
+    // Configuration (colonne « Secrétariat » = oui) différente du groupe du serveur : signalée, puis appliquée d'un clic.
+    using (var cfgScope = app.Services.CreateScope())
+    {
+        var cfgDb = cfgScope.ServiceProvider.GetRequiredService<ChatServeur.ChatDbContext>();
+        var cfg = await cfgDb.ServerConfigs.SingleOrDefaultAsync();
+        if (cfg == null) { cfg = new ChatServeur.ServerConfig(); cfgDb.ServerConfigs.Add(cfg); }
+        var oldJson = cfg.DeploymentConfigurationJson;
+        cfg.DeploymentConfigurationJson = """{ "FormatVersion": 1, "Users": [ { "Username": "AG", "IsSecretariat": true } ] }""";
+        await cfgDb.SaveChangesAsync();
+        var editor = new ChatServeur.Deployment.DeploymentEditor(cfgDb);
+        // Comme Program.cs du serveur : la configuration enregistrée met à jour les listes du hub.
+        Action<IReadOnlyList<ChatServeur.KnownUser>, IReadOnlyCollection<string>> onSynced = (users, sec) => ChatServeur.ChatHub.ApplyImportedUsers(users, sec);
+        ChatServeur.Deployment.KnownUsersSync.Synced += onSynced;
+        var diff = await editor.SecretariatDifferencesAsync();
+        Check(diff.Count == 1 && diff[0].User == "AG" && diff[0].InConfig, "Configuration : « oui » absent du groupe du serveur signalé");
+        Check(await editor.ApplySecretariatAsync() == 1 && (await editor.SecretariatDifferencesAsync()).Count == 0, "Configuration : colonne Secrétariat appliquée au serveur");
+        await doc.InvokeAsync("SendMessage", "Docteur2", "Salle 1", "Secrétariat", "Après application", "", DateTime.Now);
+        await Task.Delay(400);
+        Check(agGot.Contains("Après application"), "Après application : le compte connecté reçoit sans reconnexion");
+        ChatServeur.Deployment.KnownUsersSync.Synced -= onSynced;
+        cfg.DeploymentConfigurationJson = oldJson;
+        await cfgDb.SaveChangesAsync();
+    }
 
     foreach (var c in connections)
         await c.DisposeAsync();
