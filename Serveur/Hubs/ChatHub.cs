@@ -864,6 +864,19 @@ namespace ChatServeur
             => ConnectedUsers.TryGetValue(connectionId, out var user)
                && ChatServeur.Deployment.SecretariatPostes.Matches(ConnectionWorkstations.GetValueOrDefault(connectionId), user.MachineName);
 
+        /// <summary>
+        /// Connexions qui reçoivent les messages du Secrétariat : les postes cochés « Secrétariat » s'il y en a, sinon les postes
+        /// où est connecté un membre du groupe Secrétariat.
+        /// </summary>
+        internal static HashSet<string> SecretariatConnections()
+        {
+            if (ChatServeur.Deployment.SecretariatPostes.Configured)
+                return ConnectedUsers.Keys.Where(OnSecretariatPoste).ToHashSet(StringComparer.Ordinal);
+            var members = GroupMembers.TryGetValue(SecretariatGroup, out var m) ? m : new HashSet<string>();
+            return ConnectedUsers.Where(c => members.Contains(c.Value.Username, StringComparer.OrdinalIgnoreCase))
+                .Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
+        }
+
         /// <summary>Membres du Secrétariat = utilisateurs connectés sur un poste coché (quand des postes sont cochés).</summary>
         private static void RecomputeSecretariatMembers()
         {
@@ -1336,12 +1349,12 @@ namespace ChatServeur
             }
             else if (destinataire == "Secrétariat")
             {
-                await Clients.Group("Secrétariat").SendAsync("ReceiveMessage", message.Id, sender, room, destinataire, content, avatar, timestamp);
-
-                if (!GroupMembers.TryGetValue("Secrétariat", out var membres) || !membres.Contains(sender))
-                {
-                    await Clients.Caller.SendAsync("ReceiveMessage", message.Id, sender, room, "Secrétariat", content, avatar, timestamp);
-                }
+                // Destinataires calculés à chaque message d'après l'état du serveur (postes cochés, ou membres du groupe), et non
+                // d'après le groupe SignalR : celui-ci n'était pas mis à jour pour les postes déjà connectés quand on cochait
+                // « Secrétariat » dans Configuration (rien reçu), ni quand on le décochait (message reçu en double).
+                var targets = SecretariatConnections();
+                targets.Add(Context.ConnectionId); // l'auteur voit son message, une seule fois
+                await Clients.Clients(targets.ToList()).SendAsync("ReceiveMessage", message.Id, sender, room, destinataire, content, avatar, timestamp);
             }
             else if (_userToConnectionId.TryGetValue(destinataire, out var targetConnectionIds))
             {

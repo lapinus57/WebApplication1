@@ -1,4 +1,4 @@
-// Vérifie le hub SignalR avec un vrai serveur en mémoire (boucle locale) et plusieurs postes simulés.
+﻿// Vérifie le hub SignalR avec un vrai serveur en mémoire (boucle locale) et plusieurs postes simulés.
 // Aucune donnée réelle : base SQLite temporaire, supprimée à la fin.
 using ChatServeur;
 using ChatServeur.Startup;
@@ -905,6 +905,21 @@ try
     Check(await pushed.Task.WaitAsync(timeout) == "edit", "Changement envoyé au poste connecté (reconnu par son nom Windows)");
     Check((await ag.InvokeAsync<EyeChat.SmsMail.WorkstationPolicy>("ReportWorkstation", "Sec 1")).DayPostIt == "", "Poste sans réglage : réglé sur le poste");
     ChatServeur.Deployment.SecretariatPostes.Load(null);
+
+    // 14 bis. Sans poste coché : « Secrétariat » coché dans Configuration pour un compte déjà connecté → il reçoit tout de suite ;
+    // décoché → il ne reçoit plus ; l'auteur voit son message une seule fois.
+    ChatServeur.ChatHub.ApplyImportedUsers(new[] { new ChatServeur.KnownUser { Username = "AG", DisplayName = "AG" } }, new[] { "AG" });
+    var agGot = new List<string>(); var docGot = new List<string>();
+    ag.On<int, string, string, string, string, string, DateTime>("ReceiveMessage", (_, _, _, _, content, _, _) => { lock (agGot) agGot.Add(content); });
+    doc.On<int, string, string, string, string, string, DateTime>("ReceiveMessage", (_, _, _, _, content, _, _) => { lock (docGot) docGot.Add(content); });
+    await doc.InvokeAsync("SendMessage", "Docteur2", "Salle 1", "Secrétariat", "Coché à chaud", "", DateTime.Now);
+    await Task.Delay(400);
+    Check(agGot.Count(c => c == "Coché à chaud") == 1, "Secrétariat coché pour un compte connecté : reçu sans reconnexion");
+    Check(docGot.Count(c => c == "Coché à chaud") == 1, "Auteur : son message une seule fois");
+    ChatServeur.ChatHub.ApplyImportedUsers(new[] { new ChatServeur.KnownUser { Username = "AG", DisplayName = "AG" } }, Array.Empty<string>());
+    await doc.InvokeAsync("SendMessage", "Docteur2", "Salle 1", "Secrétariat", "Décoché", "", DateTime.Now);
+    await Task.Delay(400);
+    Check(!agGot.Contains("Décoché") && docGot.Count(c => c == "Décoché") == 1, "Secrétariat décoché : plus reçu");
 
     foreach (var c in connections)
         await c.DisposeAsync();
