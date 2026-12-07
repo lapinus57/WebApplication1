@@ -21,6 +21,9 @@ namespace Client.Helpers
         public bool PostItWidget { get; set; }
         /// <summary>Place du widget : « gauche », « centre » ou « droite ».</summary>
         public string PostItWidgetPlace { get; set; } = "droite";
+        /// <summary>Widget déplacé à la main (glisser par la poignée) : bord gauche et bord bas en pixels de l'écran ; null : place ci-dessus.</summary>
+        public int? PostItWidgetX { get; set; }
+        public int? PostItWidgetBottom { get; set; }
 
         /// <summary>
         /// Modifie et enregistre la configuration du poste. Seul moyen de changer les réglages raccourcis et post-it :
@@ -174,6 +177,8 @@ namespace Client.Helpers
             config.DayPostItServerMode = disk.DayPostItServerMode;
             config.PostItWidget = disk.PostItWidget;
             config.PostItWidgetPlace = disk.PostItWidgetPlace;
+            config.PostItWidgetX = disk.PostItWidgetX;
+            config.PostItWidgetBottom = disk.PostItWidgetBottom;
             Write(config);
         }
 

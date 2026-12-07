@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using EyeChat.SmsMail;
 using Microsoft.UI;
 using Microsoft.UI.Text;
@@ -25,7 +25,9 @@ namespace Client
         private readonly StackPanel _lines;
         private readonly Border _rseCard;
         private readonly TextBlock _rseText;
-        private const int WidthDip = 430, RseWidthDip = 110, GapDip = 6;
+        private const int WidthDip = 430, RseWidthDip = 110, GapDip = 6, GripWidthDip = 14;
+        private static readonly SolidColorBrush Ink = new(Windows.UI.Color.FromArgb(255, 0x1F, 0x1F, 0x1F));
+        private readonly Border _grip;
 
         /// <summary>Clic sur le widget : le post-it complet doit revenir.</summary>
         public event Action? Clicked;
@@ -35,7 +37,8 @@ namespace Client
 
         public PostItWidgetWindow()
         {
-            _title = new TextBlock { FontWeight = FontWeights.SemiBold, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis };
+            // Couleurs fixes (texte foncé sur fond clair) : avec Windows en mode sombre, le texte devenait blanc sur le jaune.
+            _title = new TextBlock { FontWeight = FontWeights.SemiBold, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = Ink };
             _lines = new StackPanel { Spacing = 1 };
             var stack = new StackPanel { Spacing = 2 };
             stack.Children.Add(_title);
@@ -51,7 +54,7 @@ namespace Client
             ToolTipService.SetToolTip(_card, "Cliquer pour ouvrir le post-it");
             _card.Tapped += (_, _) => Clicked?.Invoke();
 
-            _rseText = new TextBlock { Text = "Résumé\nRSE", FontWeight = FontWeights.SemiBold, FontSize = 13, TextAlignment = TextAlignment.Center,
+            _rseText = new TextBlock { Text = "Résumé\nRSE", FontWeight = FontWeights.SemiBold, FontSize = 13, TextAlignment = TextAlignment.Center, Foreground = Ink,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             _rseCard = new Border
             {
@@ -68,10 +71,27 @@ namespace Client
                 if (patient > 0) ResumeClicked?.Invoke(patient, _last?.PatientId == patient ? _title.Text : "");
             };
 
-            var grid = new Grid { ColumnSpacing = GapDip };
+            // Poignée à gauche : glisser le widget ailleurs (par exemple pour ne pas cacher les post-it de StudioV). La place est retenue.
+            _grip = new Border
+            {
+                Background = Brush("#E2D68A"),
+                BorderThickness = new Thickness(1),
+                BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0xC9, 0xB8, 0x5C)),
+                Child = new TextBlock { Text = "⋮", FontSize = 16, Foreground = Ink, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+            };
+            ToolTipService.SetToolTip(_grip, "Glisser pour déplacer le widget");
+            _grip.PointerPressed += Grip_PointerPressed;
+            _grip.PointerMoved += Grip_PointerMoved;
+            _grip.PointerReleased += Grip_PointerReleased;
+            _grip.PointerCaptureLost += (_, _) => EndDrag();
+
+            var grid = new Grid { ColumnSpacing = GapDip, RequestedTheme = ElementTheme.Light, Background = Brush("#F3F3F3") }; // fond clair entre les cases (noir en mode sombre)
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(GripWidthDip) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(RseWidthDip) });
-            Grid.SetColumn(_rseCard, 1);
+            Grid.SetColumn(_card, 1);
+            Grid.SetColumn(_rseCard, 2);
+            grid.Children.Add(_grip);
             grid.Children.Add(_card);
             grid.Children.Add(_rseCard);
             Content = grid;
@@ -101,7 +121,7 @@ namespace Client
         public void SetPatient(int patient)
         {
             _patient = patient;
-            _rseCard.Opacity = patient > 0 || _last is { PatientId: > 0 } ? 1 : 0.45;
+            ShowRseActive(patient > 0 || _last is { PatientId: > 0 });
         }
 
         /// <summary>Réglage changé (place) : même contenu, replacé.</summary>
@@ -119,29 +139,97 @@ namespace Client
             _last = note;
             var content = DayPostItWidget.Build(note);
             _title.Text = content.Title;
-            _title.Opacity = content.HasNote ? 1 : 0.75;
+            _title.FontStyle = content.HasNote ? Windows.UI.Text.FontStyle.Normal : Windows.UI.Text.FontStyle.Italic;
             _lines.Children.Clear();
             foreach (var line in content.Lines)
-                _lines.Children.Add(new TextBlock { Text = line, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis });
+                _lines.Children.Add(new TextBlock { Text = line, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = Ink });
             _card.Background = Brush(content.HasNote && !string.IsNullOrWhiteSpace(note!.Color) ? note.Color : "#FFF8B0");
             // Résumé : seulement quand un dossier est ouvert.
-            _rseCard.Opacity = _patient > 0 || note is { PatientId: > 0 } ? 1 : 0.45;
+            ShowRseActive(_patient > 0 || note is { PatientId: > 0 });
             Place(18 + 17 + content.Lines.Count * 17 + 4);
             if (!_appWindow.IsVisible) _appWindow.Show(false); // sans prendre le clavier
         }
 
+        /// <summary>
+        /// « Résumé » utilisable (dossier ouvert) : vert des RSE ; sinon gris clair, texte gris. Pas de transparence :
+        /// le fond d'écran passait au travers et rendait la case illisible.
+        /// </summary>
+        private void ShowRseActive(bool active)
+        {
+            _rseCard.Opacity = 1;
+            _rseCard.Background = Brush(active ? "#C8FFC0" : "#EEEEEE");
+            _rseCard.BorderBrush = Brush(active ? "#6FB068" : "#C8C8C8");
+            _rseText.Foreground = active ? Ink : Brush("#6B6B6B");
+        }
+
+        // ---- Déplacement par la poignée ----
+        private bool _dragging;
+        private Windows.Graphics.PointInt32 _dragStartCursor, _dragStartWindow;
+
+        private void Grip_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+        {
+            if (!GetCursorPos(out var p)) return;
+            _dragging = _grip.CapturePointer(e.Pointer);
+            _dragStartCursor = new Windows.Graphics.PointInt32(p.X, p.Y);
+            _dragStartWindow = _appWindow.Position;
+            e.Handled = true;
+        }
+
+        private void Grip_PointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+        {
+            if (!_dragging || !GetCursorPos(out var p)) return;
+            _appWindow.Move(new Windows.Graphics.PointInt32(_dragStartWindow.X + p.X - _dragStartCursor.X, _dragStartWindow.Y + p.Y - _dragStartCursor.Y));
+            e.Handled = true;
+        }
+
+        private void Grip_PointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+        {
+            _grip.ReleasePointerCapture(e.Pointer);
+            EndDrag();
+            e.Handled = true;
+        }
+
+        private void EndDrag()
+        {
+            if (!_dragging) return;
+            _dragging = false;
+            try
+            {
+                var pos = _appWindow.Position;
+                var size = _appWindow.Size;
+                // Bord bas retenu : quand le post-it a plus de lignes, le widget grandit vers le haut.
+                Helpers.MachineConfig.Update(c => { c.PostItWidgetX = pos.X; c.PostItWidgetBottom = pos.Y + size.Height; });
+                Place(_heightDip);
+            }
+            catch (Exception ex) { Helpers.Logger.Log("[Widget] Déplacement : " + ex.GetType().Name); }
+        }
+
+        private int _heightDip = 60;
+
         /// <summary>Juste au-dessus de la barre des tâches (zone de travail de l'écran principal), à gauche, au centre ou à droite.</summary>
         private void Place(int heightDip)
         {
+            _heightDip = heightDip;
+            if (_dragging) return;
             try
             {
                 var scale = GetDpiForWindow(WindowNative.GetWindowHandle(this)) / 96.0;
                 if (scale <= 0) scale = 1;
-                var width = (int)Math.Round((WidthDip + GapDip + RseWidthDip) * scale);
+                var width = (int)Math.Round((GripWidthDip + GapDip + WidthDip + GapDip + RseWidthDip) * scale);
                 var height = (int)Math.Round(heightDip * scale);
-                var area = DisplayArea.GetFromWindowId(_appWindow.Id, DisplayAreaFallback.Primary).WorkArea;
                 var margin = (int)Math.Round(8 * scale);
-                var x = Helpers.MachineConfig.Load().PostItWidgetPlace switch
+                var config = Helpers.MachineConfig.Load();
+                if (config.PostItWidgetX is int savedX && config.PostItWidgetBottom is int savedBottom)
+                {
+                    // Place choisie en glissant : gardée, mais ramenée dans l'écran (écran débranché, résolution changée…).
+                    var screen = DisplayArea.GetFromPoint(new Windows.Graphics.PointInt32(savedX + width / 2, savedBottom - height / 2), DisplayAreaFallback.Primary).WorkArea;
+                    var sx = Math.Clamp(savedX, screen.X, Math.Max(screen.X, screen.X + screen.Width - width));
+                    var sy = Math.Clamp(savedBottom - height, screen.Y, Math.Max(screen.Y, screen.Y + screen.Height - height));
+                    _appWindow.MoveAndResize(new Windows.Graphics.RectInt32(sx, sy, width, height));
+                    return;
+                }
+                var area = DisplayArea.GetFromWindowId(_appWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+                var x = config.PostItWidgetPlace switch
                 {
                     PlaceLeft => area.X + margin,
                     PlaceCenter => area.X + (area.Width - width) / 2,
@@ -166,5 +254,12 @@ namespace Client
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct POINT { public int X; public int Y; }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool GetCursorPos(out POINT point);
     }
 }

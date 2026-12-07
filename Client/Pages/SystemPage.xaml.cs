@@ -158,7 +158,12 @@ namespace Client.Pages
             _dayPostItLoaded = true;
         }
 
-        private void PostItWidgetPlace_Changed(object sender, SelectionChangedEventArgs e) => PostItWidget_Changed(sender, e);
+        private void PostItWidgetPlace_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            // Une place choisie ici remplace la position où le widget avait été glissé.
+            if (_dayPostItLoaded) MachineConfig.Update(c => { c.PostItWidgetX = null; c.PostItWidgetBottom = null; });
+            PostItWidget_Changed(sender, e);
+        }
 
         private void PostItWidget_Changed(object sender, RoutedEventArgs e)
         {

@@ -24,7 +24,7 @@
                                                       OffContent="Lecture seule (encaissement : seulement le post-it de la famille)" OnContent="Saisie" Toggled="DayPostIt_Toggled"/>
                                         <StackPanel Orientation="Horizontal" Spacing="12">
                                             <ToggleSwitch x:Name="PostItWidgetSwitch" Header="Widget du post-it au-dessus de la barre des tâches" Toggled="PostItWidget_Changed"
-                                                          ToolTipService.ToolTip="Petite fenêtre toujours visible : cotation, délai et ordonnances du dossier ouvert. Un clic ouvre le post-it."/>
+                                                          ToolTipService.ToolTip="Petite fenêtre toujours visible : cotation, délai et ordonnances du dossier ouvert. Un clic ouvre le post-it. On peut le glisser ailleurs par sa poignée ⋮ à gauche."/>
                                             <ComboBox x:Name="PostItWidgetPlaceBox" Header="Place" SelectionChanged="PostItWidgetPlace_Changed" MinWidth="110">
                                                 <x:String>gauche</x:String>
                                                 <x:String>centre</x:String>
