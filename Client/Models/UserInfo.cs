@@ -1,3 +1,4 @@
+using System;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
@@ -155,17 +156,28 @@ namespace Client.Models
 
         private void UpdateAccentAwareColor()
         {
-            if (!_usesAccentContrast || string.IsNullOrWhiteSpace(_colorUserName))
+            if (string.IsNullOrWhiteSpace(_colorUserName))
             {
                 AccentAwareColorUserName = _colorUserName;
                 return;
             }
 
-            var colors = AppSettings.GetObject<AppColorSettings>("Colors");
-            var accent = ColorUtils.FromHex(colors.TitleBarColor);
+            AppColorSettings colors;
+            try { colors = AppSettings.GetObject<AppColorSettings>("Colors") ?? new AppColorSettings(); }
+            catch (Exception) { colors = new AppColorSettings(); }
+
+            if (_usesAccentContrast)
+            {
+                // Ligne sélectionnée : fond de sélection (couleur d'accent). Texte blanc ou noir, toujours lisible.
+                var selection = ColorUtils.FromHex(colors.SystemAccentColorDark1);
+                AccentAwareColorUserName = ColorUtils.ToHex(ColorUtils.GetContrastingTextColor(selection));
+                return;
+            }
+
+            // Ligne normale : la couleur de l'utilisateur, foncée ou éclaircie juste assez pour se lire sur le fond.
+            var background = ColorUtils.FromHex(colors.AppBackgroundColor);
             var original = ColorUtils.FromHex(_colorUserName);
-            var adjusted = ColorUtils.EnsureContrast(original, accent);
-            AccentAwareColorUserName = ColorUtils.ToHex(adjusted);
+            AccentAwareColorUserName = ColorUtils.ToHex(ColorUtils.EnsureContrast(original, background, 4.5));
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;

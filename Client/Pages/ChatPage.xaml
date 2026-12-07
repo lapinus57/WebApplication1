@@ -221,7 +221,7 @@
             <StackPanel Orientation="Horizontal" Spacing="8" Padding="4">
                 <Image Source="{Binding Avatar, Converter={StaticResource StringToImageSourceConverter}}" Width="32" Height="32"/>
                 <TextBlock Text="{x:Bind Name}" VerticalAlignment="Center"
-                           Foreground="{x:Bind AccentAwareColorUserName, Converter={StaticResource StringToColorConverter}}"/>
+                           Foreground="{x:Bind AccentAwareColorUserName, Mode=OneWay, Converter={StaticResource StringToColorConverter}}"/>
             </StackPanel>
         </DataTemplate>
 
@@ -437,9 +437,9 @@
                                 ContextFlyout="{StaticResource UserContextMenu}">
                             <Image Source="{Binding Avatar, Converter={StaticResource StringToImageSourceConverter}}" Width="40" Height="40"/>
                             <StackPanel>
-                                <TextBlock Text="{x:Bind Name}" Foreground="{x:Bind AccentAwareColorUserName, Converter={StaticResource StringToColorConverter}}" FontWeight="Bold"/>
+                                <TextBlock Text="{x:Bind Name}" Foreground="{x:Bind AccentAwareColorUserName, Mode=OneWay, Converter={StaticResource StringToColorConverter}}" FontWeight="Bold"/>
                                 <TextBlock Text="{x:Bind RoomsDisplay, Mode=OneWay, FallbackValue='Hors ligne'}"
-                                           Foreground="{x:Bind AccentAwareColorUserName, Converter={StaticResource StringToColorConverter}}"/>
+                                           Foreground="{x:Bind AccentAwareColorUserName, Mode=OneWay, Converter={StaticResource StringToColorConverter}}"/>
                                 <TextBlock Text="{x:Bind Note}" Opacity="0.65" FontSize="11" TextWrapping="Wrap" MaxLines="2"/>
                             </StackPanel>
                         </StackPanel>
