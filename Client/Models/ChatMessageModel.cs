@@ -66,7 +66,8 @@ namespace Client.Models
         /// </summary>
         public string IrcTimestampWithBrackets => $"[{IrcTimestamp}]";
         public string TimeFormatted => Timestamp.ToString("dd/MM/yy HH:mm");
-        public string Header => $"{Sender} ({Room}) :";
+        /// <summary>« Benoit (Ortho RDC) → A Tous : » : le destinataire est écrit, pour savoir à qui le message est adressé.</summary>
+        public string Header => string.IsNullOrWhiteSpace(Destinataire) ? $"{Sender} ({Room}) :" : $"{Sender} ({Room}) → {Destinataire} :";
         /// <summary>
         /// Timestamp formatted depending on the current day. If the message was
         /// sent today, only the time is displayed, otherwise the full date and
