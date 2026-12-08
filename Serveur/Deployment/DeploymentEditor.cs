@@ -281,6 +281,56 @@ public sealed class DeploymentEditor(ChatDbContext db)
         await SaveAsync(config, root);
     }
 
+    private static readonly SemaphoreSlim ReportGate = new(1, 1);
+
+    /// <summary>
+    /// Poste qui se connecte : ajouté à la liste des postes s'il n'y est pas (sous son nom de configuration, sinon son nom Windows),
+    /// sinon ses raccourcis d'examens sont mis à jour d'après le poste. Les réglages décidés sur le serveur (Secrétariat, post-it,
+    /// raccourcis activés) ne sont jamais touchés, et des raccourcis vides envoyés par le poste n'effacent pas ceux de la liste.
+    /// Renvoie "ajouté", "mis à jour" ou "" (rien changé).
+    /// </summary>
+    public async Task<string> ReportWorkstationAsync(EyeChat.SmsMail.WorkstationReport report)
+    {
+        static string Clean(string? text, int max) { var t = (text ?? "").Trim(); return t.Length > max ? "" : t; }
+        var configName = Clean(report.WorkstationName, 80);
+        var machine = Clean(report.MachineName, 80);
+        var name = configName.Length > 0 ? configName : machine;
+        if (name.Length == 0) return "";
+        var exams = DeploymentWorkstationEdit.Slots.ToDictionary(s => s,
+            s => report.Exams != null && report.Exams.TryGetValue(s, out var id) ? Clean(id, 100) : "");
+        await ReportGate.WaitAsync();
+        try
+        {
+            var (config, root) = await LoadAsync();
+            var postes = Workstations(root);
+            var poste = Find(postes, "Name", name)
+                ?? (machine.Length > 0 ? Find(postes, "Name", machine) ?? Find(postes, "MachineName", machine) : null);
+            string result;
+            if (poste == null)
+            {
+                poste = new JsonObject { ["Name"] = name };
+                foreach (var slot in DeploymentWorkstationEdit.Slots) poste[slot] = exams[slot];
+                poste["Secretariat"] = false;
+                poste["DayPostIt"] = "";
+                poste["HotKeys"] = "";
+                postes.Add(poste);
+                result = "ajouté";
+            }
+            else
+            {
+                var changed = false;
+                if (exams.Values.Any(v => v.Length > 0))
+                    foreach (var slot in DeploymentWorkstationEdit.Slots)
+                        if (Text(poste, slot) != exams[slot]) { Set(poste, slot, exams[slot]); changed = true; }
+                result = changed ? "mis à jour" : "";
+            }
+            if (machine.Length > 0 && Text(poste, "MachineName") != machine) { Set(poste, "MachineName", machine); if (result.Length == 0) result = "mis à jour"; }
+            if (result.Length > 0) await SaveAsync(config, root);
+            return result;
+        }
+        finally { ReportGate.Release(); }
+    }
+
     public async Task DeleteWorkstationAsync(string name)
     {
         var (config, root) = await LoadAsync();

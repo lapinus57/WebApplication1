@@ -849,6 +849,20 @@ namespace ChatServeur
             return PolicyOf(Context.ConnectionId);
         }
 
+        /// <summary>
+        /// Le poste annonce sa configuration (nom, raccourcis d'examens) : la liste des postes de la page Configuration se complète
+        /// ou se met à jour toute seule. Les réglages décidés sur le serveur ne sont pas touchés.
+        /// </summary>
+        public async Task ReportWorkstationSetup(EyeChat.SmsMail.WorkstationReport report)
+        {
+            if (report == null) return;
+            if (ConnectedUsers.TryGetValue(Context.ConnectionId, out var user) && string.IsNullOrWhiteSpace(report.MachineName))
+                report.MachineName = user.MachineName ?? "";
+            var result = await new ChatServeur.Deployment.DeploymentEditor(_db).ReportWorkstationAsync(report);
+            if (result.Length > 0) _logger.LogInformation("Configuration : poste {Poste} {Result} (annoncé à la connexion).",
+                string.IsNullOrWhiteSpace(report.WorkstationName) ? report.MachineName : report.WorkstationName, result);
+        }
+
         private static EyeChat.SmsMail.WorkstationPolicy PolicyOf(string connectionId)
             => ChatServeur.Deployment.SecretariatPostes.PolicyFor(ConnectionWorkstations.GetValueOrDefault(connectionId),
                 ConnectedUsers.TryGetValue(connectionId, out var user) ? user.MachineName : null);

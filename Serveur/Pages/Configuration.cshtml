@@ -105,6 +105,7 @@
 
     <section class="registry-card" id="postes">
         <h2>Postes</h2>
+        <p class="registry-help">Chaque poste à jour s'ajoute ici tout seul à sa connexion (nom de configuration, sinon nom Windows), avec ses raccourcis d'examens, mis à jour ensuite d'après le poste. Secrétariat, post-it et raccourcis activés restent ceux que vous réglez ici.</p>
         @if (ChatServeur.Deployment.SecretariatPostes.Configured)
         {
             <p class="registry-help">Messages du Secrétariat reçus sur : <strong>@string.Join(", ", ChatServeur.Deployment.SecretariatPostes.Names)</strong>, quel que soit l'utilisateur.</p>

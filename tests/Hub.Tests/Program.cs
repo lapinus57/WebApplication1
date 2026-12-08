@@ -944,6 +944,37 @@ try
         await cfgDb.SaveChangesAsync();
     }
 
+    // 14 ter. Chaque poste annonce sa configuration à la connexion : la liste des postes se complète, puis se met à jour,
+    // sans toucher aux réglages décidés sur le serveur.
+    async Task<System.Text.Json.Nodes.JsonObject?> PosteInConfig(string name)
+    {
+        using var s2 = app.Services.CreateScope();
+        var json = (await s2.ServiceProvider.GetRequiredService<ChatServeur.ChatDbContext>().ServerConfigs.AsNoTracking().SingleAsync()).DeploymentConfigurationJson;
+        var root = System.Text.Json.Nodes.JsonNode.Parse(json ?? "{}") as System.Text.Json.Nodes.JsonObject;
+        return (root?["Workstations"] as System.Text.Json.Nodes.JsonArray)?.OfType<System.Text.Json.Nodes.JsonObject>()
+            .FirstOrDefault(w => (string?)w["Name"] == name);
+    }
+    var rep = new EyeChat.SmsMail.WorkstationReport { WorkstationName = "", MachineName = "PC-ORTHO3" };
+    rep.Exams["ShiftF9Exam"] = "exam-oct";
+    await doc.InvokeAsync("ReportWorkstationSetup", rep);
+    var added = await PosteInConfig("PC-ORTHO3");
+    Check(added != null && (string?)added["ShiftF9Exam"] == "exam-oct" && (bool?)added["Secretariat"] == false, "Poste inconnu : ajouté à la configuration avec ses raccourcis");
+    using (var s3 = app.Services.CreateScope())
+        await new ChatServeur.Deployment.DeploymentEditor(s3.ServiceProvider.GetRequiredService<ChatServeur.ChatDbContext>())
+            .SaveWorkstationAsync("PC-ORTHO3", new ChatServeur.Deployment.DeploymentWorkstationEdit { Name = "PC-ORTHO3", Secretariat = true, DayPostIt = "read",
+                Exams = new() { ["ShiftF9Exam"] = "exam-oct" } });
+    rep.Exams["ShiftF9Exam"] = "exam-cv";
+    await doc.InvokeAsync("ReportWorkstationSetup", rep);
+    var updated = await PosteInConfig("PC-ORTHO3");
+    Check(updated != null && (string?)updated["ShiftF9Exam"] == "exam-cv" && (bool?)updated["Secretariat"] == true && (string?)updated["DayPostIt"] == "read",
+        "Poste connu : raccourcis mis à jour, Secrétariat et post-it du serveur gardés");
+    rep.Exams.Clear();
+    await doc.InvokeAsync("ReportWorkstationSetup", rep);
+    Check((string?)(await PosteInConfig("PC-ORTHO3"))?["ShiftF9Exam"] == "exam-cv", "Raccourcis vides envoyés : ceux de la liste gardés");
+    await doc.InvokeAsync("ReportWorkstationSetup", new EyeChat.SmsMail.WorkstationReport { WorkstationName = "Ortho 3", MachineName = "PC-ORTHO3" });
+    Check(await PosteInConfig("Ortho 3") == null, "Même poste sous son nom de configuration : pas de doublon");
+    ChatServeur.Deployment.SecretariatPostes.Load(null);
+
     foreach (var c in connections)
         await c.DisposeAsync();
     await app.StopAsync();

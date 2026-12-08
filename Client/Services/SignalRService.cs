@@ -951,6 +951,16 @@ namespace Client.Services
                     if (policy != null) Dispatcher?.TryEnqueue(() => WorkstationPolicyReceived?.Invoke(policy));
                 }
                 catch (Exception ex) { Logger.LogException("[SignalRService] ReportWorkstation (serveur plus ancien ?)", ex); }
+                // Configuration du poste (nom, raccourcis d'examens) : complète la liste des postes sur le serveur.
+                try
+                {
+                    var machine = MachineConfig.Load();
+                    var report = new EyeChat.SmsMail.WorkstationReport { WorkstationName = machine.WorkstationName ?? string.Empty, MachineName = Environment.MachineName };
+                    foreach (var slot in new[] { "ShiftF9Exam", "CtrlF9Exam", "ShiftF10Exam", "CtrlF10Exam", "ShiftF11Exam", "CtrlF11Exam", "ShiftF12Exam", "CtrlF12Exam" })
+                        report.Exams[slot] = machine.GetExamShortcut(slot) ?? string.Empty;
+                    await connection.InvokeAsync("ReportWorkstationSetup", report);
+                }
+                catch (Exception ex) { Logger.Log("[SignalRService] ReportWorkstationSetup (serveur plus ancien ?) : " + ex.GetType().Name); }
                 ConfigureIdleMonitor(await connection.InvokeAsync<int>("GetIdleRoomTimeoutSeconds"));
                 Telemetry.Action("connexion", true);
                 if (_disconnectedAt is DateTime lost)

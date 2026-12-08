@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -223,6 +223,19 @@ namespace EyeChat.SmsMail
         public string DayPostIt { get; set; } = DayPostItMode.Local;
         /// <summary>Raccourcis clavier (F5 à F12, Ctrl+E) : "" réglé sur le poste, "on", "off".</summary>
         public string HotKeys { get; set; } = HotKeysMode.Local;
+    }
+
+    /// <summary>
+    /// Ce qu'un poste annonce au serveur à chaque connexion, pour compléter la liste des postes de la configuration complète :
+    /// son nom de configuration (« Sec 1 », vide s'il n'en a pas), son nom Windows et ses raccourcis d'examens (Maj/Ctrl + F9 à F12,
+    /// identifiants d'examen). Rien d'autre : ni mot de passe, ni donnée patient.
+    /// </summary>
+    public sealed class WorkstationReport
+    {
+        public string WorkstationName { get; set; } = "";
+        public string MachineName { get; set; } = "";
+        /// <summary>« ShiftF9Exam » … « CtrlF12Exam » → identifiant d'examen.</summary>
+        public System.Collections.Generic.Dictionary<string, string> Exams { get; set; } = new();
     }
 
     public static class HotKeysMode
