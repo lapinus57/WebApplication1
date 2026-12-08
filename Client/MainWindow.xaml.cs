@@ -234,7 +234,8 @@ namespace Client
                     // (0x80070020, fichier utilisé par un autre processus : copie pas finie, antivirus, autre poste qui installe).
                     UpdateButton.IsEnabled = false;
                     UpdateBar.Message = "Copie de la mise à jour sur ce poste…";
-                    target = await System.Threading.Tasks.Task.Run(() => LocalCopy(_update.InstallerPath)) ?? _update.InstallerPath;
+                    var installer = _update.InstallerPath;
+                    target = await System.Threading.Tasks.Task.Run(() => LocalCopy(installer)) ?? installer;
                     UpdateButton.IsEnabled = true;
                     if (Application.Current is App app) app.BeginUpdate();
                 }
