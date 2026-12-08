@@ -1,4 +1,4 @@
-using Microsoft.UI.Xaml;
+﻿using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Linq;
@@ -222,20 +222,60 @@ namespace Client
             UpdateBar.IsOpen = true;
         }
 
-        private void UpdateButton_Click(object sender, RoutedEventArgs e)
+        private async void UpdateButton_Click(object sender, RoutedEventArgs e)
         {
             if (_update == null) return;
             try
             {
                 var target = _update.InstallerPath ?? _update.PackageFolder ?? _update.UpdateFolder;
-                if (_update.InstallerPath != null && Application.Current is App app) app.BeginUpdate();
+                if (_update.InstallerPath != null)
+                {
+                    // Le paquet est d'abord copié sur ce PC : ouvert directement dans le dossier partagé, l'installeur échouait
+                    // (0x80070020, fichier utilisé par un autre processus : copie pas finie, antivirus, autre poste qui installe).
+                    UpdateButton.IsEnabled = false;
+                    UpdateBar.Message = "Copie de la mise à jour sur ce poste…";
+                    target = await System.Threading.Tasks.Task.Run(() => LocalCopy(_update.InstallerPath)) ?? _update.InstallerPath;
+                    UpdateButton.IsEnabled = true;
+                    if (Application.Current is App app) app.BeginUpdate();
+                }
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true });
             }
             catch (Exception ex)
             {
+                UpdateButton.IsEnabled = true;
                 UpdateBar.Severity = InfoBarSeverity.Warning;
                 UpdateBar.Message = "Impossible d'ouvrir la mise à jour : " + ex.Message;
             }
+        }
+
+        /// <summary>
+        /// Copie le paquet dans %TEMP%\EyeChat\MiseAJour (lecture partagée, trois essais espacés si le fichier est occupé).
+        /// Null si la copie est impossible : on ouvre alors le paquet du dossier partagé, comme avant.
+        /// </summary>
+        private static string? LocalCopy(string source)
+        {
+            var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "EyeChat", "MiseAJour");
+            var destination = System.IO.Path.Combine(folder, System.IO.Path.GetFileName(source));
+            for (var attempt = 1; attempt <= 3; attempt++)
+            {
+                try
+                {
+                    System.IO.Directory.CreateDirectory(folder);
+                    foreach (var old in System.IO.Directory.GetFiles(folder))
+                        if (!string.Equals(old, destination, StringComparison.OrdinalIgnoreCase)) try { System.IO.File.Delete(old); } catch (System.IO.IOException) { }
+                    using (var input = new System.IO.FileStream(source, System.IO.FileMode.Open, System.IO.FileAccess.Read,
+                               System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete))
+                    using (var output = new System.IO.FileStream(destination, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.None))
+                        input.CopyTo(output);
+                    return destination;
+                }
+                catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+                {
+                    Helpers.Logger.Log($"[Mise à jour] Copie locale, essai {attempt} : {ex.GetType().Name}");
+                    System.Threading.Thread.Sleep(2000 * attempt);
+                }
+            }
+            return null;
         }
     }
 }
