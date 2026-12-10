@@ -18,13 +18,14 @@ public sealed record ResumePart(string Eye, string Title, List<string> Lines);
 /// </summary>
 public static class ResumeLayout
 {
-    private static readonly Regex EyeHead = new(@"^(ODG|OD|OG)\s*[:=]\s*(.*)$", RegexOptions.Compiled);
+    private static readonly Regex EyeHead = new(@"^(?:•\s*)?(ODG|OD|OG)\s*[:=]\s*(.*)$", RegexOptions.Compiled);
 
-    private static readonly Regex TitleWithEye = new(@"^(?<title>[^:•=>/\n]{1,30}?)\s+(?<eye>FODG|FOD|FOG)\s*:\s*(?<rest>.*)$", RegexOptions.Compiled);
-    private static readonly Regex EyeLine = new(@"^(?<eye>FODG|FOD|FOG)\s*:\s*(?<rest>.*)$", RegexOptions.Compiled);
+    private static readonly Regex TitleWithEye = new(@"^(?<title>(?:(?!\b(?:FODG|FOD|FOG|TOD|TOG|ODG|OD|OG)\b)[^:•=>/\n]){1,30}?)(?<![-\s])\s+(?<eye>FODG|FOD|FOG|TOD|TOG|ODG|OD|OG)\s*:\s*(?<rest>.*)$", RegexOptions.Compiled);
+    private static readonly Regex EyeLine = new(@"^(?<eye>FODG|FOD|FOG|TOD|TOG|ODG|OD|OG)\s*:\s*(?<rest>.*)$", RegexOptions.Compiled);
 
     /// <summary>
-    /// Fond d'œil en liste : « OCT FOD : … » devient « OCT : » puis « • FOD : … », et chaque ligne « FOG : … » prend une puce.
+    /// Liste par œil : « OCT FOD : … » devient « OCT : » puis « • FOD : … », et chaque ligne « FOG : », « TOD : », « OG : »…
+    /// prend une puce (FOD, FOG, FODG, TOD, TOG, OD, OG, ODG). Sur les postes, « • OD : » s'affiche avec l'étiquette de couleur.
     /// Les lignes suivantes (suite du texte, « => … ») ne changent pas. Sans effet sur un texte déjà mis en liste.
     /// Affichage seulement : le texte enregistré n'est pas modifié.
     /// </summary>

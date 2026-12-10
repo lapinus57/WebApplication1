@@ -610,6 +610,10 @@ try
     Check(EyeChat.SmsMail.ResumeLayout.EyeBullets("OCT FOD : Papille normale petite perte sup\nComplexe ganglionnaire subnormal\nFOG : Papille normale\nComplexe normal\n=> NO OD SUBNORMAL\n=> NO OG NORMAL")
         == "OCT :\n• FOD : Papille normale petite perte sup\nComplexe ganglionnaire subnormal\n• FOG : Papille normale\nComplexe normal\n=> NO OD SUBNORMAL\n=> NO OG NORMAL",
         "Résumé : « OCT FOD : » mis en liste (titre puis • FOD, • FOG)");
+    Check(EyeChat.SmsMail.ResumeLayout.EyeBullets("TONUS TOD : 18\nTOG : 17\nSANS TRAITEMENT TOD - TOG : 23 22\nBio OD : ras\nOG : ras")
+        == "TONUS :\n• TOD : 18\n• TOG : 17\nSANS TRAITEMENT TOD - TOG : 23 22\nBio :\n• OD : ras\n• OG : ras",
+        "Résumé : TOD, TOG, OD, OG mis en liste (pas « TOD - TOG : »)");
+    Check(EyeChat.SmsMail.ResumeLayout.Parts("Bio OD : ras\nmacula ok").Select(p => p.Eye).SequenceEqual(new[] { "", "OD" }), "Résumé : « • OD : » gardé avec l'étiquette de l'œil");
     Check(EyeChat.SmsMail.ResumeLayout.EyeBullets("OCT :\n• FOD : x\n• FOG : y") == "OCT :\n• FOD : x\n• FOG : y", "Résumé : liste de fond d'œil déjà faite gardée");
     Check(EyeChat.SmsMail.ResumeLayout.Parts("Glaucome\nTimoptol 0,5 %").Single() is { Eye: "", Lines.Count: 2 }, "Résumé : texte sans œil gardé en un bloc");
     var digest = ChatServeur.Resumes.ConsultationDigest.Of(
