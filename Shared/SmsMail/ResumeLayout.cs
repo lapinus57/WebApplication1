@@ -20,11 +20,39 @@ public static class ResumeLayout
 {
     private static readonly Regex EyeHead = new(@"^(ODG|OD|OG)\s*[:=]\s*(.*)$", RegexOptions.Compiled);
 
+    private static readonly Regex TitleWithEye = new(@"^(?<title>[^:•=>/\n]{1,30}?)\s+(?<eye>FODG|FOD|FOG)\s*:\s*(?<rest>.*)$", RegexOptions.Compiled);
+    private static readonly Regex EyeLine = new(@"^(?<eye>FODG|FOD|FOG)\s*:\s*(?<rest>.*)$", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Fond d'œil en liste : « OCT FOD : … » devient « OCT : » puis « • FOD : … », et chaque ligne « FOG : … » prend une puce.
+    /// Les lignes suivantes (suite du texte, « => … ») ne changent pas. Sans effet sur un texte déjà mis en liste.
+    /// Affichage seulement : le texte enregistré n'est pas modifié.
+    /// </summary>
+    public static string EyeBullets(string text)
+    {
+        var lines = (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var result = new List<string>(lines.Length + 2);
+        foreach (var line in lines)
+        {
+            var t = line.Trim();
+            var head = TitleWithEye.Match(t);
+            if (head.Success)
+            {
+                result.Add(head.Groups["title"].Value.Trim() + " :");
+                result.Add($"• {head.Groups["eye"].Value} : {head.Groups["rest"].Value}".TrimEnd());
+                continue;
+            }
+            var eye = EyeLine.Match(t);
+            result.Add(eye.Success ? $"• {eye.Groups["eye"].Value} : {eye.Groups["rest"].Value}".TrimEnd() : line);
+        }
+        return string.Join("\n", result);
+    }
+
     public static List<ResumePart> Parts(string text)
     {
         var parts = new List<ResumePart>();
         ResumePart? current = null;
-        foreach (var raw in (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+        foreach (var raw in EyeBullets(text).Split('\n'))
         {
             var line = Clean(raw);
             if (line.Length == 0) continue;
@@ -127,7 +155,7 @@ public static class ResumeLayout
 
     /// <summary>Texte en HTML (encodé) avec la mise en forme de l'utilisateur, pour les pages du serveur.</summary>
     public static string Html(string text) =>
-        string.Join("<br>", (text ?? "").Replace("\r\n", "\n").Split('\n').Select(l => string.Concat(Spans(l).Select(s =>
+        string.Join("<br>", EyeBullets(text).Split('\n').Select(l => string.Concat(Spans(l).Select(s =>
         {
             var h = System.Net.WebUtility.HtmlEncode(s.Text);
             if (s.Underline) h = $"<u>{h}</u>";

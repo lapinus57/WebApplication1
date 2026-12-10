@@ -607,6 +607,10 @@ try
         "Résumé : étoiles sans marque de fin gardées telles quelles");
     Check(EyeChat.SmsMail.ResumeLayout.Plain("**EYLEA** OD\n__RDV__ *1 mois*") == "EYLEA OD\nRDV 1 mois", "Résumé : texte brut sans marques");
     Check(EyeChat.SmsMail.ResumeLayout.Html("<b>x</b> **gras**") == "&lt;b&gt;x&lt;/b&gt; <b>gras</b>", "Résumé : HTML encodé avec la mise en forme");
+    Check(EyeChat.SmsMail.ResumeLayout.EyeBullets("OCT FOD : Papille normale petite perte sup\nComplexe ganglionnaire subnormal\nFOG : Papille normale\nComplexe normal\n=> NO OD SUBNORMAL\n=> NO OG NORMAL")
+        == "OCT :\n• FOD : Papille normale petite perte sup\nComplexe ganglionnaire subnormal\n• FOG : Papille normale\nComplexe normal\n=> NO OD SUBNORMAL\n=> NO OG NORMAL",
+        "Résumé : « OCT FOD : » mis en liste (titre puis • FOD, • FOG)");
+    Check(EyeChat.SmsMail.ResumeLayout.EyeBullets("OCT :\n• FOD : x\n• FOG : y") == "OCT :\n• FOD : x\n• FOG : y", "Résumé : liste de fond d'œil déjà faite gardée");
     Check(EyeChat.SmsMail.ResumeLayout.Parts("Glaucome\nTimoptol 0,5 %").Single() is { Eye: "", Lines.Count: 2 }, "Résumé : texte sans œil gardé en un bloc");
     var digest = ChatServeur.Resumes.ConsultationDigest.Of(
         "CONTRÔLE TONUS\nMESURE PAR TONOMETRE A AIR\nSANS  TRAITEMENT  TOD -  TOG :       23          22\nTonus Rectifie             -3       -4            20          18\n"
