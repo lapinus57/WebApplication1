@@ -733,6 +733,8 @@ try
     var unknown = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 36991);
     Check(named.Members.Single().Name == "Léa MARTIN" && unknown.Members.Single().Name == "36991",
         "Post-it du jour : patient sans RDV ni famille nommé d'après le registre (numéro seulement s'il est inconnu)");
+    Check((await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeGet", 777)).PatientName == "Ana NOIR",
+        "Résumé : patient absent du registre nommé d'après la base EyeChat · EyeMail");
 
     Check(!EyeChat.SmsMail.DayPostItLine.CanBeFixed("2") && !EyeChat.SmsMail.DayPostItLine.CanBeFixed("2 ans") && !EyeChat.SmsMail.DayPostItLine.CanBeFixed("2 an")
         && EyeChat.SmsMail.DayPostItLine.CanBeFixed("2 sem") && EyeChat.SmsMail.DayPostItLine.CanBeFixed("2 mois") && EyeChat.SmsMail.DayPostItLine.CanBeFixed("1,5 an")

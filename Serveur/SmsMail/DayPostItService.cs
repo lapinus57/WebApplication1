@@ -57,7 +57,7 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
     }
 
     /// <summary>
-    /// Noms trouvés dans le registre des patients (copie des fiches de StudioV sur le serveur), pour ceux qui n'ont pas de
+    /// Noms trouvés dans le registre des patients, sinon dans la base EyeChat · EyeMail (copies des fiches de StudioV sur le serveur), pour ceux qui n'ont pas de
     /// rendez-vous ce jour-là et ne sont dans aucune famille : sans cela, seul leur numéro s'affichait sur le post-it.
     /// </summary>
     private Dictionary<int, string> RegistryNames(IEnumerable<int> ids)
@@ -77,6 +77,20 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
                 var best = g.OrderByDescending(p => p.IsActive).ThenByDescending(p => p.ImportedUtc).First();
                 var name = $"{best.FirstName} {best.LastName}".Trim();
                 if (name.Length > 0 && int.TryParse(g.Key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)) result[id] = name;
+            }
+            // Absents du registre : base EyeChat · EyeMail (copie de tous les patients de StudioV, avec leur numéro).
+            var missing = keys.Where(k => !int.TryParse(k, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) || !result.ContainsKey(i)).ToList();
+            var eyeMail = missing.Count > 0 ? scope.ServiceProvider.GetService<ChatServeur.EyeMail.EyeMailDbContext>() : null;
+            if (eyeMail != null)
+            {
+                var found = eyeMail.Patients.Where(p => missing.Contains(p.AccessPatientId))
+                    .Select(p => new { p.AccessPatientId, p.FirstName, p.LastName, p.IsActive, p.UpdatedUtc }).ToList();
+                foreach (var g in found.GroupBy(p => p.AccessPatientId))
+                {
+                    var best = g.OrderByDescending(p => p.IsActive).ThenByDescending(p => p.UpdatedUtc).First();
+                    var name = $"{best.FirstName} {best.LastName}".Trim();
+                    if (name.Length > 0 && int.TryParse(g.Key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)) result[id] = name;
+                }
             }
         }
         catch (Exception ex)
