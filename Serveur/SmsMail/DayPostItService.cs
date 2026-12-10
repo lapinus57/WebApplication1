@@ -89,6 +89,30 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
     /// <summary>Nom du patient d'après le registre (vide s'il est inconnu).</summary>
     public string NameOf(int patientId) => RegistryNames(new[] { patientId }).TryGetValue(patientId, out var name) ? name : "";
 
+    /// <summary>
+    /// Nom du patient pour le titre du résumé : registre, sinon agenda du jour, sinon familles (vide s'il est inconnu partout).
+    /// Le registre n'a pas toujours tout le monde (import partiel).
+    /// </summary>
+    public async Task<string> NameOfAsync(int patientId)
+    {
+        var name = NameOf(patientId);
+        if (name.Length > 0) return name;
+        try
+        {
+            var today = await TodayAsync(DateTime.Today);
+            if (today.FirstOrDefault(r => r.Id == patientId) is { } r && $"{r.Prenom} {r.Nom}".Trim() is { Length: > 0 } n) return n;
+            var membership = families.Memberships(new[] { patientId }).FirstOrDefault();
+            var stored = membership != null ? families.Families(number: membership.FamilyNumber).FirstOrDefault() : null;
+            var fromFamily = stored?.NameOf(patientId) ?? "";
+            if (!IsNumberOnly(fromFamily, patientId)) return fromFamily;
+        }
+        catch (Exception ex)
+        {
+            ChatServeur.Diagnostics.ServerTelemetry.Record(EyeChat.Telemetry.TelemetryKinds.Error, "resume.nom", EyeChat.Telemetry.TelemetryScrub.Error(ex));
+        }
+        return "";
+    }
+
     private static bool IsNumberOnly(string name, int id) => string.IsNullOrWhiteSpace(name) || name.Trim() == id.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Remplace les noms manquants (numéro seul) par ceux du registre.</summary>

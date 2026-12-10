@@ -363,8 +363,8 @@ namespace ChatServeur
         public Task<EyeChat.SmsMail.ResumeSheet> ResumeGet(int patientId)
         {
             if (patientId <= 0) throw new HubException("Patient inconnu.");
-            // Nom du registre : la fenêtre ouverte depuis un dossier n'a souvent que le numéro du patient.
-            return SmsMailGuardAsync(() => Task.FromResult(ResumeBook().Sheet(patientId) with { PatientName = DayPostIts().NameOf(patientId) }));
+            // Nom (registre, agenda du jour ou familles) : la fenêtre ouverte depuis un dossier n'a souvent que le numéro du patient.
+            return SmsMailGuardAsync(async () => ResumeBook().Sheet(patientId) with { PatientName = await DayPostIts().NameOfAsync(patientId) });
         }
 
         /// <summary>Crée le résumé depuis les RSE de StudioV copiés sur le serveur, ou reprend leurs nouveautés.</summary>

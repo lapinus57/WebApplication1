@@ -114,6 +114,8 @@ namespace Client
         {
             if (patientId <= 0) return;
             if (patientId != PatientId) { _editing = null; _confirmDelete = null; _search.Text = ""; }
+            // Numéro seul (post-it sans nom) : traité comme un nom absent, celui du serveur le remplace.
+            if (label != null && label.Trim().All(char.IsDigit)) label = "";
             PatientId = patientId;
             _patientLabel = label;
             _title.Text = "Résumé · " + (string.IsNullOrWhiteSpace(label) ? $"patient {patientId}" : label);
