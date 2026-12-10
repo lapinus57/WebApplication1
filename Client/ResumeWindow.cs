@@ -32,7 +32,7 @@ namespace Client
         private readonly StackPanel _list = new() { Spacing = 6 };
         private readonly TextBox _newDate = new() { Header = "Date", PlaceholderText = "12/03/24, oct 2022 (vide = sans date)", Width = 210 };
         private readonly ComboBox _newEye = new() { Header = "Œil", Width = 110 };
-        private readonly TextBox _newText = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 60 };
+        private readonly RichEditBox _newText = ResumeRichText.Create("");
         private readonly Button _sync = new() { Content = "Créer depuis les RSE StudioV" };
         private readonly Button _pachy = new() { Content = "Reprendre les consultations" };
         private readonly TextBlock _status = new() { FontSize = 11, Foreground = Brush(0x5A, 0x5A, 0x5A), TextWrapping = TextWrapping.Wrap };
@@ -72,7 +72,8 @@ namespace Client
             addRow.Children.Add(add);
             var addPanel = new StackPanel { Spacing = 4 };
             addPanel.Children.Add(new TextBlock { Text = "Nouvelle ligne", FontSize = 13 });
-            addPanel.Children.Add(Toolbar(_newText));
+            _newText.MinHeight = 60;
+            addPanel.Children.Add(ResumeRichText.Toolbar(_newText));
             addPanel.Children.Add(_newText);
             addPanel.Children.Add(addRow);
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -162,11 +163,11 @@ namespace Client
 
         private async Task AddAsync()
         {
-            if (string.IsNullOrWhiteSpace(_newText.Text)) { _status.Text = "Écrivez le texte de la ligne."; return; }
+            if (string.IsNullOrWhiteSpace(ResumeRichText.Plain(_newText))) { _status.Text = "Écrivez le texte de la ligne."; return; }
             var eye = Eyes[Math.Max(0, _newEye.SelectedIndex)].Code;
             var before = _sheet?.Lines.Count ?? 0;
-            await RunAsync(c => c.InvokeAsync<ResumeSheet>("ResumeAdd", PatientId, _newDate.Text, eye, FromBox(_newText.Text)));
-            if ((_sheet?.Lines.Count ?? 0) > before) { _newText.Text = ""; _newDate.Text = ""; }
+            await RunAsync(c => c.InvokeAsync<ResumeSheet>("ResumeAdd", PatientId, _newDate.Text, eye, ResumeRichText.GetMarked(_newText)));
+            if ((_sheet?.Lines.Count ?? 0) > before) { ResumeRichText.SetMarked(_newText, ""); _newDate.Text = ""; }
         }
 
         private static string Message(Exception ex) => ex is HubException hub ? hub.Message.Replace("An unexpected error occurred invoking", "Erreur").Trim() : ex.Message;
@@ -320,25 +321,18 @@ namespace Client
             var eye = new ComboBox { Header = "Œil", Width = 110 };
             foreach (var (_, label) in Eyes) eye.Items.Add(label);
             eye.SelectedIndex = Math.Max(0, Array.FindIndex(Eyes, e => e.Code == line.Eye));
-            var boxText = ToBox(line.Text);
-            var lineCount = boxText.Split('\r').Length;
+            var lineCount = line.Text.Split('\n').Length;
             // Hauteur donnée d'après le nombre de lignes (sinon la zone pouvait n'en montrer qu'une), défilement au-delà.
-            // AcceptsReturn AVANT le texte : une zone encore sur une ligne coupe le texte au premier retour à la ligne.
-            var text = new TextBox
-            {
-                AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontSize = 13,
-                Height = Math.Clamp(28 + lineCount * 20, 120, 460),
-            };
-            text.Text = boxText;
-            ScrollViewer.SetVerticalScrollBarVisibility(text, ScrollBarVisibility.Auto);
+            var text = ResumeRichText.Create(line.Text);
+            text.Height = Math.Clamp(28 + lineCount * 20, 120, 460);
             // Contrôle : ce que la zone contient vraiment (nombres seulement).
             var check = new TextBlock { FontSize = 10.5, Opacity = 0.6 };
-            void Count() => check.Text = $"{text.Text.Split('\r').Length} ligne(s), {text.Text.Length} caractères (ligne enregistrée : {lineCount} ligne(s), {line.Text.Length} caractères)";
+            void Count() { var t = ResumeRichText.Plain(text); check.Text = $"{t.Split('\r').Length} ligne(s), {t.Length} caractères"; }
             text.TextChanged += (_, _) => Count();
             Count();
             var save = new Button { Content = "Enregistrer" };
             save.Click += async (_, _) => await RunAsync(c => c.InvokeAsync<ResumeSheet>("ResumeUpdate", PatientId, line.Id, line.Version, date.Text,
-                Eyes[Math.Max(0, eye.SelectedIndex)].Code, FromBox(text.Text)));
+                Eyes[Math.Max(0, eye.SelectedIndex)].Code, ResumeRichText.GetMarked(text)));
             var cancel = new Button { Content = "Annuler" };
             cancel.Click += (_, _) => { _editing = null; _confirmDelete = null; Render(); };
             // Pas de boîte de dialogue (une seule à la fois dans EyeChat) : premier clic « Supprimer », second « Confirmer ».
@@ -357,7 +351,7 @@ namespace Client
             buttons.Children.Add(delete);
             var stack = new StackPanel { Spacing = 4 };
             stack.Children.Add(head);
-            stack.Children.Add(Toolbar(text));
+            stack.Children.Add(ResumeRichText.Toolbar(text));
             stack.Children.Add(text);
             stack.Children.Add(check);
             stack.Children.Add(buttons);
@@ -388,94 +382,6 @@ namespace Client
                 else inlines.Add(run);
             }
         }
-
-        /// <summary>
-        /// Petite barre de mise en forme au-dessus d'une zone de saisie : entoure la sélection de **…** (gras), *…* (italique),
-        /// __…__ (souligné) ; un second clic sur un texte déjà entouré retire la marque. « • » ajoute une puce en début de ligne.
-        /// </summary>
-        private static UIElement Toolbar(TextBox box)
-        {
-            var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-            Button Make(string label, string tip, Action action, Windows.UI.Text.FontWeight? weight = null, Windows.UI.Text.FontStyle style = Windows.UI.Text.FontStyle.Normal, bool underline = false)
-            {
-                var content = new TextBlock { Text = label, FontWeight = weight ?? FontWeights.Normal, FontStyle = style };
-                if (underline) content.TextDecorations = Windows.UI.Text.TextDecorations.Underline;
-                var b = new Button { Content = content, Padding = new Thickness(9, 2, 9, 3), MinWidth = 34 };
-                ToolTipService.SetToolTip(b, tip);
-                b.Click += (_, _) => { action(); box.Focus(FocusState.Programmatic); };
-                return b;
-            }
-            bar.Children.Add(Make("G", "Gras", () => Wrap(box, "**"), FontWeights.Bold));
-            bar.Children.Add(Make("I", "Italique", () => Wrap(box, "*"), style: Windows.UI.Text.FontStyle.Italic));
-            bar.Children.Add(Make("S", "Souligné", () => Wrap(box, "__"), underline: true));
-            bar.Children.Add(Make("•", "Puce en début de ligne", () => Bullet(box)));
-            bar.Children.Add(new TextBlock
-            {
-                Text = "Sélectionnez le texte puis cliquez.", FontSize = 10.5, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(6, 0, 0, 0),
-            });
-            return bar;
-        }
-
-        /// <summary>Entoure la sélection de la marque (ou la retire si elle y est déjà). Sans sélection, pose les deux marques et place le curseur entre.</summary>
-        private static void Wrap(TextBox box, string mark)
-        {
-            var text = box.Text;
-            int start = box.SelectionStart, length = box.SelectionLength;
-            // Les espaces sélectionnés aux bords restent hors des marques (« **mot** » et non « **mot ** »).
-            while (length > 0 && char.IsWhiteSpace(text[start])) { start++; length--; }
-            while (length > 0 && char.IsWhiteSpace(text[start + length - 1])) length--;
-            var selected = text.Substring(start, length);
-            // Déjà entouré (à l'intérieur ou à l'extérieur de la sélection) : on retire.
-            if (length >= 2 * mark.Length && selected.StartsWith(mark, StringComparison.Ordinal) && selected.EndsWith(mark, StringComparison.Ordinal)
-                && !(mark == "*" && selected.StartsWith("**", StringComparison.Ordinal) && !selected.StartsWith("***", StringComparison.Ordinal)))
-            {
-                box.Text = text[..start] + selected[mark.Length..^mark.Length] + text[(start + length)..];
-                box.Select(start, length - 2 * mark.Length);
-                return;
-            }
-            if (start >= mark.Length && start + length + mark.Length <= text.Length
-                && text.Substring(start - mark.Length, mark.Length) == mark && text.Substring(start + length, mark.Length) == mark)
-            {
-                box.Text = text[..(start - mark.Length)] + selected + text[(start + length + mark.Length)..];
-                box.Select(start - mark.Length, length);
-                return;
-            }
-            if (selected.Contains('\r'))
-            {
-                // Plusieurs lignes : chaque ligne non vide est entourée (une marque ne passe pas d'une ligne à l'autre).
-                var lines = selected.Split('\r').Select(l => l.Trim().Length == 0 ? l : mark + l + mark);
-                var wrapped = string.Join("\r", lines);
-                box.Text = text[..start] + wrapped + text[(start + length)..];
-                box.Select(start, wrapped.Length);
-                return;
-            }
-            box.Text = text[..start] + mark + selected + mark + text[(start + length)..];
-            if (length == 0) box.Select(start + mark.Length, 0);
-            else box.Select(start + mark.Length, length);
-        }
-
-        /// <summary>Ajoute « • » au début de la ligne du curseur (ou de chaque ligne sélectionnée), ou l'enlève s'il y est.</summary>
-        private static void Bullet(TextBox box)
-        {
-            var text = box.Text;
-            int start = box.SelectionStart, end = start + box.SelectionLength;
-            int lineStart = start == 0 ? 0 : text.LastIndexOf('\r', start - 1) + 1;
-            int lineEnd = text.IndexOf('\r', Math.Max(lineStart, end - (end > start ? 1 : 0)));
-            if (lineEnd < 0) lineEnd = text.Length;
-            var lines = text[lineStart..lineEnd].Split('\r');
-            bool remove = lines.All(l => l.StartsWith("• ", StringComparison.Ordinal));
-            var changed = string.Join("\r", lines.Select(l => remove ? l[2..] : "• " + l));
-            box.Text = text[..lineStart] + changed + text[lineEnd..];
-            box.Select(lineStart + changed.Length, 0);
-        }
-
-        /// <summary>
-        /// Retours à la ligne : la zone de saisie WinUI ne connaît que « \r » (un texte en « \n » n'y montrait que sa première ligne) ;
-        /// le serveur garde « \n ».
-        /// </summary>
-        private static string ToBox(string text) => text.Replace("\r\n", "\r").Replace('\n', '\r');
-        private static string FromBox(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
 
         private static SolidColorBrush Brush(byte r, byte g, byte b) => new(Windows.UI.Color.FromArgb(255, r, g, b));
     }

@@ -589,6 +589,20 @@ try
         && spans.Single(x => x.Text == "urgent") is { Bold: true, Italic: true }
         && spans.First().Text == "IVT " && !spans.First().Bold,
         "Résumé : gras, italique, souligné posés par l'utilisateur");
+    {
+        var typed = new List<EyeChat.SmsMail.ResumeSpan>
+        {
+            new("FOG = ", false, false, false), new("déficit de son EP temporal", false, false, true), new("\r", false, false, false),
+            new("TOG = 24 ", true, false, false), new("à recontrôler", true, true, false), new(" par RM ", false, false, false),
+            new("\r3 * 2", false, false, false),
+        };
+        var marked = EyeChat.SmsMail.ResumeLayout.Marked(typed);
+        var back = marked.Split('\n').Select(EyeChat.SmsMail.ResumeLayout.Spans).ToList();
+        Check(marked == "FOG = __déficit de son EP temporal__\n**TOG = 24** ***à recontrôler*** par RM \n3 * 2"
+            && back[0][1] is { Text: "déficit de son EP temporal", Underline: true } && back[1][0] is { Text: "TOG = 24", Bold: true, Italic: false }
+            && back[1][2] is { Text: "à recontrôler", Bold: true, Italic: true } && back[1][3] is { Text: " par RM ", Bold: false } && back[2].Single().Text == "3 * 2",
+            "Résumé : texte mis en forme dans la zone de saisie enregistré puis relu à l'identique");
+    }
     Check(EyeChat.SmsMail.ResumeLayout.Plain("TO 3 * 2 = 6\n* note\n**fin") == "TO 3 * 2 = 6\n* note\n**fin",
         "Résumé : étoiles sans marque de fin gardées telles quelles");
     Check(EyeChat.SmsMail.ResumeLayout.Plain("**EYLEA** OD\n__RDV__ *1 mois*") == "EYLEA OD\nRDV 1 mois", "Résumé : texte brut sans marques");

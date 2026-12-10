@@ -87,6 +87,40 @@ public static class ResumeLayout
         return false;
     }
 
+    /// <summary>
+    /// Inverse de <see cref="Spans"/> : texte mis en forme dans la zone de saisie (morceaux gras, italiques, soulignés,
+    /// retours à la ligne compris) remis en texte avec marques, tel qu'il est enregistré.
+    /// </summary>
+    public static string Marked(IEnumerable<ResumeSpan> spans)
+    {
+        var lines = new List<List<ResumeSpan>> { new() };
+        foreach (var span in spans)
+        {
+            var pieces = (span.Text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            for (int k = 0; k < pieces.Length; k++)
+            {
+                if (k > 0) lines.Add(new());
+                if (pieces[k].Length == 0) continue;
+                var line = lines[^1];
+                // Morceaux voisins de même forme réunis (« **ab** » et non « **a****b** »).
+                if (line.Count > 0 && line[^1] is var last && last.Bold == span.Bold && last.Italic == span.Italic && last.Underline == span.Underline)
+                    line[^1] = last with { Text = last.Text + pieces[k] };
+                else line.Add(span with { Text = pieces[k] });
+            }
+        }
+        return string.Join("\n", lines.Select(line => string.Concat(line.Select(MarkSpan))));
+    }
+
+    private static string MarkSpan(ResumeSpan span)
+    {
+        var core = span.Text.Trim();
+        if (core.Length == 0 || !(span.Bold || span.Italic || span.Underline)) return span.Text;
+        int lead = span.Text.Length - span.Text.TrimStart().Length;
+        var open = (span.Bold ? "**" : "") + (span.Italic ? "*" : "") + (span.Underline ? "__" : "");
+        var close = (span.Underline ? "__" : "") + (span.Italic ? "*" : "") + (span.Bold ? "**" : "");
+        return span.Text[..lead] + open + core + close + span.Text[(lead + core.Length)..];
+    }
+
     /// <summary>Texte sans les marques de mise en forme (recherche, copies en texte brut).</summary>
     public static string Plain(string text) =>
         string.Join("\n", (text ?? "").Replace("\r\n", "\n").Split('\n').Select(l => string.Concat(Spans(l).Select(s => s.Text))));
