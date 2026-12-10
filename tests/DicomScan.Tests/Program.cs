@@ -12,7 +12,8 @@ void Check(bool condition, string message)
     checks++;
 }
 
-var folder = Path.Combine(Path.GetTempPath(), "dicomscan-tests-" + Guid.NewGuid().ToString("N"));
+// Nom de dossier sans chiffres : il figure dans le rapport, et un GUID pouvait contenir « 141 » ou « 2026 » (échec au hasard).
+var folder = Path.Combine(Path.GetTempPath(), "dicomscan-tests-" + new string(Guid.NewGuid().ToString("N").Select(c => (char)(char.IsDigit(c) ? 'g' + (c - '0') : c)).ToArray()));
 Directory.CreateDirectory(Path.Combine(folder, "sous-dossier"));
 try
 {
