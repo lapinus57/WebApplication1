@@ -390,7 +390,6 @@ namespace Client
         /// <summary>
         /// Petite barre de mise en forme au-dessus d'une zone de saisie : entoure la sélection de **…** (gras), *…* (italique),
         /// __…__ (souligné) ; un second clic sur un texte déjà entouré retire la marque. « • » ajoute une puce en début de ligne.
-        /// Raccourcis Ctrl+B, Ctrl+I, Ctrl+U dans la zone.
         /// </summary>
         private static UIElement Toolbar(TextBox box)
         {
@@ -404,25 +403,15 @@ namespace Client
                 b.Click += (_, _) => { action(); box.Focus(FocusState.Programmatic); };
                 return b;
             }
-            bar.Children.Add(Make("G", "Gras (Ctrl+B)", () => Wrap(box, "**"), FontWeights.Bold));
-            bar.Children.Add(Make("I", "Italique (Ctrl+I)", () => Wrap(box, "*"), style: Windows.UI.Text.FontStyle.Italic));
-            bar.Children.Add(Make("S", "Souligné (Ctrl+U)", () => Wrap(box, "__"), underline: true));
+            bar.Children.Add(Make("G", "Gras", () => Wrap(box, "**"), FontWeights.Bold));
+            bar.Children.Add(Make("I", "Italique", () => Wrap(box, "*"), style: Windows.UI.Text.FontStyle.Italic));
+            bar.Children.Add(Make("S", "Souligné", () => Wrap(box, "__"), underline: true));
             bar.Children.Add(Make("•", "Puce en début de ligne", () => Bullet(box)));
             bar.Children.Add(new TextBlock
             {
                 Text = "Sélectionnez le texte puis cliquez.", FontSize = 10.5, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(6, 0, 0, 0),
             });
-            box.KeyDown += (_, e) =>
-            {
-                var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control)
-                    .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-                if (!ctrl) return;
-                string? mark = e.Key switch { Windows.System.VirtualKey.B => "**", Windows.System.VirtualKey.I => "*", Windows.System.VirtualKey.U => "__", _ => null };
-                if (mark == null) return;
-                Wrap(box, mark);
-                e.Handled = true;
-            };
             return bar;
         }
 
