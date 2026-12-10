@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace EyeChat.SmsMail;
@@ -12,4 +12,5 @@ public sealed record ResumeLine(long Id, string Date, bool Approximate, string E
 /// <param name="Exists">Le résumé EyeChat est créé (sinon : proposer de le créer depuis les RSE de StudioV).</param>
 /// <param name="RsePostIts">RSE de StudioV copiés sur le serveur pour ce patient.</param>
 /// <param name="Notice">Compte rendu de la dernière action (reprise des RSE, pachymétrie…).</param>
-public sealed record ResumeSheet(int PatientId, bool Exists, int RsePostIts, List<ResumeLine> Lines, string Notice = "");
+/// <param name="PatientName">Nom du patient d'après le registre du serveur (vide s'il est inconnu) : titre de la fenêtre.</param>
+public sealed record ResumeSheet(int PatientId, bool Exists, int RsePostIts, List<ResumeLine> Lines, string Notice = "", string PatientName = "");

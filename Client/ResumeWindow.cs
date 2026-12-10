@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -123,6 +123,11 @@ namespace Client
                 var sheet = await Server().InvokeAsync<ResumeSheet>("ResumeGet", patientId);
                 if (sheet.PatientId != PatientId) return; // un autre dossier a été ouvert entre-temps
                 _sheet = sheet;
+                if (string.IsNullOrWhiteSpace(label) && !string.IsNullOrWhiteSpace(sheet.PatientName))
+                {
+                    _patientLabel = sheet.PatientName;
+                    _title.Text = Title = "Résumé · " + sheet.PatientName;
+                }
                 _status.Text = sheet.Exists ? $"{sheet.Lines.Count} ligne(s)" : "Pas encore de résumé EyeChat.";
                 Render();
             }

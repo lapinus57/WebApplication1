@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using EyeChat.Fundus;
@@ -81,6 +81,8 @@ public static class ResumeView
             }
             lineEyes[i] = sectionEye;
             if (line.Length == 0 || Regex.IsMatch(line, @"^[\*=_\-–—~#.\s]+$", RegexOptions.None, Limit)) { blank = true; continue; }
+            // Titre seul du post-it (« RSE », « R.S.E : », « Résumé ») : pas une ligne du résumé.
+            if (Regex.IsMatch(line, @"^(r\.?\s?s\.?\s?e\.?|r[ée]sum[ée])\s*:?$", RegexOptions.IgnoreCase, Limit)) { blank = true; continue; }
 
             var (date, dateText, approx, rest) = ReadDate(line);
             if (date is DateTime d && d.Year != lastYear)

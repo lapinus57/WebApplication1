@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using ChatServeur.Families;
 using Client.SmsMail.Models;
 using EyeChat.SmsMail;
@@ -85,6 +85,9 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
         }
         return result;
     }
+
+    /// <summary>Nom du patient d'après le registre (vide s'il est inconnu).</summary>
+    public string NameOf(int patientId) => RegistryNames(new[] { patientId }).TryGetValue(patientId, out var name) ? name : "";
 
     private static bool IsNumberOnly(string name, int id) => string.IsNullOrWhiteSpace(name) || name.Trim() == id.ToString(CultureInfo.InvariantCulture);
 

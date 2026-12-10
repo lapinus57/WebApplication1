@@ -529,6 +529,12 @@ try
         try { await call(); return ""; }
         catch (HubException ex) { return ex.Message; }
     }
+    // Titre seul du post-it RSE (« RSE », « R.S.E : ») : jamais une ligne du résumé.
+    var titled = ChatServeur.Resumes.ResumeView.Parse("RSE\n04/04/17 OCT : naevus sans relief\nR.S.E :\n12/06/17 OCT : stable");
+    Check(titled.Entries.Count == 2 && titled.Entries.All(e => e.Date != null), "Résumé : le titre « RSE » du post-it n'est pas une ligne");
+    var notTitle = ChatServeur.Resumes.ResumeView.Parse("RSE de 2019 perdus");
+    Check(notTitle.Entries.Count == 1, "Résumé : une vraie ligne qui commence par RSE est gardée");
+
     // 11 bis. Résumé EyeChat depuis les postes : création depuis les RSE, saisie, modification, conflit, pachymétrie, prévenir les autres.
     await resumeStore.UpsertAsync(new[] { new ChatServeur.Resumes.StudioPostIt(900, 701, new DateTime(2024, 1, 1), 12648392, "ŒIL DROIT\n12/03/14 : OCT OD normal\n20/08/24 : 15ème injection EYLEA OD") }, 12648392);
     var blank = await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeGet", 701);

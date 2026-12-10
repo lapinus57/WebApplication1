@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using EyeChat.Fundus;
@@ -140,11 +140,42 @@ public sealed class ResumeBook
                 if (Insert(c, tx, patient, e.Date, e.DateText, e.Approximate, e.Eye, Lines(e.Text), ResumeBookEntry.FromStudio, key, user)) added++;
                 else there++;
             }
+            RemoveTitleLines(c, tx, patient, user);
             var merged = MergeByDate(c, tx, patient, user);
             tx.Commit();
             return new ResumeSyncResult(parsed.Entries.Count, added, there, created, postIts.Count, others, (int)merged);
         }
         finally { Gate.Release(); }
+    }
+
+    /// <summary>
+    /// Lignes « RSE » (ou « Résumé ») sans date reprises des RSE avant que le titre du post-it soit ignoré : retirées, si personne
+    /// ne les a modifiées.
+    /// </summary>
+    private static void RemoveTitleLines(SqliteConnection c, SqliteTransaction tx, int patient, string user)
+    {
+        var ids = new List<long>();
+        using (var read = c.CreateCommand())
+        {
+            read.Transaction = tx;
+            read.CommandText = "SELECT id, text FROM entry WHERE patient_id = $p AND deleted = 0 AND date IS NULL AND source = $s AND version = 1";
+            read.Parameters.AddWithValue("$p", patient);
+            read.Parameters.AddWithValue("$s", ResumeBookEntry.FromStudio);
+            using var r = read.ExecuteReader();
+            while (r.Read())
+                if (System.Text.RegularExpressions.Regex.IsMatch(r.GetString(1).Trim(), @"^(r\.?\s?s\.?\s?e\.?|r[ée]sum[ée])\s*:?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)))
+                    ids.Add(r.GetInt64(0));
+        }
+        foreach (var id in ids)
+        {
+            using var del = c.CreateCommand();
+            del.Transaction = tx;
+            del.CommandText = "UPDATE entry SET deleted = 1, updated_utc = $u, updated_by = $by, version = version + 1 WHERE id = $id";
+            del.Parameters.AddWithValue("$u", U(DateTime.UtcNow));
+            del.Parameters.AddWithValue("$by", user);
+            del.Parameters.AddWithValue("$id", id);
+            del.ExecuteNonQuery();
+        }
     }
 
     /// <summary>Ajoute la pachymétrie (et le TO corrigé) lue dans les consultations : une entrée par consultation, jamais deux fois.</summary>
