@@ -69,11 +69,11 @@
                             if (item.Series is { } s)
                             {
                                 <li><details><summary class="@ResumeApercuModel.EyeClass(s.Eye)">💉 Injections @s.Drug @ResumeView.EyeLabel(s.Eye) · @s.Entries.Count injections · @(s.First?.ToString("dd/MM/yy")) → @(s.Last?.ToString("dd/MM/yy"))</summary>
-                                    <ul>@foreach (var e in s.Entries) { <li><span class="d">@e.DateText</span> @e.Text</li> }</ul></details></li>
+                                    <ul>@foreach (var e in s.Entries) { <li><span class="d">@e.DateText</span> @Html.Raw(EyeChat.SmsMail.ResumeLayout.Html(e.Text))</li> }</ul></details></li>
                             }
                             else if (item.Entry is { } e)
                             {
-                                <li class="@ResumeApercuModel.EyeClass(e.Eye)"><span class="d">@(e.DateText.Length > 0 ? e.DateText : "—")</span> <span class="t">@e.Text</span></li>
+                                <li class="@ResumeApercuModel.EyeClass(e.Eye)"><span class="d">@(e.DateText.Length > 0 ? e.DateText : "—")</span> <span class="t">@Html.Raw(EyeChat.SmsMail.ResumeLayout.Html(e.Text))</span></li>
                             }
                         }
                     </ul>
@@ -104,7 +104,7 @@
                                 <li class="rse-year" id="y@(d.Year)">@d.Year</li>
                             }
                             <li class="@ResumeApercuModel.EyeClass(e.Eye)"><span class="d">@(e.DateText.Length > 0 ? e.DateText : "—")@(e.Approximate ? " ≈" : "")</span>
-                                <span class="t">@e.Text</span>
+                                <span class="t">@Html.Raw(EyeChat.SmsMail.ResumeLayout.Html(e.Text))</span>
                                 <span class="chips">@(ResumeView.EyeLabel(e.Eye)) @foreach (var t in e.Tags) { <span class="chip">@t</span> }</span></li>
                         }
                     </ul>

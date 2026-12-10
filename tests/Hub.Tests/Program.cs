@@ -579,9 +579,20 @@ try
     Check(ChatServeur.Resumes.ResumeBook.Lines("OD : angio OCT Dr X" + new string(' ', 120) + "OD = 9/10   \r\nFOD = RAS") == "OD : angio OCT Dr X\nOD = 9/10\nFOD = RAS",
         "Résumé : espaces de mise en colonnes de StudioV remplacés par un retour à la ligne");
     var layout = EyeChat.SmsMail.ResumeLayout.Parts("OD : OCT Dr X\n   Fine récidive traitée ce jour\n/ Sera revue à 9 semaines\nOG : OCT Dr X\nPas de signe exsudatif");
-    Check(layout.Count == 2 && layout[0] is { Eye: "OD", Title: "OCT Dr X" } && layout[0].Lines[0] == ("Fine récidive traitée ce jour", EyeChat.SmsMail.ResumeLineKind.Treatment)
-        && layout[0].Lines[1] == ("Sera revue à 9 semaines", EyeChat.SmsMail.ResumeLineKind.FollowUp) && layout[1].Lines.Single().Kind == EyeChat.SmsMail.ResumeLineKind.Normal,
-        "Résumé : mise en forme par œil, suivis et traitements repérés");
+    Check(layout.Count == 2 && layout[0] is { Eye: "OD", Title: "OCT Dr X" } && layout[0].Lines[0] == "Fine récidive traitée ce jour"
+        && layout[0].Lines[1] == "Sera revue à 9 semaines" && layout[1].Lines.Single() == "Pas de signe exsudatif",
+        "Résumé : mise en forme par œil, texte uniforme");
+    var spans = EyeChat.SmsMail.ResumeLayout.Spans("IVT **EYLEA** n°3, *revoir* dans __4 semaines__ ***urgent***");
+    Check(spans.Single(x => x.Text == "EYLEA") is { Bold: true, Italic: false, Underline: false }
+        && spans.Single(x => x.Text == "revoir") is { Italic: true, Bold: false }
+        && spans.Single(x => x.Text == "4 semaines") is { Underline: true, Bold: false }
+        && spans.Single(x => x.Text == "urgent") is { Bold: true, Italic: true }
+        && spans.First().Text == "IVT " && !spans.First().Bold,
+        "Résumé : gras, italique, souligné posés par l'utilisateur");
+    Check(EyeChat.SmsMail.ResumeLayout.Plain("TO 3 * 2 = 6\n* note\n**fin") == "TO 3 * 2 = 6\n* note\n**fin",
+        "Résumé : étoiles sans marque de fin gardées telles quelles");
+    Check(EyeChat.SmsMail.ResumeLayout.Plain("**EYLEA** OD\n__RDV__ *1 mois*") == "EYLEA OD\nRDV 1 mois", "Résumé : texte brut sans marques");
+    Check(EyeChat.SmsMail.ResumeLayout.Html("<b>x</b> **gras**") == "&lt;b&gt;x&lt;/b&gt; <b>gras</b>", "Résumé : HTML encodé avec la mise en forme");
     Check(EyeChat.SmsMail.ResumeLayout.Parts("Glaucome\nTimoptol 0,5 %").Single() is { Eye: "", Lines.Count: 2 }, "Résumé : texte sans œil gardé en un bloc");
     var digest = ChatServeur.Resumes.ConsultationDigest.Of(
         "CONTRÔLE TONUS\nMESURE PAR TONOMETRE A AIR\nSANS  TRAITEMENT  TOD -  TOG :       23          22\nTonus Rectifie             -3       -4            20          18\n"

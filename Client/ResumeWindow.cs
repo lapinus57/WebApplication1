@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -32,7 +32,7 @@ namespace Client
         private readonly StackPanel _list = new() { Spacing = 6 };
         private readonly TextBox _newDate = new() { Header = "Date", PlaceholderText = "12/03/24, oct 2022 (vide = sans date)", Width = 210 };
         private readonly ComboBox _newEye = new() { Header = "Œil", Width = 110 };
-        private readonly TextBox _newText = new() { Header = "Nouvelle ligne", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 60 };
+        private readonly TextBox _newText = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 60 };
         private readonly Button _sync = new() { Content = "Créer depuis les RSE StudioV" };
         private readonly Button _pachy = new() { Content = "Reprendre les consultations" };
         private readonly TextBlock _status = new() { FontSize = 11, Foreground = Brush(0x5A, 0x5A, 0x5A), TextWrapping = TextWrapping.Wrap };
@@ -71,6 +71,8 @@ namespace Client
             addRow.Children.Add(_newEye);
             addRow.Children.Add(add);
             var addPanel = new StackPanel { Spacing = 4 };
+            addPanel.Children.Add(new TextBlock { Text = "Nouvelle ligne", FontSize = 13 });
+            addPanel.Children.Add(Toolbar(_newText));
             addPanel.Children.Add(_newText);
             addPanel.Children.Add(addRow);
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -181,7 +183,7 @@ namespace Client
             _list.Children.Clear();
             if (_sheet == null) return;
             var query = _search.Text.Trim();
-            var shown = Lines(_tab).Where(l => query.Length < 2 || l.Text.Contains(query, StringComparison.OrdinalIgnoreCase) || l.Date.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+            var shown = Lines(_tab).Where(l => query.Length < 2 || ResumeLayout.Plain(l.Text).Contains(query, StringComparison.OrdinalIgnoreCase) || l.Date.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
             int? year = null;
             foreach (var line in shown)
             {
@@ -225,8 +227,8 @@ namespace Client
 
         private UIElement Row(ResumeLine line)
         {
-            // Date dans une colonne fixe, texte à droite : une partie par œil (étiquette de couleur), lignes en retrait sous l'œil,
-            // suivis en gris italique, traitements en gras.
+            // Date dans une colonne fixe, texte à droite : une partie par œil (étiquette de couleur), lignes en retrait sous l'œil.
+            // Texte uniforme : seuls le gras, l'italique et le souligné posés à la saisie sont appliqués.
             var date = new TextBlock
             {
                 Text = line.Date.Length > 0 ? line.Date + (line.Approximate ? " ≈" : "") : "—",
@@ -248,7 +250,13 @@ namespace Client
                         Child = new TextBlock { Text = part.Eye, FontSize = 11, FontWeight = FontWeights.Bold, Foreground = Brush(0xFF, 0xFF, 0xFF) },
                     });
                     if (part.Title.Length > 0)
-                        head.Children.Add(new TextBlock { Text = part.Title, FontSize = 13, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+                    {
+                        var title = new RichTextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, VerticalAlignment = VerticalAlignment.Center };
+                        var p = new Microsoft.UI.Xaml.Documents.Paragraph();
+                        AddSpans(p.Inlines, part.Title);
+                        title.Blocks.Add(p);
+                        head.Children.Add(title);
+                    }
                     block.Children.Add(head);
                 }
                 // Un seul bloc de texte pour toutes les lignes : on peut sélectionner et copier plusieurs lignes d'un coup
@@ -260,23 +268,17 @@ namespace Client
                         FontSize = 13, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true,
                         Margin = new Thickness(part.Eye.Length > 0 ? 14 : 0, 0, 0, 0),
                     };
-                    foreach (var (text, kind) in part.Lines)
+                    foreach (var text in part.Lines)
                     {
                         var paragraph = new Microsoft.UI.Xaml.Documents.Paragraph { Margin = new Thickness(0, 0, 0, 1) };
-                        paragraph.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run
-                        {
-                            Text = text,
-                            FontStyle = kind == ResumeLineKind.FollowUp ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal,
-                            Foreground = kind == ResumeLineKind.FollowUp ? Brush(0x5F, 0x63, 0x68) : Brush(0x1F, 0x1F, 0x1F),
-                            FontWeight = kind == ResumeLineKind.Treatment ? FontWeights.SemiBold : FontWeights.Normal,
-                        });
+                        AddSpans(paragraph.Inlines, text);
                         rich.Blocks.Add(paragraph);
                     }
                     block.Children.Add(rich);
                 }
                 body.Children.Add(block);
             }
-            if (parts.Count == 0) body.Children.Add(new TextBlock { Text = line.Text, FontSize = 13, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+            if (parts.Count == 0) body.Children.Add(new TextBlock { Text = ResumeLayout.Plain(line.Text), FontSize = 13, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
 
             var meta = new TextBlock
             {
@@ -353,6 +355,7 @@ namespace Client
             buttons.Children.Add(delete);
             var stack = new StackPanel { Spacing = 4 };
             stack.Children.Add(head);
+            stack.Children.Add(Toolbar(text));
             stack.Children.Add(text);
             stack.Children.Add(check);
             stack.Children.Add(buttons);
@@ -361,6 +364,119 @@ namespace Client
                 BorderBrush = EyeBrush(line.Eye), BorderThickness = new Thickness(4, 1, 1, 1), Padding = new Thickness(8, 6, 8, 6),
                 Background = Brush(0xFF, 0xFD, 0xE8), Child = stack,
             };
+        }
+
+        /// <summary>Ajoute une ligne du résumé avec la mise en forme posée à la saisie (gras, italique, souligné).</summary>
+        private static void AddSpans(Microsoft.UI.Xaml.Documents.InlineCollection inlines, string text)
+        {
+            foreach (var span in ResumeLayout.Spans(text))
+            {
+                var run = new Microsoft.UI.Xaml.Documents.Run
+                {
+                    Text = span.Text, Foreground = Brush(0x1F, 0x1F, 0x1F),
+                    FontWeight = span.Bold ? FontWeights.Bold : FontWeights.Normal,
+                    FontStyle = span.Italic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal,
+                };
+                if (span.Underline)
+                {
+                    var u = new Microsoft.UI.Xaml.Documents.Underline();
+                    u.Inlines.Add(run);
+                    inlines.Add(u);
+                }
+                else inlines.Add(run);
+            }
+        }
+
+        /// <summary>
+        /// Petite barre de mise en forme au-dessus d'une zone de saisie : entoure la sélection de **…** (gras), *…* (italique),
+        /// __…__ (souligné) ; un second clic sur un texte déjà entouré retire la marque. « • » ajoute une puce en début de ligne.
+        /// Raccourcis Ctrl+B, Ctrl+I, Ctrl+U dans la zone.
+        /// </summary>
+        private static UIElement Toolbar(TextBox box)
+        {
+            var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+            Button Make(string label, string tip, Action action, Windows.UI.Text.FontWeight? weight = null, Windows.UI.Text.FontStyle style = Windows.UI.Text.FontStyle.Normal, bool underline = false)
+            {
+                var content = new TextBlock { Text = label, FontWeight = weight ?? FontWeights.Normal, FontStyle = style };
+                if (underline) content.TextDecorations = Windows.UI.Text.TextDecorations.Underline;
+                var b = new Button { Content = content, Padding = new Thickness(9, 2, 9, 3), MinWidth = 34 };
+                ToolTipService.SetToolTip(b, tip);
+                b.Click += (_, _) => { action(); box.Focus(FocusState.Programmatic); };
+                return b;
+            }
+            bar.Children.Add(Make("G", "Gras (Ctrl+B)", () => Wrap(box, "**"), FontWeights.Bold));
+            bar.Children.Add(Make("I", "Italique (Ctrl+I)", () => Wrap(box, "*"), style: Windows.UI.Text.FontStyle.Italic));
+            bar.Children.Add(Make("S", "Souligné (Ctrl+U)", () => Wrap(box, "__"), underline: true));
+            bar.Children.Add(Make("•", "Puce en début de ligne", () => Bullet(box)));
+            bar.Children.Add(new TextBlock
+            {
+                Text = "Sélectionnez le texte puis cliquez.", FontSize = 10.5, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(6, 0, 0, 0),
+            });
+            box.KeyDown += (_, e) =>
+            {
+                var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control)
+                    .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+                if (!ctrl) return;
+                string? mark = e.Key switch { Windows.System.VirtualKey.B => "**", Windows.System.VirtualKey.I => "*", Windows.System.VirtualKey.U => "__", _ => null };
+                if (mark == null) return;
+                Wrap(box, mark);
+                e.Handled = true;
+            };
+            return bar;
+        }
+
+        /// <summary>Entoure la sélection de la marque (ou la retire si elle y est déjà). Sans sélection, pose les deux marques et place le curseur entre.</summary>
+        private static void Wrap(TextBox box, string mark)
+        {
+            var text = box.Text;
+            int start = box.SelectionStart, length = box.SelectionLength;
+            // Les espaces sélectionnés aux bords restent hors des marques (« **mot** » et non « **mot ** »).
+            while (length > 0 && char.IsWhiteSpace(text[start])) { start++; length--; }
+            while (length > 0 && char.IsWhiteSpace(text[start + length - 1])) length--;
+            var selected = text.Substring(start, length);
+            // Déjà entouré (à l'intérieur ou à l'extérieur de la sélection) : on retire.
+            if (length >= 2 * mark.Length && selected.StartsWith(mark, StringComparison.Ordinal) && selected.EndsWith(mark, StringComparison.Ordinal)
+                && !(mark == "*" && selected.StartsWith("**", StringComparison.Ordinal) && !selected.StartsWith("***", StringComparison.Ordinal)))
+            {
+                box.Text = text[..start] + selected[mark.Length..^mark.Length] + text[(start + length)..];
+                box.Select(start, length - 2 * mark.Length);
+                return;
+            }
+            if (start >= mark.Length && start + length + mark.Length <= text.Length
+                && text.Substring(start - mark.Length, mark.Length) == mark && text.Substring(start + length, mark.Length) == mark)
+            {
+                box.Text = text[..(start - mark.Length)] + selected + text[(start + length + mark.Length)..];
+                box.Select(start - mark.Length, length);
+                return;
+            }
+            if (selected.Contains('\r'))
+            {
+                // Plusieurs lignes : chaque ligne non vide est entourée (une marque ne passe pas d'une ligne à l'autre).
+                var lines = selected.Split('\r').Select(l => l.Trim().Length == 0 ? l : mark + l + mark);
+                var wrapped = string.Join("\r", lines);
+                box.Text = text[..start] + wrapped + text[(start + length)..];
+                box.Select(start, wrapped.Length);
+                return;
+            }
+            box.Text = text[..start] + mark + selected + mark + text[(start + length)..];
+            if (length == 0) box.Select(start + mark.Length, 0);
+            else box.Select(start + mark.Length, length);
+        }
+
+        /// <summary>Ajoute « • » au début de la ligne du curseur (ou de chaque ligne sélectionnée), ou l'enlève s'il y est.</summary>
+        private static void Bullet(TextBox box)
+        {
+            var text = box.Text;
+            int start = box.SelectionStart, end = start + box.SelectionLength;
+            int lineStart = start == 0 ? 0 : text.LastIndexOf('\r', start - 1) + 1;
+            int lineEnd = text.IndexOf('\r', Math.Max(lineStart, end - (end > start ? 1 : 0)));
+            if (lineEnd < 0) lineEnd = text.Length;
+            var lines = text[lineStart..lineEnd].Split('\r');
+            bool remove = lines.All(l => l.StartsWith("• ", StringComparison.Ordinal));
+            var changed = string.Join("\r", lines.Select(l => remove ? l[2..] : "• " + l));
+            box.Text = text[..lineStart] + changed + text[lineEnd..];
+            box.Select(lineStart + changed.Length, 0);
         }
 
         /// <summary>

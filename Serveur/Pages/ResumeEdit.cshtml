@@ -79,7 +79,7 @@
                         else
                         {
                             <span class="d">@(e.DateText.Length > 0 ? e.DateText : "—")@(e.Approximate ? " ≈" : "")</span>
-                            <span class="t">@e.Text</span>
+                            <span class="t">@Html.Raw(EyeChat.SmsMail.ResumeLayout.Html(e.Text))</span>
                             <span class="meta">@ResumeView.EyeLabel(e.Eye) · @e.Source@(e.Version > 1 ? $" · modifiée par {e.UpdatedBy} le {e.UpdatedUtc.ToLocalTime():dd/MM/yy HH:mm}" : "")
                                 <a href="?Patient=@id&Oeil=@Model.Oeil&Edit=@e.Id#e@(e.Id)">modifier</a>
                                 <form method="post" asp-page-handler="Delete" asp-route-Patient="@id" asp-route-Oeil="@Model.Oeil" class="inline">

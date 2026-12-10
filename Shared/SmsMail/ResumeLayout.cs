@@ -5,26 +5,20 @@ using System.Text.RegularExpressions;
 
 namespace EyeChat.SmsMail;
 
-/// <summary>Sorte de ligne, pour la mise en forme du résumé sur les postes.</summary>
-public enum ResumeLineKind { Normal, Treatment, FollowUp }
+/// <summary>Un morceau de texte du résumé et sa mise en forme (choisie par l'utilisateur, jamais automatique).</summary>
+public sealed record ResumeSpan(string Text, bool Bold, bool Italic, bool Underline);
 
 /// <summary>Une partie d'une ligne du résumé : un œil (« OD », « OG », « ODG » ou vide), son titre et ses lignes.</summary>
-public sealed record ResumePart(string Eye, string Title, List<(string Text, ResumeLineKind Kind)> Lines);
+public sealed record ResumePart(string Eye, string Title, List<string> Lines);
 
 /// <summary>
 /// Découpe le texte d'une ligne du résumé pour l'afficher lisiblement : une partie par œil (« OD : … », « OG : … »), retraits
-/// et « / » de début de ligne retirés, suivis (« Sera revue… ») et traitements (IVT, anti-VEGF, laser…) repérés.
-/// Le texte enregistré n'est pas modifié.
+/// et « / » de début de ligne retirés. Le texte est uniforme : seule la mise en forme posée par l'utilisateur
+/// (**gras**, *italique*, __souligné__) est appliquée. Le texte enregistré n'est pas modifié.
 /// </summary>
 public static class ResumeLayout
 {
     private static readonly Regex EyeHead = new(@"^(ODG|OD|OG)\s*[:=]\s*(.*)$", RegexOptions.Compiled);
-    private static readonly Regex FollowUp = new(
-        @"^(=>\s*)?(sera\s+revu|a\s+revoir|à\s+revoir|merci\s+de\s+revoir|revoir|refaire|rdv|prochain\s+(rdv|contr[ôo]le)|contr[ôo]le\s+(dans|à|ds)|revue?\s+(dans|à|ds))",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex Treatment = new(
-        @"\b(IVT|injection|inj\.?|EYLEA|LUCENTIS|VABYSMO|BEOVU|AVASTIN|OZURDEX|ILUVIEN|aflibercept|ranibizumab|faricimab|laser|PPR|photocoagulation|SLT|YAG|iridotomie|chirurgie|opér[ée]e?|phaco|vitrectomie|trab[ée]culectomie|traitée?s?\s+ce\s+jour|traitement\s*:|TRUSOPT|MONOPROST|XALATAN|LUMIGAN|TRAVATAN|GANFORT|COSOPT|AZOPT|COMBIGAN|ALPHAGAN|SIMBRINZA|TIMOPTOL|DUOTRAV|XALACOM|TAPTIQOM|SAFLUTAN|DIAMOX)\b",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public static List<ResumePart> Parts(string text)
     {
@@ -42,13 +36,71 @@ public static class ResumeLayout
                 continue;
             }
             if (current == null) { current = new ResumePart("", "", new()); parts.Add(current); }
-            current.Lines.Add((line, KindOf(line)));
+            current.Lines.Add(line);
         }
         return parts;
     }
 
-    public static ResumeLineKind KindOf(string line) =>
-        FollowUp.IsMatch(line) ? ResumeLineKind.FollowUp : Treatment.IsMatch(line) ? ResumeLineKind.Treatment : ResumeLineKind.Normal;
+    /// <summary>
+    /// Découpe une ligne selon les marques de mise en forme : « ** » gras, « __ » souligné, « * » italique.
+    /// Une marque sans sa marque de fin sur la même ligne reste du texte (« 3 * 2 », « * » de StudioV).
+    /// </summary>
+    public static List<ResumeSpan> Spans(string line)
+    {
+        var spans = new List<ResumeSpan>();
+        var text = line ?? "";
+        var buffer = new System.Text.StringBuilder();
+        bool bold = false, italic = false, underline = false;
+        void Flush()
+        {
+            if (buffer.Length == 0) return;
+            spans.Add(new ResumeSpan(buffer.ToString(), bold, italic, underline));
+            buffer.Clear();
+        }
+        for (int i = 0; i < text.Length;)
+        {
+            string? mark = text.AsSpan(i).StartsWith("**") ? "**" : text.AsSpan(i).StartsWith("__") ? "__" : text[i] == '*' ? "*" : null;
+            bool on = mark switch { "**" => bold, "__" => underline, "*" => italic, _ => false };
+            // Ouverture seulement si la marque de fin suit (avec du texte entre les deux) ; fermeture toujours.
+            if (mark != null && (on || Closes(text, i + mark.Length, mark)))
+            {
+                Flush();
+                switch (mark) { case "**": bold = !bold; break; case "__": underline = !underline; break; default: italic = !italic; break; }
+                i += mark.Length;
+                continue;
+            }
+            buffer.Append(text[i]);
+            i++;
+        }
+        Flush();
+        return spans;
+    }
+
+    private static bool Closes(string text, int from, string mark)
+    {
+        if (from >= text.Length || char.IsWhiteSpace(text[from])) return false;
+        for (int j = from + 1; j < text.Length; j++)
+        {
+            if (mark == "*" && text.AsSpan(j).StartsWith("**")) { j++; continue; }
+            if (text.AsSpan(j).StartsWith(mark)) return !char.IsWhiteSpace(text[j - 1]);
+        }
+        return false;
+    }
+
+    /// <summary>Texte sans les marques de mise en forme (recherche, copies en texte brut).</summary>
+    public static string Plain(string text) =>
+        string.Join("\n", (text ?? "").Replace("\r\n", "\n").Split('\n').Select(l => string.Concat(Spans(l).Select(s => s.Text))));
+
+    /// <summary>Texte en HTML (encodé) avec la mise en forme de l'utilisateur, pour les pages du serveur.</summary>
+    public static string Html(string text) =>
+        string.Join("<br>", (text ?? "").Replace("\r\n", "\n").Split('\n').Select(l => string.Concat(Spans(l).Select(s =>
+        {
+            var h = System.Net.WebUtility.HtmlEncode(s.Text);
+            if (s.Underline) h = $"<u>{h}</u>";
+            if (s.Italic) h = $"<i>{h}</i>";
+            if (s.Bold) h = $"<b>{h}</b>";
+            return h;
+        }))));
 
     /// <summary>Retraits, espaces multiples et « / » de début de ligne (séparateurs de StudioV) retirés.</summary>
     public static string Clean(string line)
