@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Client.Helpers;
 using EyeChat.SmsMail;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
