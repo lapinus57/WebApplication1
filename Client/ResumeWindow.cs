@@ -251,18 +251,32 @@ namespace Client
                         head.Children.Add(new TextBlock { Text = part.Title, FontSize = 13, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
                     block.Children.Add(head);
                 }
-                foreach (var (text, kind) in part.Lines)
-                    block.Children.Add(new TextBlock
+                // Un seul bloc de texte pour toutes les lignes : on peut sélectionner et copier plusieurs lignes d'un coup
+                // (une ligne par paragraphe, avec sa mise en forme).
+                if (part.Lines.Count > 0)
+                {
+                    var rich = new RichTextBlock
                     {
-                        Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true,
+                        FontSize = 13, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true,
                         Margin = new Thickness(part.Eye.Length > 0 ? 14 : 0, 0, 0, 0),
-                        FontStyle = kind == ResumeLineKind.FollowUp ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal,
-                        Foreground = kind == ResumeLineKind.FollowUp ? Brush(0x5F, 0x63, 0x68) : Brush(0x1F, 0x1F, 0x1F),
-                        FontWeight = kind == ResumeLineKind.Treatment ? FontWeights.SemiBold : FontWeights.Normal,
-                    });
+                    };
+                    foreach (var (text, kind) in part.Lines)
+                    {
+                        var paragraph = new Microsoft.UI.Xaml.Documents.Paragraph { Margin = new Thickness(0, 0, 0, 1) };
+                        paragraph.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run
+                        {
+                            Text = text,
+                            FontStyle = kind == ResumeLineKind.FollowUp ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal,
+                            Foreground = kind == ResumeLineKind.FollowUp ? Brush(0x5F, 0x63, 0x68) : Brush(0x1F, 0x1F, 0x1F),
+                            FontWeight = kind == ResumeLineKind.Treatment ? FontWeights.SemiBold : FontWeights.Normal,
+                        });
+                        rich.Blocks.Add(paragraph);
+                    }
+                    block.Children.Add(rich);
+                }
                 body.Children.Add(block);
             }
-            if (parts.Count == 0) body.Children.Add(new TextBlock { Text = line.Text, FontSize = 13, TextWrapping = TextWrapping.Wrap });
+            if (parts.Count == 0) body.Children.Add(new TextBlock { Text = line.Text, FontSize = 13, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
 
             var meta = new TextBlock
             {
