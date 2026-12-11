@@ -293,8 +293,9 @@ namespace Client.Pages
             FilterMessages();
             // Coût calculé dès la préparation (avant tout envoi) : un SMS long en coûte plusieurs.
             var sendable = _messages.Where(m => m.CanSend).ToList();
+            var dayCost = MessagePreparation.SmsCost(sendable);
             SummaryText.Text = $"{_messages.Count(m => m.Channel == "Mail")} mail(s), {_messages.Count(m => m.Channel == "SMS")} SMS"
-                + $" · coût prévu pour la journée : {MessagePreparation.SmsCost(sendable)} crédit(s) SMS";
+                + $" · coût prévu pour la journée : {dayCost} crédit(s) SMS" + await OvhBalanceNoteAsync(dayCost);
             StatusText.Text = $"{_families.Count} famille(s) EyeEmail{(serverApplied > 0 ? $", dont {serverApplied} connue(s) du serveur" : "")}{_serverFamiliesNote} ; {_appointments.Count} RDV chargés, {_appointments.Count(r => r.IsCancelled)} annulé(s) exclus. Vérifiez les destinataires et les messages avant l'envoi.";
         }
 
@@ -387,6 +388,22 @@ namespace Client.Pages
 
 
 
+        /// <summary>
+        /// Solde OVH comparé au coût prévu (« · solde OVH 120, il en restera 86 », ou l'alerte s'il ne suffit pas).
+        /// Vide si le solde n'est pas lisible (serveur ancien, OVH injoignable) : le coût reste affiché.
+        /// </summary>
+        private async Task<string> OvhBalanceNoteAsync(int cost)
+        {
+            try
+            {
+                var balance = await Server().InvokeAsync<decimal>("SmsMailBalance");
+                return balance < cost
+                    ? $" · ⚠ solde OVH insuffisant : {balance} crédit(s), il en manque {cost - balance}"
+                    : $" · solde OVH {balance}, il en restera {balance - cost}";
+            }
+            catch (Exception) { return ""; }
+        }
+
         private async void Balance_Click(object sender, RoutedEventArgs e) => await RunAsync(async () =>
         {
             var balance = await Server().InvokeAsync<decimal>("SmsMailBalance");
@@ -446,10 +463,12 @@ namespace Client.Pages
                 throw new InvalidOperationException("Les modèles ont changé. Préparez à nouveau les messages.");
             if (selected.Any(m => string.IsNullOrWhiteSpace(m.Body))) throw new InvalidOperationException("Un message est vide. Vérifiez les modèles.");
             await Server().InvokeAsync("SmsMailValidate", selected.ToList());
+            var cost = MessagePreparation.SmsCost(selected);
+            var balanceNote = cost > 0 ? await OvhBalanceNoteAsync(cost) : "";
             var dialog = new ContentDialog
             {
                 Title = "Confirmer l'envoi",
-                Content = $"Envoyer {selected.Count(m => m.Channel == "Mail")} mail(s) et {selected.Count(m => m.Channel == "SMS")} SMS pour le {DayPicker.Date:dd/MM/yyyy} ? Coût prévu : {MessagePreparation.SmsCost(selected)} crédit(s) SMS.\n\nLes contacts et contenus sélectionnés seront envoyés immédiatement.",
+                Content = $"Envoyer {selected.Count(m => m.Channel == "Mail")} mail(s) et {selected.Count(m => m.Channel == "SMS")} SMS pour le {DayPicker.Date:dd/MM/yyyy} ? Coût prévu : {cost} crédit(s) SMS{balanceNote}.\n\nLes contacts et contenus sélectionnés seront envoyés immédiatement.",
                 PrimaryButtonText = "Envoyer", CloseButtonText = "Annuler", DefaultButton = ContentDialogButton.Close, XamlRoot = XamlRoot
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
