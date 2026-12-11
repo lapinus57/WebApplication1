@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using Client.Models;
@@ -24,6 +24,12 @@ namespace Client.Helpers
         /// <summary>Widget déplacé à la main (glisser par la poignée) : bord gauche et bord bas en pixels de l'écran ; null : place ci-dessus.</summary>
         public int? PostItWidgetX { get; set; }
         public int? PostItWidgetBottom { get; set; }
+
+        /// <summary>Fenêtre du post-it du jour : position et taille choisies sur ce poste (null : place par défaut).</summary>
+        public int? PostItWindowX { get; set; }
+        public int? PostItWindowY { get; set; }
+        public int? PostItWindowWidth { get; set; }
+        public int? PostItWindowHeight { get; set; }
 
         /// <summary>
         /// Modifie et enregistre la configuration du poste. Seul moyen de changer les réglages raccourcis et post-it :
@@ -179,6 +185,10 @@ namespace Client.Helpers
             config.PostItWidgetPlace = disk.PostItWidgetPlace;
             config.PostItWidgetX = disk.PostItWidgetX;
             config.PostItWidgetBottom = disk.PostItWidgetBottom;
+            config.PostItWindowX = disk.PostItWindowX;
+            config.PostItWindowY = disk.PostItWindowY;
+            config.PostItWindowWidth = disk.PostItWindowWidth;
+            config.PostItWindowHeight = disk.PostItWindowHeight;
             Write(config);
         }
 

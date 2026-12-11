@@ -15,6 +15,10 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <!-- Premier élément qui peut prendre le focus : quand la fenêtre est activée, le clavier va ici et non dans
+             la zone « Cotation » (qui prenait le focus). Invisible ; un clic dans une zone de saisie y va normalement. -->
+        <ContentControl x:Name="FocusSink" IsTabStop="True" UseSystemFocusVisuals="False" Width="0" Height="0"
+                        HorizontalAlignment="Left" VerticalAlignment="Top" AutomationProperties.AccessibilityView="Raw" />
         <!-- Qui vient aujourd'hui ; ✕ retire une personne, « + personne » en ajoute une (IME, consultation sans règlement…). -->
         <StackPanel Spacing="4">
             <TextBlock x:Name="FamilyText" Foreground="#3A3A3A" FontSize="12" TextWrapping="Wrap" />

@@ -236,13 +236,26 @@ namespace Client.SmsMail.Services
 
         public static string SmsMetrics(string text)
         {
+            var (length, segments, unicode) = Measure(text);
+            return $"{length} caractères · {segments} SMS · {(unicode ? "Unicode" : "GSM 7 bits")}";
+        }
+
+        /// <summary>Nombre de SMS (crédits) que coûte ce texte : 160 / 153 caractères en GSM 7 bits, 70 / 67 en Unicode.</summary>
+        public static int SmsSegments(string text) => Measure(text).Segments;
+
+        /// <summary>Coût en SMS (crédits) de messages : somme des SMS de chaque texte (les mails ne comptent pas).</summary>
+        public static int SmsCost(IEnumerable<PreparedMessage> messages) => messages.Where(m => m.Channel == "SMS").Sum(m => SmsSegments(m.Body));
+
+        private static (int Length, int Segments, bool Unicode) Measure(string text)
+        {
+            text ??= string.Empty;
             const string basic = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà";
             const string extended = "^{}\\[~]|€";
             bool unicode = text.Any(c => !basic.Contains(c) && !extended.Contains(c));
             int length = unicode ? text.Length : text.Sum(c => extended.Contains(c) ? 2 : 1);
             int single = unicode ? 70 : 160, multiple = unicode ? 67 : 153;
             int segments = length == 0 ? 0 : length <= single ? 1 : (int)Math.Ceiling(length / (double)multiple);
-            return $"{length} caractères · {segments} SMS · {(unicode ? "Unicode" : "GSM 7 bits")}";
+            return (length, segments, unicode);
         }
     }
 }

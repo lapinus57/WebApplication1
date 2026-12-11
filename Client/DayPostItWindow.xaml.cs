@@ -61,9 +61,8 @@ namespace Client
                 presenter.IsMaximizable = false;
                 presenter.IsMinimizable = true; // la croix réduit le post-it dans la barre des tâches
             }
-            _appWindow.Resize(new Windows.Graphics.SizeInt32(520, 640));
-            var area = DisplayArea.GetFromWindowId(id, DisplayAreaFallback.Primary).WorkArea;
-            _appWindow.Move(new Windows.Graphics.PointInt32(area.X + area.Width - 540, area.Y + 20));
+            PlaceFromSettings(id);
+            _appWindow.Changed += AppWindow_Changed;
             // Raccourcis : ils remplissent les champs, qui restent en saisie libre.
             foreach (var cotation in DayPostItLine.CommonCotations)
                 CotationShortcuts.Children.Add(Shortcut(cotation, () => CotationBox.Text = Toggle(CotationBox.Text, cotation)));
@@ -154,6 +153,49 @@ namespace Client
         {
             await SaveLineNowAsync();
             await SaveNowAsync();
+        }
+
+        /// <summary>
+        /// Taille et place enregistrées sur ce poste (sinon 520 × 640 en haut à droite), gardées dans l'écran
+        /// (un écran débranché ne laisse pas le post-it hors de vue).
+        /// </summary>
+        private void PlaceFromSettings(Microsoft.UI.WindowId id)
+        {
+            var machine = Helpers.MachineConfig.Load();
+            var width = Math.Max(360, machine.PostItWindowWidth ?? 520);
+            var height = Math.Max(300, machine.PostItWindowHeight ?? 640);
+            var display = machine.PostItWindowX is int sx && machine.PostItWindowY is int sy
+                ? DisplayArea.GetFromPoint(new Windows.Graphics.PointInt32(sx + 40, sy + 20), DisplayAreaFallback.Primary)
+                : DisplayArea.GetFromWindowId(id, DisplayAreaFallback.Primary);
+            var area = display.WorkArea;
+            width = Math.Min(width, area.Width);
+            height = Math.Min(height, area.Height);
+            var x = machine.PostItWindowX ?? area.X + area.Width - width - 20;
+            var y = machine.PostItWindowY ?? area.Y + 20;
+            x = Math.Clamp(x, area.X, area.X + area.Width - width);
+            y = Math.Clamp(y, area.Y, area.Y + area.Height - height);
+            _appWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, width, height));
+        }
+
+        private CancellationTokenSource? _placeSave;
+
+        /// <summary>Post-it déplacé ou redimensionné : enregistré pour ce poste (une fois le geste fini).</summary>
+        private async void AppWindow_Changed(AppWindow sender, AppWindowChangedEventArgs args)
+        {
+            if (!args.DidPositionChange && !args.DidSizeChange) return;
+            if (!sender.IsVisible || sender.Presenter is OverlappedPresenter { State: not OverlappedPresenterState.Restored }) return;
+            _placeSave?.Cancel();
+            var cts = _placeSave = new CancellationTokenSource();
+            try { await Task.Delay(700, cts.Token); } catch (TaskCanceledException) { return; }
+            var (position, size) = (sender.Position, sender.Size);
+            if (size.Width < 100 || size.Height < 100) return;
+            Helpers.MachineConfig.Update(c =>
+            {
+                c.PostItWindowX = position.X;
+                c.PostItWindowY = position.Y;
+                c.PostItWindowWidth = size.Width;
+                c.PostItWindowHeight = size.Height;
+            });
         }
 
         /// <summary>Post-it affiché ou modifié (null : dossier fermé) : le widget de la barre des tâches se met à jour.</summary>

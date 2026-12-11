@@ -45,6 +45,13 @@ foreach (var (mobile, expected) in new[] { ("+352 621 123 456", "+352621123456")
 Check(MessagePreparation.SmsMetrics(new string('a', 160)).Contains("1 SMS"), "GSM single segment");
 Check(MessagePreparation.SmsMetrics(new string('a', 161)).Contains("2 SMS"), "GSM multipart");
 Check(MessagePreparation.SmsMetrics(new string('^', 81)).Contains("2 SMS"), "Extended GSM consumes two septets");
+Check(MessagePreparation.SmsCost(new[]
+{
+    new PreparedMessage { Channel = "SMS", Body = new string('a', 160) },
+    new PreparedMessage { Channel = "SMS", Body = new string('a', 200) },
+    new PreparedMessage { Channel = "SMS", Body = "Rendez-vous 😀" },
+    new PreparedMessage { Channel = "Mail", Body = new string('a', 900) },
+}) == 4, "Day SMS cost: segments summed, mails ignored");
 Check(MessagePreparation.SmsMetrics(new string('漢', 71)).Contains("2 SMS · Unicode"), "Unicode multipart");
 alice.Prenom = "<script>[CABINET]</script>";
 var rendered = MessagePreparation.Render("[PRENOMS] [LISTE_PERSONNES]", new[] { alice }, settings.Cabinet, true);

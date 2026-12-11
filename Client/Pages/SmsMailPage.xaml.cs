@@ -291,7 +291,10 @@ namespace Client.Pages
                 message.Status = "Déjà traité — consulter l'historique";
             }
             FilterMessages();
-            SummaryText.Text = $"{_messages.Count(m => m.Channel == "Mail")} mail(s), {_messages.Count(m => m.Channel == "SMS")} SMS";
+            // Coût calculé dès la préparation (avant tout envoi) : un SMS long en coûte plusieurs.
+            var sendable = _messages.Where(m => m.CanSend).ToList();
+            SummaryText.Text = $"{_messages.Count(m => m.Channel == "Mail")} mail(s), {_messages.Count(m => m.Channel == "SMS")} SMS"
+                + $" · coût prévu pour la journée : {MessagePreparation.SmsCost(sendable)} crédit(s) SMS";
             StatusText.Text = $"{_families.Count} famille(s) EyeEmail{(serverApplied > 0 ? $", dont {serverApplied} connue(s) du serveur" : "")}{_serverFamiliesNote} ; {_appointments.Count} RDV chargés, {_appointments.Count(r => r.IsCancelled)} annulé(s) exclus. Vérifiez les destinataires et les messages avant l'envoi.";
         }
 
@@ -446,7 +449,7 @@ namespace Client.Pages
             var dialog = new ContentDialog
             {
                 Title = "Confirmer l'envoi",
-                Content = $"Envoyer {selected.Count(m => m.Channel == "Mail")} mail(s) et {selected.Count(m => m.Channel == "SMS")} SMS pour le {DayPicker.Date:dd/MM/yyyy} ? Les SMS peuvent consommer plusieurs crédits.\n\nLes contacts et contenus sélectionnés seront envoyés immédiatement.",
+                Content = $"Envoyer {selected.Count(m => m.Channel == "Mail")} mail(s) et {selected.Count(m => m.Channel == "SMS")} SMS pour le {DayPicker.Date:dd/MM/yyyy} ? Coût prévu : {MessagePreparation.SmsCost(selected)} crédit(s) SMS.\n\nLes contacts et contenus sélectionnés seront envoyés immédiatement.",
                 PrimaryButtonText = "Envoyer", CloseButtonText = "Annuler", DefaultButton = ContentDialogButton.Close, XamlRoot = XamlRoot
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
@@ -724,7 +727,8 @@ namespace Client.Pages
             EmptyMessagesText.Text = _messages.Count == 0 ? "Vos messages apparaîtront ici" : "Aucun résultat pour ces filtres";
             SelectionSummary.Text = _messages.Count == 0 ? "Aucun message préparé. Chargez les rendez-vous pour commencer."
                 : visible.Count == 0 ? "Aucun message ne correspond aux filtres."
-                : $"{visible.Count} affiché(s) sur {_messages.Count} · À envoyer : {selected.Count(m => m.Channel == "Mail")} mail(s) et {selected.Count(m => m.Channel == "SMS")} SMS";
+                : $"{visible.Count} affiché(s) sur {_messages.Count} · À envoyer : {selected.Count(m => m.Channel == "Mail")} mail(s) et {selected.Count(m => m.Channel == "SMS")} SMS"
+                  + $" · coût : {MessagePreparation.SmsCost(selected)} crédit(s) SMS";
         }
         private void SendFilter_Changed(object sender, SelectionChangedEventArgs e) => FilterMessages();
         private void SendSearch_Changed(object sender, TextChangedEventArgs e) => FilterMessages();
