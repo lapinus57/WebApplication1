@@ -43,6 +43,9 @@ namespace Client.Pages
             _autoSwitchEnabled = _config.AutoSwitchEnabled;
             InitializeDayOptions();
             LoadSchedule();
+            // Liste des comptes remplie AVANT l'affichage : une liste vide (ou vidée ensuite) effaçait le compte choisi
+            // dans chaque créneau, et la sauvegarde enregistrait des créneaux sans compte, donc jamais appliqués.
+            AddUsers(LoadUsernamesFromSettingsFiles());
             DataContext = this;
             Loaded += AgendaConnectionPage_Loaded;
         }
@@ -101,38 +104,35 @@ namespace Client.Pages
                 }
             }
 
-            if (names.Count == 0)
-            {
-                names = LoadUsernamesFromSettingsFiles();
-            }
-
-            UpdateUsersCollection(names);
+            AddUsers(names);
         }
 
-        private void UpdateUsersCollection(IEnumerable<string> names)
+        /// <summary>
+        /// Ajoute les comptes manquants à la liste, sans jamais la vider (vider la liste remet à vide le compte des créneaux).
+        /// Les comptes des créneaux enregistrés y sont toujours.
+        /// </summary>
+        private void AddUsers(IEnumerable<string> names)
         {
             var comparer = StringComparer.OrdinalIgnoreCase;
-            var finalNames = names
+            var wanted = names.Concat(ScheduleEntries.Select(entry => entry.UserName))
                 .Select(name => name?.Trim() ?? string.Empty)
                 .Where(name => !string.IsNullOrWhiteSpace(name))
-                .Distinct(comparer)
-                .ToList();
-
-            foreach (var entry in ScheduleEntries)
+                .Distinct(comparer);
+            foreach (var name in wanted)
             {
-                var user = entry.UserName?.Trim();
-                if (!string.IsNullOrWhiteSpace(user) && !finalNames.Any(name => comparer.Equals(name, user)))
+                if (Users.Any(existing => comparer.Equals(existing, name)))
                 {
-                    finalNames.Add(user);
+                    continue;
                 }
-            }
 
-            finalNames.Sort(comparer);
+                // Insertion à sa place alphabétique.
+                var index = 0;
+                while (index < Users.Count && comparer.Compare(Users[index], name) < 0)
+                {
+                    index++;
+                }
 
-            Users.Clear();
-            foreach (var user in finalNames)
-            {
-                Users.Add(user);
+                Users.Insert(index, name);
             }
         }
 
@@ -186,11 +186,7 @@ namespace Client.Pages
 
         private void Save_Click(object sender, RoutedEventArgs e)
         {
-            var latestConfig = MachineConfig.Load();
-            _config.AgendaModeEnabled = AgendaModeEnabled;
-            AutoSwitchEnabled = latestConfig.AutoSwitchEnabled;
-            _config.AutoSwitchEnabled = AgendaModeEnabled && AutoSwitchEnabled;
-            _config.AgendaSchedule = ScheduleEntries
+            var entries = ScheduleEntries
                 .Select(entry => new AgendaSwitchEntry
                 {
                     Day = entry.Day,
@@ -200,8 +196,33 @@ namespace Client.Pages
                     IsAllDay = entry.IsAllDay
                 })
                 .ToList();
+            var withoutUser = entries.Count(entry => string.IsNullOrWhiteSpace(entry.UserName));
+            if (withoutUser > 0)
+            {
+                SaveStatus.Text = $"Non enregistré : {withoutUser} créneau(x) sans compte. Choisissez le compte de chaque créneau.";
+                SaveStatus.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Firebrick);
+                return;
+            }
 
-            MachineConfig.Save(_config);
+            // Réglages du poste relus au moment d'enregistrer : seuls l'agenda et ses créneaux changent
+            // (ceux lus à l'ouverture de la page pouvaient écraser d'autres réglages modifiés entre-temps).
+            var config = MachineConfig.Load();
+            config.AgendaModeEnabled = AgendaModeEnabled;
+            config.AutoSwitchEnabled = AgendaModeEnabled && config.AutoSwitchEnabled;
+            config.AgendaSchedule = entries;
+            MachineConfig.Save(config);
+
+            // Relu sur le disque : ce qui est affiché est ce qui a vraiment été enregistré.
+            var saved = MachineConfig.Load();
+            var ok = saved.AgendaSchedule.Count == entries.Count && saved.AgendaModeEnabled == AgendaModeEnabled;
+            var now = saved.GetAgendaUser(DateTime.Now);
+            SaveStatus.Text = !ok
+                ? "L'enregistrement a échoué (fichier du poste non écrit). Réessayez."
+                : $"Enregistré : {entries.Count} créneau(x)."
+                  + (!saved.AgendaModeEnabled ? " Mode agenda désactivé : aucun basculement."
+                     : !saved.AutoSwitchEnabled ? " Basculement automatique arrêté : activez-le dans la barre de titre."
+                     : now != null ? $" Compte prévu maintenant : {now}." : " Aucun créneau en cours maintenant : le compte actuel reste.");
+            SaveStatus.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(ok ? Microsoft.UI.Colors.SeaGreen : Microsoft.UI.Colors.Firebrick);
 
             if (Application.Current is App app)
             {

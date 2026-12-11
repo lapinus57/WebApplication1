@@ -216,7 +216,11 @@ namespace Client.Helpers
                     continue;
                 }
 
-                if (entry.Day != now.DayOfWeek)
+                // Créneau qui passe minuit (fin avant le début) : du début à minuit le jour choisi, puis de minuit à la fin le lendemain.
+                var overnight = !entry.IsAllDay && entry.EndTime < entry.StartTime;
+                var today = entry.Day == now.DayOfWeek;
+                var fromYesterday = overnight && (DayOfWeek)(((int)entry.Day + 1) % 7) == now.DayOfWeek;
+                if (!today && !fromYesterday)
                 {
                     continue;
                 }
@@ -239,7 +243,7 @@ namespace Client.Helpers
                     return user;
                 }
 
-                if (time >= start && time < end)
+                if (!overnight ? time >= start && time < end : today ? time >= start : time < end)
                 {
                     return user;
                 }

@@ -80,6 +80,7 @@
                         <Button Content="Ajouter un créneau" Click="AddEntry_Click" />
                         <Button Content="Sauvegarder" Click="Save_Click" />
                     </StackPanel>
+                    <TextBlock x:Name="SaveStatus" TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
         </StackPanel>
