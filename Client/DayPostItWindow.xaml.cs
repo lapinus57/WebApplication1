@@ -268,6 +268,13 @@ namespace Client
             catch (Exception) { Services.Telemetry.Action("postit.lecture", false, watch.Elapsed); return null; }
         }
 
+        /// <summary>Post-it d'un jour passé (lecture seule) ; null s'il n'y en a pas eu, ou serveur ancien.</summary>
+        public async Task<DayPostIt?> FetchDayAsync(int patientId, DateTime day)
+        {
+            try { return await Server().InvokeAsync<DayPostIt?>("DayPostItGetDay", patientId, day.Date); }
+            catch (Exception) { return null; }
+        }
+
         public async Task ShowForAsync(int patientId, bool onlyIfExists = false, Task<DayPostIt?>? prefetched = null)
         {
             // Une saisie en attente est enregistrée d'abord : le post-it demandé en avance ne la contient pas, on le redemande.

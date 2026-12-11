@@ -15,14 +15,17 @@ namespace EyeChat.SmsMail
 
         public sealed record Content(string Title, IReadOnlyList<string> Lines, bool HasNote);
 
-        public static Content Build(DayPostIt? note)
+        /// <param name="pastDay">Ancienne consultation ouverte : post-it de ce jour-là (lecture), daté dans le titre.</param>
+        public static Content Build(DayPostIt? note, DateTime? pastDay = null)
         {
-            if (note == null) return new Content(Empty, Array.Empty<string>(), false);
+            if (note == null)
+                return pastDay is DateTime d ? new Content($"Post-it du {d:dd/MM/yy} : aucun", Array.Empty<string>(), false) : new Content(Empty, Array.Empty<string>(), false);
             var me = note.Members.FirstOrDefault(m => m.PatientId == note.PatientId);
             var mine = note.Lines.FirstOrDefault(l => l.PatientId == note.PatientId);
             var name = (mine?.Name is { Length: > 0 } n ? n : me?.Name ?? "").Trim();
             var title = "📝 " + (name.Length > 0 ? name : "Post-it du jour")
-                + (note.Members.Count > 1 ? $" · famille de {note.Members.Count}" : "");
+                + (note.Members.Count > 1 ? $" · famille de {note.Members.Count}" : "")
+                + (pastDay is DateTime day ? $" · {day:dd/MM/yy}" : "");
             // Le patient du dossier d'abord, puis les autres dans l'ordre de la famille.
             var order = note.Members.Select((m, i) => (m.PatientId, i)).ToDictionary(x => x.PatientId, x => x.i);
             var lines = note.Lines

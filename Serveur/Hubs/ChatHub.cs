@@ -1,4 +1,4 @@
-﻿using ChatServeur.Startup;
+using ChatServeur.Startup;
 using System.Text.Json;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -453,6 +453,14 @@ namespace ChatServeur
         {
             if (patientId <= 0) throw new HubException("Patient inconnu.");
             return SmsMailGuardAsync(() => DayPostIts().GetAsync(patientId, DateTime.Today));
+        }
+
+        /// <summary>Post-it d'un jour passé (ancienne consultation ouverte dans StudioV), en lecture seule ; null s'il n'y en a pas.</summary>
+        public Task<EyeChat.SmsMail.DayPostIt?> DayPostItGetDay(int patientId, DateTime day)
+        {
+            if (patientId <= 0) throw new HubException("Patient inconnu.");
+            if (day.Date >= DateTime.Today) return DayPostItGet(patientId)!;
+            return SmsMailGuardAsync(() => Task.FromResult(DayPostIts().PastDay(patientId, day.Date)));
         }
 
         /// <summary>Enregistre le post-it du jour (texte vide : supprimé) et prévient les autres postes.</summary>

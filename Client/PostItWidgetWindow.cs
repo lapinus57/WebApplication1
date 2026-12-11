@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using EyeChat.SmsMail;
 using Microsoft.UI;
 using Microsoft.UI.Text;
@@ -115,6 +115,7 @@ namespace Client
 
         private bool _exiting;
         private DayPostIt? _last;
+        private DateTime? _lastPastDay;
         private int _patient;
 
         /// <summary>Dossier ouvert dans StudioV (0 : aucun), même sans post-it : la partie « Résumé » l'ouvre.</summary>
@@ -125,7 +126,7 @@ namespace Client
         }
 
         /// <summary>Réglage changé (place) : même contenu, replacé.</summary>
-        public void Refresh() => Update(_last);
+        public void Refresh() => Update(_last, _lastPastDay);
 
         public void CloseForExit()
         {
@@ -134,10 +135,16 @@ namespace Client
         }
 
         /// <summary>Affiche le résumé du post-it (null : aucun dossier ouvert) et replace le widget au-dessus de la barre des tâches.</summary>
-        public void Update(DayPostIt? note)
+        public void Update(DayPostIt? note) => Update(note, null);
+
+        /// <summary>Ancienne consultation ouverte : post-it de ce jour-là (null : il n'y en a pas eu).</summary>
+        public void ShowPast(DayPostIt? note, DateTime day) => Update(note, day.Date);
+
+        private void Update(DayPostIt? note, DateTime? pastDay)
         {
             _last = note;
-            var content = DayPostItWidget.Build(note);
+            _lastPastDay = pastDay;
+            var content = DayPostItWidget.Build(note, pastDay);
             _title.Text = content.Title;
             _title.FontStyle = content.HasNote ? Windows.UI.Text.FontStyle.Normal : Windows.UI.Text.FontStyle.Italic;
             _lines.Children.Clear();

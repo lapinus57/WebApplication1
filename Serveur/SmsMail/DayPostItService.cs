@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using ChatServeur.Families;
 using Client.SmsMail.Models;
 using EyeChat.SmsMail;
@@ -163,6 +163,17 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
         }
         // Ceux qui viennent aujourd'hui d'abord, dans l'ordre des heures.
         note.Members = note.Members.OrderBy(m => m.AppointmentTime ?? DateTime.MaxValue).ThenBy(m => m.Name).ToList();
+    }
+
+    /// <summary>Post-it d'un jour passé (consultation ancienne ouverte), en lecture : null s'il n'y en a pas eu.</summary>
+    public DayPostIt? PastDay(int patientId, DateTime day)
+    {
+        var note = store.Find(patientId, day.Date);
+        if (note == null) return null;
+        FillNames(note.Members);
+        foreach (var l in note.Lines.Where(l => IsNumberOnly(l.Name, l.PatientId)))
+            if (note.Members.FirstOrDefault(m => m.PatientId == l.PatientId && !IsNumberOnly(m.Name, m.PatientId)) is { } known) l.Name = known.Name;
+        return note;
     }
 
     /// <summary>Post-it du jour du patient ouvert : l'existant, sinon un post-it vide pour sa famille.</summary>

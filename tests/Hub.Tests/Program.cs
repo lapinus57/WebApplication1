@@ -763,6 +763,17 @@ try
         && EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("3+3 mois") == 2 && EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("4/6 mois") == 1,
         "Post-it : seul « 2 ans » n'est jamais fixé ; « 3+3 mois » attend 2 RDV");
 
+    // 12 quater. Ancienne consultation ouverte : le post-it de ce jour-là se relit (lecture seule), aucun s'il n'y en a pas eu.
+    using (var pastScope = app.Services.CreateScope())
+        await pastScope.ServiceProvider.GetRequiredService<ChatServeur.SmsMail.DayPostItService>()
+            .SaveLineAsync(DateTime.Today.AddDays(-2), new EyeChat.SmsMail.DayPostItLine { PatientId = 36990, Cotation = "CS", Delay = "2" }, "test");
+    var pastNote = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt?>("DayPostItGetDay", 36990, DateTime.Today.AddDays(-2));
+    var noPast = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt?>("DayPostItGetDay", 36990, DateTime.Today.AddDays(-3));
+    Check(pastNote != null && pastNote.Lines.Single().Cotation == "CS" && pastNote.Lines.Single().Name == "Léa MARTIN" && noPast == null
+        && EyeChat.SmsMail.DayPostItWidget.Build(null, DateTime.Today.AddDays(-3)).Title.StartsWith("Post-it du ")
+        && EyeChat.SmsMail.DayPostItWidget.Build(pastNote, DateTime.Today.AddDays(-2)).Title.EndsWith(DateTime.Today.AddDays(-2).ToString("dd/MM/yy")),
+        "Post-it d'un jour passé relu pour une ancienne consultation (aucun ce jour-là : null)");
+
     // 12 bis. Note vidée alors que le post-it a des lignes : seule la note est vidée, le post-it reste (la croix l'effaçait).
     await secretariat.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 900, Cotation = "CS" }, new List<int>());
     var withLine = await secretariat.InvokeAsync<EyeChat.SmsMail.DayPostIt>("DayPostItGet", 900);

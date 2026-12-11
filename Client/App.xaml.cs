@@ -491,6 +491,12 @@ namespace Client
                     // Poste en lecture seule (encaissement) : seulement un post-it déjà saisi.
                     if (_exiting || _dayPostIt == null) return; // fermeture d'EyeChat pendant la lecture de la date
                     await _dayPostIt.ShowForAsync(patient, onlyIfExists: !consultationToday || !DayPostItWindow.LineEditing, prefetched: note);
+                    // Ancienne consultation : le widget montre le post-it (cotation) de ce jour-là, en lecture.
+                    if (ficheDate is DateTime past && past.Date < DateTime.Today && _widget != null && _studioWatcher != null)
+                    {
+                        var old = await _dayPostIt.FetchDayAsync(patient, past.Date);
+                        if (!_exiting && _widget != null) _widget.ShowPast(old, past.Date);
+                    }
                     Services.Telemetry.Timing("postit.affichage", opened.Elapsed, ficheDate.HasValue ? "date trouvée" : "sans date");
                 });
                 if (!_dayPostItSubscribed)
