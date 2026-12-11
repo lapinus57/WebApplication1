@@ -121,7 +121,10 @@ namespace Client
         /// <summary>Dossier ouvert dans StudioV (0 : aucun), même sans post-it : la partie « Résumé » l'ouvre.</summary>
         public void SetPatient(int patient)
         {
+            var changed = patient != _patient;
             _patient = patient;
+            // Autre dossier ouvert : le post-it du précédent ne reste pas affiché en attendant celui-ci.
+            if (changed && patient > 0 && _last?.PatientId != patient) { Update(null, null); return; }
             ShowRseActive(patient > 0 || _last is { PatientId: > 0 });
         }
 
@@ -145,6 +148,8 @@ namespace Client
             _last = note;
             _lastPastDay = pastDay;
             var content = DayPostItWidget.Build(note, pastDay);
+            // Dossier ouvert sans post-it aujourd'hui : on le dit (et non « aucun dossier ouvert »).
+            if (note == null && pastDay == null && _patient > 0) content = content with { Title = "Post-it : aucun aujourd'hui pour ce dossier" };
             _title.Text = content.Title;
             _title.FontStyle = content.HasNote ? Windows.UI.Text.FontStyle.Normal : Windows.UI.Text.FontStyle.Italic;
             _lines.Children.Clear();
