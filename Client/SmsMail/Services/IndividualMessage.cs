@@ -99,7 +99,7 @@ namespace Client.SmsMail.Services
                 Key = "individuel-" + Guid.NewGuid().ToString("N"), ReservationKeys = new List<string>(),
                 Subject = string.IsNullOrWhiteSpace(subject) ? (string.IsNullOrWhiteSpace(settings.Cabinet) ? "Votre rendez-vous" : "Votre rendez-vous — " + settings.Cabinet.Trim()) : subject.Trim(),
                 // Le texte est saisi en clair : en mail, il est encodé et ses retours à la ligne conservés.
-                Body = channel == "Mail" ? ToHtml(text) : text,
+                Body = channel == "Mail" ? ToHtml(text) : MessagePreparation.SmsSafe(text),
                 CabinetDisplay = settings.Cabinet, AddressDisplay = settings.CabinetAddress,
                 ProviderService = channel == "SMS" ? settings.Sms.ServiceName : settings.Email.SmtpHost,
                 IncludeCalendar = false, CalendarAlarms = new(), Status = "À envoyer"

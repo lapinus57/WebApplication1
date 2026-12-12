@@ -60,7 +60,8 @@ namespace Client.SmsMail.Services
             {
                 Receivers = new[] { phoneNumber },
                 Sender = settings.Sender,
-                Message = message,
+                // Accents hors alphabet SMS convertis (sinon tout le SMS passe en Unicode et coûte 2 à 3 fois plus).
+                Message = MessagePreparation.SmsSafe(message),
                 NoStopClause = true,
                 DifferedPeriod = deferredDate.HasValue
                     ? (int)Math.Round((deferredDate.Value.ToUniversalTime() - DateTime.UtcNow).TotalMinutes)

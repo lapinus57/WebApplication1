@@ -162,6 +162,7 @@ namespace Client.SmsMail.Services
                 {
                     var people = group.Select(x => x.Rdv).Distinct().OrderBy(r => r.HeureRDV).ToList();
                     var body = Render(channel == "SMS" ? settings.SmsTemplate : settings.EmailTemplate, people, settings.Cabinet, channel == "Mail", settings.CabinetAddress);
+                    if (channel == "SMS") body = SmsSafe(body);
                     // Stable across refreshes and template edits: an accepted reminder
                     // for this day/contact must not be submitted twice by accident.
                     var key = ContactKey(date, channel, group.Key);
@@ -247,9 +248,32 @@ namespace Client.SmsMail.Services
         /// <summary>Coût en SMS (crédits) de messages : somme des SMS de chaque texte (les mails ne comptent pas).</summary>
         public static int SmsCost(IEnumerable<PreparedMessage> messages) => messages.Where(m => m.Channel == "SMS").Sum(m => SmsSegments(m.Body));
 
+        // Lettres hors de l'alphabet SMS de base remplacées par leur équivalent sans accent (é, è, à, ù gardés : ils en font partie).
+        // Sans cela, un seul « ê » ou « ç » faisait passer tout le SMS en Unicode : 70 caractères par crédit au lieu de 160.
+        private static readonly Dictionary<char, string> SmsReplacements = new()
+        {
+            ['ê'] = "e", ['ë'] = "e", ['â'] = "a", ['á'] = "a", ['ã'] = "a", ['î'] = "i", ['ï'] = "i", ['í'] = "i",
+            ['ô'] = "o", ['ó'] = "o", ['õ'] = "o", ['û'] = "u", ['ú'] = "u", ['ÿ'] = "y", ['ý'] = "y", ['ç'] = "c",
+            ['œ'] = "oe", ['Œ'] = "OE", ['À'] = "A", ['Â'] = "A", ['Á'] = "A", ['Ã'] = "A", ['È'] = "E", ['Ê'] = "E", ['Ë'] = "E",
+            ['Î'] = "I", ['Ï'] = "I", ['Í'] = "I", ['Ì'] = "I", ['Ô'] = "O", ['Ó'] = "O", ['Ò'] = "O", ['Õ'] = "O",
+            ['Ù'] = "U", ['Û'] = "U", ['Ú'] = "U", ['Ÿ'] = "Y", ['Ý'] = "Y",
+            ['’'] = "'", ['‘'] = "'", ['´'] = "'", ['`'] = "'", ['«'] = "\"", ['»'] = "\"", ['“'] = "\"", ['”'] = "\"", ['„'] = "\"",
+            ['–'] = "-", ['—'] = "-", ['‑'] = "-", ['…'] = "...", ['\u00A0'] = " ", ['\u202F'] = " ", ['\u2009'] = " ", ['\t'] = " ",
+        };
+
+        /// <summary>Texte de SMS ramené à l'alphabet SMS de base quand c'est possible (accents, apostrophes et guillemets typographiques).</summary>
+        public static string SmsSafe(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text ?? string.Empty;
+            var builder = new StringBuilder(text.Length);
+            foreach (var c in text) builder.Append(SmsReplacements.TryGetValue(c, out var r) ? r : c.ToString());
+            return builder.ToString();
+        }
+
         private static (int Length, int Segments, bool Unicode) Measure(string text)
         {
-            text ??= string.Empty;
+            // Mesuré tel qu'il partira : les accents sont convertis à l'envoi.
+            text = SmsSafe(text ?? string.Empty);
             const string basic = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà";
             const string extended = "^{}\\[~]|€";
             bool unicode = text.Any(c => !basic.Contains(c) && !extended.Contains(c));

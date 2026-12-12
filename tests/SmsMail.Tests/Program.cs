@@ -52,6 +52,11 @@ Check(MessagePreparation.SmsCost(new[]
     new PreparedMessage { Channel = "SMS", Body = "Rendez-vous 😀" },
     new PreparedMessage { Channel = "Mail", Body = new string('a', 900) },
 }) == 4, "Day SMS cost: segments summed, mails ignored");
+Check(MessagePreparation.SmsSafe("Françoise, Jérôme, Anaïs : merci de prévenir en cas d’empêchement « RDV » à 08:00")
+    == "Francoise, Jérome, Anais : merci de prévenir en cas d'empechement \" RDV \" à 08:00", "SMS accents converted, é/è/à kept");
+Check(MessagePreparation.SmsMetrics("Bonjour Françoise, rendez-vous chez Dr MULLER le 15/12/26 à 08:00. Merci de prévenir en cas d'empêchement.").Contains("1 SMS · GSM"),
+    "Accented SMS now costs a single credit");
+Check(MessagePreparation.SmsSafe("Rendez-vous 😀") == "Rendez-vous 😀", "Emoji left as is (no GSM equivalent)");
 Check(MessagePreparation.SmsMetrics(new string('漢', 71)).Contains("2 SMS · Unicode"), "Unicode multipart");
 alice.Prenom = "<script>[CABINET]</script>";
 var rendered = MessagePreparation.Render("[PRENOMS] [LISTE_PERSONNES]", new[] { alice }, settings.Cabinet, true);
