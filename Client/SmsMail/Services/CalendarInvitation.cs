@@ -13,6 +13,10 @@ namespace Client.SmsMail.Services
         public DateTime End { get; set; }
         public string Subject { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
+        /// <summary>Identifiant stable (même famille, même jour) : l'agenda met à jour l'événement au lieu de le doubler.</summary>
+        public string Uid { get; set; } = string.Empty;
+        /// <summary>Numéro de version : un envoi plus récent remplace le précédent dans l'agenda.</summary>
+        public int Sequence { get; set; }
     }
 
     public static class CalendarInvitation
@@ -58,7 +62,8 @@ namespace Client.SmsMail.Services
                 var end = ToUtc(ev.End);
                 if (end <= start) throw new InvalidOperationException("La fin du rendez-vous doit suivre son début.");
                 Line("BEGIN:VEVENT");
-                Line("UID:" + Escape(prepared.Key) + (events.Count > 1 ? "-" + (i + 1).ToString(CultureInfo.InvariantCulture) : "") + "@eyechaT.local");
+                Line("UID:" + (ev.Uid.Length > 0 ? Escape(ev.Uid) + "@eyechat.local"
+                    : Escape(prepared.Key) + (events.Count > 1 ? "-" + (i + 1).ToString(CultureInfo.InvariantCulture) : "") + "@eyechaT.local"));
                 Line("DTSTAMP:" + Stamp(DateTime.UtcNow));
                 Line("DTSTART:" + Stamp(start)); Line("DTEND:" + Stamp(end));
                 Line("SUMMARY:" + Escape(ev.Subject));
@@ -66,7 +71,7 @@ namespace Client.SmsMail.Services
                 Line("LOCATION:" + Escape(prepared.CalendarLocation));
                 Line("ORGANIZER:mailto:" + from);
                 Line("ATTENDEE;ROLE=REQ-PARTICIPANT;RSVP=FALSE:mailto:" + attendee);
-                Line("SEQUENCE:0"); Line("STATUS:CONFIRMED"); Line("TRANSP:" + (prepared.CalendarIsBusy ? "OPAQUE" : "TRANSPARENT"));
+                Line("SEQUENCE:" + ev.Sequence.ToString(CultureInfo.InvariantCulture)); Line("STATUS:CONFIRMED"); Line("TRANSP:" + (prepared.CalendarIsBusy ? "OPAQUE" : "TRANSPARENT"));
                 foreach (var alarm in prepared.CalendarAlarms)
                 {
                     if (alarm.OffsetMinutes < 0 || alarm.OffsetMinutes > 525600) throw new InvalidOperationException("Une alerte calendrier doit être comprise entre 0 et 525600 minutes avant le rendez-vous.");

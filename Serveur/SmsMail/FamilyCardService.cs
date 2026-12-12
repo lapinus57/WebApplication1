@@ -148,13 +148,18 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
         var duration = TimeSpan.FromMinutes(Math.Clamp(s.AppointmentDurationMinutes, 1, 480));
         var cabinet = string.IsNullOrWhiteSpace(s.Cabinet) ? "le cabinet" : s.Cabinet;
         // Même jour : un seul événement (la famille vient ensemble), comme sur la fiche.
+        // Identifiant stable (famille + jour) et version croissante : rouvrir le .ics d'une fiche plus récente met à jour l'agenda.
+        var familyKey = card.Members.Min(m => m.PatientId).ToString(CultureInfo.InvariantCulture);
+        var sequence = (int)Math.Clamp((DateTime.UtcNow - new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMinutes, 0, int.MaxValue);
         message.CalendarEvents = card.Appointments.Where(a => a.Start > DateTime.Now).GroupBy(a => a.Start.Date).OrderBy(g => g.Key).Select(g =>
         {
-            var names = string.Join(", ", g.OrderBy(a => a.Start).Select(a => a.Name).Distinct());
+            var names = FamilyCardDocument.JoinNames(g.OrderBy(a => a.Start).Select(a => a.Name).Distinct().ToList());
             return new CalendarEvent
             {
                 Start = g.Min(a => a.Start), End = g.Max(a => a.Start) + duration,
-                Subject = $"Rendez-vous {cabinet}", Description = $"Rendez-vous chez {cabinet} pour {names}.",
+                // Le titre (seul visible dans la vue agenda) dit pour qui est le rendez-vous.
+                Subject = $"RDV {names} — {cabinet}", Description = $"Rendez-vous chez {cabinet} pour {names}.",
+                Uid = $"fiche-famille-{familyKey}-{g.Key:yyyyMMdd}", Sequence = sequence,
             };
         }).ToList();
         message.IncludeCalendar = message.CalendarEvents.Count > 0;
