@@ -337,6 +337,26 @@ public sealed class FamilyStore
         return count;
     }
 
+    /// <summary>Personnes « gardées séparées » de ce patient (décision la plus récente pour chaque paire).</summary>
+    public HashSet<int> SeparatedFrom(int patientId) => LoadDecisions()
+        .Where(d => d.Kind == FamilyDecisionKind.Separate && (d.A == patientId || d.B == patientId))
+        .Select(d => d.A == patientId ? d.B : d.A).ToHashSet();
+
+    /// <summary>
+    /// « Retirer de la famille » (clic droit sur la fiche famille d'un poste) : le patient est séparé de chacun des autres membres
+    /// de sa famille. Effet immédiat sur la fiche et les rappels, gardé aux prochains calculs. Renvoie le nombre de personnes séparées.
+    /// </summary>
+    public async Task<int> RemoveFromFamilyAsync(int patientId, string author)
+    {
+        if (patientId <= 0 || Families(patientId: patientId).FirstOrDefault() is not { } family) return 0;
+        var already = SeparatedFrom(patientId);
+        var others = family.Members.Select(m => m.PatientId).Where(id => id != patientId && !already.Contains(id)).ToList();
+        if (others.Count == 0) return 0;
+        await LogAsync("poste", AnonymousEntry(family, $"Fiche famille au poste : retirer {Code(patientId)} de la famille", null, "Retiré de la famille"));
+        foreach (var other in others) await AddDecisionAsync(new FamilyDecision(FamilyDecisionKind.Separate, patientId, other), author);
+        return others.Count;
+    }
+
     // ---------- Questions simples (page « Familles ») et journal anonymisé ----------
 
     /// <summary>Questions sans réponse, des familles à vérifier, dans l'ordre (plus utile d'abord).</summary>

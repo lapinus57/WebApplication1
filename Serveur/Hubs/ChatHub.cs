@@ -333,6 +333,15 @@ namespace ChatServeur
             return SmsMailGuardAsync(() => FamilyCards().SendMailAsync(patientId, email, DateTime.Today, excluded));
         }
 
+        /// <summary>Clic droit « Retirer de la famille » sur la fiche : la personne n'est plus regroupée avec sa famille (fiche et rappels).</summary>
+        public Task<int> FamilyCardRemoveFromFamily(int patientId)
+        {
+            if (!TryGetCaller(out var caller)) throw new HubException("Poste non identifié : reconnectez-vous.");
+            if (patientId <= 0) throw new HubException("Patient invalide.");
+            _logger.LogInformation("Patient retiré de sa famille depuis la fiche par {User}.", caller.Username);
+            return _families.RemoveFromFamilyAsync(patientId, "poste " + caller.Username);
+        }
+
         // ---------- Post-it de famille du jour (ouvert à l'ouverture d'un dossier StudioV) ----------
 
         /// <summary>

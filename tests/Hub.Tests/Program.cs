@@ -303,6 +303,9 @@ try
     Check(await posteA.InvokeAsync<int>("SmsMailFamilyAnswer", new List<int> { 602, 601 }, false, "ACCUEIL") == 1
         && (await posteB.InvokeAsync<List<EyeChat.SmsMail.FamilyMembershipDto>>("SmsMailFamilies", new List<int> { 601, 602 })).Select(k => k.SubGroup).Distinct().Count() == 2,
         "Réponse d'un poste gardée par le serveur et vue par les autres postes");
+    Check(await posteA.InvokeAsync<int>("SmsMailFamilyAnswer", new List<int> { 601, 602 }, true, "ACCUEIL") == 1
+        && (await posteB.InvokeAsync<List<EyeChat.SmsMail.FamilyMembershipDto>>("SmsMailFamilies", new List<int> { 601, 602 })).Select(k => k.SubGroup).Distinct().Count() == 1,
+        "Réponse changée au poste (« Regrouper ») : la plus récente l'emporte");
     var mail = new EyeChat.SmsMail.HistoryRecord { Key = "mail-ancien", Channel = "Mail", Contact = "Lea@Example.fr", Body = "<p>" + new string('x', 400_000) + "</p>", Status = "Accepté", CreatedAtUtc = "2026-10-20T08:00:00.0000000+00:00", ProviderService = "smtp.test" };
     Check(await posteA.InvokeAsync<int>("SmsMailImport", new List<EyeChat.SmsMail.HistoryRecord> { mail, mail }, new List<EyeChat.SmsMail.HistoryReservationKey>()) == 1, "Import : une seule ligne ajoutée pour une clé en double");
     Check(await posteB.InvokeAsync<DateTimeOffset?>("SmsMailEarliestMail", "smtp.test") == new DateTimeOffset(2026, 10, 20, 8, 0, 0, TimeSpan.Zero), "Date du premier mail");
@@ -889,6 +892,15 @@ try
     Check(DateTime.UtcNow - started < TimeSpan.FromSeconds(2), "Lecture longue de l'agenda : les autres postes ne sont pas bloqués");
     Check((await slowCard).Members.Count == 2, "La fiche longue aboutit");
     FakeAgenda.Delay = TimeSpan.Zero;
+
+    // Clic droit « Retirer de la famille » sur la fiche : effet immédiat ; « Regrouper » (poste ou page Familles) annule.
+    Check(await secretariat.InvokeAsync<int>("FamilyCardRemoveFromFamily", 602) == 1
+        && (await secretariat.InvokeAsync<Client.SmsMail.Services.FamilyCard>("FamilyCardGet", 601)).Members.Select(m => m.PatientId).SequenceEqual(new[] { 601 })
+        && (await secretariat.InvokeAsync<Client.SmsMail.Services.FamilyCard>("FamilyCardGet", 602)).Members.Select(m => m.PatientId).SequenceEqual(new[] { 602 })
+        && await secretariat.InvokeAsync<int>("FamilyCardRemoveFromFamily", 602) == 0,
+        "Fiche famille : personne retirée de la famille (plus sur la fiche des autres, ni eux sur la sienne)");
+    await secretariat.InvokeAsync<int>("SmsMailFamilyAnswer", new List<int> { 601, 602 }, true, "test");
+    Check((await secretariat.InvokeAsync<Client.SmsMail.Services.FamilyCard>("FamilyCardGet", 601)).Members.Count == 2, "Regroupés à nouveau : la fiche les réunit");
 
     // 16. Télémétrie anonyme : événements des postes nettoyés, erreurs du hub notées.
     await secretariat.InvokeAsync("ReportTelemetry", "0.1.42.0", new List<EyeChat.Telemetry.TelemetryEvent>

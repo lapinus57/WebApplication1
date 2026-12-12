@@ -80,6 +80,8 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
         var s = settings.Load();
         var membership = families.Memberships(new[] { patientId }).FirstOrDefault();
         var ids = (membership?.Members.Count > 0 ? membership.Members : new List<int> { patientId }).ToList();
+        // Personnes retirées de la famille (clic droit sur la fiche, page Familles, « Garder séparés ») : plus sur la fiche.
+        if (ids.Count > 1) { var apart = families.SeparatedFrom(patientId); ids.RemoveAll(i => i != patientId && apart.Contains(i)); }
         foreach (var extra in (added ?? Array.Empty<int>()).Where(i => i > 0).Distinct().Take(MaxAdded))
             if (!ids.Contains(extra)) ids.Add(extra);
         var stored = membership != null ? families.Families(number: membership.FamilyNumber).FirstOrDefault() : null;

@@ -51,8 +51,45 @@ namespace Client.Pages
                 };
                 box.Checked += FamilyCardMember_Toggled;
                 box.Unchecked += FamilyCardMember_Toggled;
+                // Clic droit : retirer de la famille (pas les personnes ajoutées à la main : elles n'en font pas partie).
+                if (!_familyCardAdded.Contains(member.PatientId))
+                {
+                    var remove = new MenuFlyoutItem { Text = "Retirer de la famille", Tag = member };
+                    remove.Click += FamilyCardRemoveFromFamily_Click;
+                    var menu = new MenuFlyout();
+                    menu.Items.Add(remove);
+                    box.ContextFlyout = menu;
+                    ToolTipService.SetToolTip(box, "Clic droit : retirer de la famille");
+                }
                 FamilyCardMembersPanel.Children.Add(box);
             }
+        }
+
+        /// <summary>
+        /// Clic droit « Retirer de la famille » : le serveur garde la décision (plus sur la fiche ni dans les rappels de la famille,
+        /// même après le prochain calcul). Annulable sur la page Familles du serveur (regrouper les deux patients).
+        /// </summary>
+        private async void FamilyCardRemoveFromFamily_Click(object sender, RoutedEventArgs e)
+        {
+            if (_familyCard == null || sender is not MenuFlyoutItem { Tag: FamilyCardMember member }) return;
+            var name = FamilyCardDocument.Addressee(member);
+            var dialog = new ContentDialog
+            {
+                Title = "Retirer de la famille ?", XamlRoot = XamlRoot, PrimaryButtonText = "Retirer", CloseButtonText = "Annuler", DefaultButton = ContentDialogButton.Close,
+                Content = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = $"{name} ne fera plus partie de cette famille : plus sur la fiche famille "
+                    + "ni dans le rappel commun. (Pour annuler : page Familles du serveur, regrouper les patients.)" },
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            try
+            {
+                var separated = await Server().InvokeAsync<int>("FamilyCardRemoveFromFamily", member.PatientId);
+                Services.Telemetry.Action("fiche.retirer-famille", true);
+                _familyCardExcluded.Remove(member.PatientId);
+                // Fiche ouverte sur la personne retirée : elle reste seule ; sinon la fiche est relue sans elle.
+                await LoadFamilyCardAsync(_familyCard.PatientId, _familyCardAdded.ToList());
+                FamilyCardStatus.Text = separated > 0 ? $"{name} a été retiré(e) de la famille." : $"{name} était déjà séparé(e) de la famille.";
+            }
+            catch (Exception ex) { Services.Telemetry.Action("fiche.retirer-famille", false); FamilyCardStatus.Text = "Retrait impossible : " + ex.Message; }
         }
 
         private void FamilyCardMember_Toggled(object sender, RoutedEventArgs e)
