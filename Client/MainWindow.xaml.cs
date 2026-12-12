@@ -1,4 +1,4 @@
-﻿using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Linq;
@@ -152,6 +152,9 @@ namespace Client
             // Premier plan fiable même quand un autre programme (StudioV) est actif ; garde le réglage « toujours au-dessus ».
             WindowHelper.ForceForeground(this, IsTopMost);
         }
+
+        /// <summary>Message ou appel reçu : fenêtre devant, sans prendre le clavier (on continue d'écrire dans StudioV).</summary>
+        public void ShowOnTopWithoutFocus() => WindowHelper.ShowOnTopWithoutFocus(this, IsTopMost);
 
         public void ScrollMessagesToEnd()
         {

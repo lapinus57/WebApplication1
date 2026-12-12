@@ -1219,7 +1219,7 @@ namespace Client
                 mw.DispatcherQueue.TryEnqueue(() =>
                 {
                     mw.ShowChatPage();
-                    mw.BringToForeground();
+                    mw.ShowOnTopWithoutFocus(); // devant, mais le clavier reste dans StudioV
                     mw.ScrollMessagesToEnd();
                 });
             }

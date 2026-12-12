@@ -1215,13 +1215,14 @@ namespace Client.Pages
             bool resetTopMost = false;
             try
             {
+                // Appel : fenêtre devant sans prendre le clavier (une frappe dans StudioV ne doit pas répondre à l'appel).
                 if (App.MainWindow is MainWindow mainWindow)
                 {
-                    mainWindow.BringToForeground();
+                    mainWindow.ShowOnTopWithoutFocus();
                 }
                 else if (App.MainWindow is Window genericWindow)
                 {
-                    WindowHelper.SetTopMost(genericWindow, true, true);
+                    WindowHelper.SetTopMost(genericWindow, true, false);
                     resetTopMost = true;
                 }
 

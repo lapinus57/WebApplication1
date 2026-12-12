@@ -99,6 +99,22 @@ namespace Client.Helpers
             return GetForegroundWindow() == hwnd ? how : "échec";
         }
 
+        private const int SW_SHOWNOACTIVATE = 4;
+
+        /// <summary>
+        /// Met la fenêtre devant les autres (et la ressort si elle est réduite) SANS lui donner le clavier : on peut continuer
+        /// à écrire dans StudioV pendant qu'un message arrive. Seul un clic dans EyeChat lui donne le clavier.
+        /// </summary>
+        /// <param name="keepTopMost">La fenêtre reste « toujours au-dessus » (réglage de l'utilisateur).</param>
+        public static void ShowOnTopWithoutFocus(Window window, bool keepTopMost)
+        {
+            var hwnd = WindowNative.GetWindowHandle(window);
+            if (IsIconic(hwnd)) ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            // Hors « toujours au-dessus » : reste devant les fenêtres ouvertes (StudioV), sans rester au-dessus de tout.
+            if (!keepTopMost) SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+
         public static bool IsForeground(Window window)
         {
             var hwnd = WindowNative.GetWindowHandle(window);
