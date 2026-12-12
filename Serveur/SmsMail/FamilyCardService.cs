@@ -145,11 +145,15 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
         // Invitation calendrier : un événement par rendez-vous à venir (fichier .ics joint).
         var duration = TimeSpan.FromMinutes(Math.Clamp(s.AppointmentDurationMinutes, 1, 480));
         var cabinet = string.IsNullOrWhiteSpace(s.Cabinet) ? "le cabinet" : s.Cabinet;
-        message.CalendarEvents = card.Appointments.Where(a => a.Start > DateTime.Now).Select(a => new CalendarEvent
+        // Même jour : un seul événement (la famille vient ensemble), comme sur la fiche.
+        message.CalendarEvents = card.Appointments.Where(a => a.Start > DateTime.Now).GroupBy(a => a.Start.Date).OrderBy(g => g.Key).Select(g =>
         {
-            Start = a.Start, End = a.Start + duration,
-            Subject = $"Rendez-vous {a.Name} — {cabinet}".Trim(),
-            Description = $"Rendez-vous de {a.Name} chez {cabinet}.",
+            var names = string.Join(", ", g.OrderBy(a => a.Start).Select(a => a.Name).Distinct());
+            return new CalendarEvent
+            {
+                Start = g.Min(a => a.Start), End = g.Max(a => a.Start) + duration,
+                Subject = $"Rendez-vous {cabinet}", Description = $"Rendez-vous chez {cabinet} pour {names}.",
+            };
         }).ToList();
         message.IncludeCalendar = message.CalendarEvents.Count > 0;
         message.CalendarTimeZone = string.IsNullOrWhiteSpace(s.CalendarTimeZone) ? "Europe/Paris" : s.CalendarTimeZone;

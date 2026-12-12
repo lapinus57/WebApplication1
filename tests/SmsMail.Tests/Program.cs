@@ -135,6 +135,10 @@ var familyIcs = CalendarInvitation.Create(familyInvite, "cabinet@example.com");
 Check(familyIcs.Split("\r\n").Count(l => l == "BEGIN:VEVENT") == 2 && familyIcs.Contains("DTSTART:20261215T070000Z") && familyIcs.Contains("DTSTART:20270105T080000Z")
     && familyIcs.Contains("UID:fiche-famille-1-1@") && familyIcs.Contains("UID:fiche-famille-1-2@") && familyIcs.Contains("SUMMARY:Rendez-vous Léo"),
     "Fiche famille : un événement calendrier par rendez-vous");
+var linkCard = new FamilyCard { Cabinet = "Cabinet Test", CabinetAddress = "1 rue A" };
+var calLink = FamilyCardDocument.CalendarLink(linkCard, new DateTime(2026, 12, 19, 8, 15, 0), new DateTime(2026, 12, 19, 8, 15, 0));
+Check(calLink.StartsWith("https://calendar.google.com/calendar/render?action=TEMPLATE") && calLink.Contains("dates=20261219T071500Z/20261219T074500Z"),
+    "Fiche famille : lien Ajouter à mon agenda (heure de Paris)");
 invitation.CalendarStart = new DateTime(2026, 3, 29, 2, 30, 0); invitation.CalendarEnd = invitation.CalendarStart.AddHours(1);
 try { CalendarInvitation.Create(invitation, "cabinet@example.com"); throw new Exception("Invalid DST time accepted"); }
 catch (InvalidOperationException) { checks++; }

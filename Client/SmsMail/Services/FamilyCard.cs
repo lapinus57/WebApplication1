@@ -168,6 +168,21 @@ namespace Client.SmsMail.Services
             return subject.Replace("{titre}", Title(card), StringComparison.OrdinalIgnoreCase).Replace("{cabinet}", card.Cabinet, StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>Lien « Ajouter à mon agenda » (Google Agenda, s'ouvre aussi sur téléphone) ; sans nom de patient dans l'adresse.
+        /// L'invitation .ics jointe au mail sert aux autres agendas (Outlook, iPhone).</summary>
+        public static string CalendarLink(FamilyCard card, DateTime first, DateTime last, int durationMinutes = 30)
+        {
+            var paris = TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris");
+            string U(DateTime t) => TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(t, DateTimeKind.Unspecified), paris).ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
+            var cabinet = card.Cabinet.Length > 0 ? card.Cabinet : "cabinet";
+            var location = string.Join(", ", new[] { card.Cabinet, card.CabinetAddress.Replace("\r", " ").Replace("\n", " ") }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            return "https://calendar.google.com/calendar/render?action=TEMPLATE"
+                + "&text=" + Uri.EscapeDataString("Rendez-vous — " + cabinet)
+                + "&dates=" + U(first) + "/" + U(last.AddMinutes(Math.Clamp(durationMinutes, 1, 480)))
+                + "&location=" + Uri.EscapeDataString(location)
+                + "&ctz=Europe/Paris";
+        }
+
         public static string Html(FamilyCard card, bool forMail = false)
         {
             var layout = (card.Layout ?? new FamilyCardLayout()).Normalized();
@@ -188,6 +203,7 @@ namespace Client.SmsMail.Services
               .Append(".intro{font-size:").Append(Pt(14)).Append(";margin:3mm 0 2mm 3mm}.rdv{display:flex;flex-wrap:nowrap;align-items:baseline;gap:6mm;margin:2mm 0 1mm 21mm;font-size:").Append(Pt(15)).Append(";white-space:nowrap}")
               .Append(".rdv .d{font-weight:700;min-width:72mm}.rdv .h b{font-weight:700}.for{margin:0 0 2mm 25mm;font-size:").Append(Pt(12)).Append('}')
               .Append(".none{margin:2.5mm 0 2.5mm 25mm;font-size:").Append(Pt(13)).Append("}.note{font-style:italic;font-size:").Append(Pt(11)).Append(";margin:3.5mm 0 0 3mm;padding-bottom:3mm;border-bottom:1px solid #d0d0d0}")
+              .Append(".cal{margin:0 0 2mm 25mm;font-size:").Append(Pt(11)).Append("}.cal a{color:#1a5fb4}")
               .Append("@media print{body{max-width:none}}</style></head><body>");
 
             // En-tête : cabinet à gauche, patient(s) à droite.
@@ -221,6 +237,8 @@ namespace Client.SmsMail.Services
                         .Distinct().ToList();
                     sb.Append("<div class=\"for\">Pour ").Append(E(JoinNames(names))).Append("</div>");
                 }
+                if (forMail) sb.Append("<div class=\"cal\"><a href=\"").Append(E(CalendarLink(card, first, slot.Max(a => a.Start))))
+                    .Append("\">Ajouter à mon agenda</a></div>");
             }
             sb.Append("<div class=\"note\">").Append(E(layout.Note))
               .Append(forMail && layout.MailNote.Length > 0 ? " " + E(layout.MailNote) : "").Append("</div></body></html>");
