@@ -19,6 +19,8 @@ namespace EyeChat.SmsMail
         public string Contact { get; set; } = string.Empty;
         public string Body { get; set; } = string.Empty;
         public string ProviderService { get; set; } = string.Empty;
+        /// <summary>Jour du rendez-vous annoncé (« yyyy-MM-dd »), vide s'il est inconnu.</summary>
+        public string AppointmentDay { get; set; } = string.Empty;
     }
 
     /// <summary>Ligne de l'historique des SMS et mails. CreatedAtUtc est au format ISO 8601 (« O »).</summary>
@@ -37,6 +39,8 @@ namespace EyeChat.SmsMail
         public string ReplyAtUtc { get; set; } = string.Empty;
         /// <summary>Heure locale du rendez-vous du lien (yyyy-MM-ddTHH:mm:ss), pour savoir si le lien a expiré.</summary>
         public string ReplyAppointment { get; set; } = string.Empty;
+        /// <summary>Jour du rendez-vous annoncé (« yyyy-MM-dd »), vide pour les envois enregistrés avant.</summary>
+        public string AppointmentDay { get; set; } = string.Empty;
     }
 
     public sealed class HistoryReservationKey
@@ -102,6 +106,16 @@ namespace EyeChat.SmsMail
                     + "CREATE TABLE IF NOT EXISTS ReplyLinks (Token TEXT PRIMARY KEY, MessageKey TEXT NOT NULL, Channel TEXT NOT NULL, Contact TEXT NOT NULL, People TEXT NOT NULL, AppointmentStart TEXT NOT NULL, ReplyEmail TEXT NOT NULL, CreatedAt TEXT NOT NULL, Choice TEXT NOT NULL DEFAULT '', AnsweredAt TEXT NOT NULL DEFAULT '', MailPending INTEGER NOT NULL DEFAULT 0); "
                     + "CREATE TABLE IF NOT EXISTS ReplyState (Name TEXT PRIMARY KEY, Value TEXT NOT NULL)";
                 await command.ExecuteNonQueryAsync();
+                // Jour du RDV (ajouté après coup) : colonne créée une fois, vide pour les anciens envois.
+                using var columns = connection.CreateCommand();
+                columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('MessageHistory') WHERE name='AppointmentDay'";
+                if (Convert.ToInt64(await columns.ExecuteScalarAsync(), CultureInfo.InvariantCulture) == 0)
+                {
+                    using var alter = connection.CreateCommand();
+                    alter.CommandText = "ALTER TABLE MessageHistory ADD COLUMN AppointmentDay TEXT NOT NULL DEFAULT ''";
+                    try { await alter.ExecuteNonQueryAsync(); }
+                    catch (SqliteException) { } // ajoutée entre-temps par un autre accès
+                }
                 return connection;
             }
             catch { await connection.DisposeAsync(); throw; }
@@ -129,7 +143,9 @@ namespace EyeChat.SmsMail
             }
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = "INSERT OR IGNORE INTO MessageHistory VALUES ($key, $channel, $contact, $body, $status, $date, NULL, $service)";
+            command.CommandText = "INSERT OR IGNORE INTO MessageHistory (MessageKey, Channel, Contact, Body, Status, CreatedAt, ProviderId, ProviderService, AppointmentDay) "
+                + "VALUES ($key, $channel, $contact, $body, $status, $date, NULL, $service, $day)";
+            command.Parameters.AddWithValue("$day", message.AppointmentDay ?? string.Empty);
             command.Parameters.AddWithValue("$key", message.Key);
             command.Parameters.AddWithValue("$channel", message.Channel);
             command.Parameters.AddWithValue("$contact", message.Contact);
@@ -228,7 +244,9 @@ namespace EyeChat.SmsMail
                     throw new InvalidDataException("Ligne d'historique sans clé ou sans date valide.");
                 using var insert = connection.CreateCommand();
                 insert.Transaction = transaction;
-                insert.CommandText = "INSERT OR IGNORE INTO MessageHistory VALUES ($key,$channel,$contact,$body,$status,$date,$id,$service)";
+                insert.CommandText = "INSERT OR IGNORE INTO MessageHistory (MessageKey, Channel, Contact, Body, Status, CreatedAt, ProviderId, ProviderService, AppointmentDay) "
+                    + "VALUES ($key,$channel,$contact,$body,$status,$date,$id,$service,$day)";
+                insert.Parameters.AddWithValue("$day", record.AppointmentDay ?? string.Empty);
                 insert.Parameters.AddWithValue("$key", record.Key);
                 insert.Parameters.AddWithValue("$channel", record.Channel);
                 insert.Parameters.AddWithValue("$contact", record.Contact);
@@ -276,7 +294,7 @@ namespace EyeChat.SmsMail
             await using var connection = await OpenAsync();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT h.MessageKey, h.Channel, h.Contact, h.Body, h.Status, h.CreatedAt, h.ProviderId, h.ProviderService, "
-                + "CASE WHEN r.Token IS NULL THEN '' WHEN r.Choice = '' THEN 'Attente' ELSE r.Choice END, COALESCE(r.AnsweredAt, ''), COALESCE(r.AppointmentStart, '') "
+                + "CASE WHEN r.Token IS NULL THEN '' WHEN r.Choice = '' THEN 'Attente' ELSE r.Choice END, COALESCE(r.AnsweredAt, ''), COALESCE(r.AppointmentStart, ''), h.AppointmentDay "
                 + "FROM MessageHistory h LEFT JOIN ReplyLinks r ON r.MessageKey = h.MessageKey ORDER BY h.CreatedAt DESC";
             using var reader = await command.ExecuteReaderAsync();
             var records = new List<HistoryRecord>();
@@ -285,7 +303,7 @@ namespace EyeChat.SmsMail
                 Key = reader.GetString(0), Channel = reader.GetString(1), Contact = reader.GetString(2), Body = reader.GetString(3),
                 Status = reader.GetString(4), CreatedAtUtc = reader.GetString(5),
                 ProviderId = reader.IsDBNull(6) ? null : reader.GetInt64(6), ProviderService = reader.GetString(7),
-                ReplyChoice = reader.GetString(8), ReplyAtUtc = reader.GetString(9), ReplyAppointment = reader.GetString(10)
+                ReplyChoice = reader.GetString(8), ReplyAtUtc = reader.GetString(9), ReplyAppointment = reader.GetString(10), AppointmentDay = reader.GetString(11)
             });
             return records;
         }

@@ -51,7 +51,8 @@ public static class MessageExportReport
     public static List<MessageHistoryEntry> FilterHistory(IEnumerable<MessageHistoryEntry> entries, DateTime? day, string channel, string search)
     {
         search = search.Trim();
-        return entries.Where(h => (!day.HasValue || h.CreatedAtLocal?.Date == day.Value.Date)
+        // Filtre sur le jour du RDV annoncé (plus utile que le jour d'envoi : on cherche « les rappels du RDV de mardi »).
+        return entries.Where(h => (!day.HasValue || h.AppointmentDay?.Date == day.Value.Date)
             && (channel.Length == 0 || h.Channel == channel)
             && (h.Contact.Contains(search, StringComparison.OrdinalIgnoreCase)
                 || h.Status.Contains(search, StringComparison.OrdinalIgnoreCase)
@@ -62,17 +63,17 @@ public static class MessageExportReport
 
     public static XlsxSheet HistorySheet(IReadOnlyList<MessageHistoryEntry> rows, DateTime day)
     {
-        // Enforce the selected sending day, even if a caller passes unfiltered rows.
+        // Rappels des RDV de ce jour, même si l'appelant passe des lignes non filtrées.
         var sheet = new XlsxSheet
         {
-            Name = "Envois " + day.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture),
-            Headers = new[] { "Envoi", "Canal", "Destinataire", "Statut", "Réponse du patient", "Message envoyé" },
+            Name = "RDV " + day.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture),
+            Headers = new[] { "Envoyé le", "Canal", "Destinataire", "Statut", "Réponse du patient", "Message envoyé" },
             Widths = new double[] { 8, 7, 30, 30, 30, 80 }
         };
-        foreach (var row in rows.Where(r => r.CreatedAtLocal?.Date == day.Date).OrderBy(r => r.CreatedAtLocal))
+        foreach (var row in rows.Where(r => r.AppointmentDay?.Date == day.Date).OrderBy(r => r.CreatedAtLocal))
             sheet.Rows.Add(new[]
             {
-                row.CreatedAtLocal?.ToString("HH:mm", CultureInfo.InvariantCulture), row.Channel, row.Contact, row.Status, row.Reply,
+                row.CreatedAtLocal?.ToString("dd/MM HH:mm", CultureInfo.InvariantCulture), row.Channel, row.Contact, row.Status, row.Reply,
                 row.Channel == "Mail" ? MailText(row.Body) : row.Body
             });
         return sheet;

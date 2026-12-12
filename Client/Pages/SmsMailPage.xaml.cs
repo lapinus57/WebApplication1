@@ -62,7 +62,7 @@ namespace Client.Pages
                 _settings = await LoadServerSettingsAsync();
                 DayPicker.Date = DateTimeOffset.Now.AddDays(1);
                 ShowSendOptions();
-                StatusText.Text = _settingsNote + "Sélectionnez un jour et chargez les rendez-vous. Vérifiez vos paramètres avant le premier envoi.";
+                StatusText.Text = _settingsNote + "Choisissez un jour : les rendez-vous se chargent et les messages se préparent tout seuls. Vérifiez vos paramètres avant le premier envoi.";
                 try
                 {
                     var migrated = await LocalHistoryMigration.MigrateAsync(LocalHistoryPath, _history);
@@ -787,13 +787,13 @@ namespace Client.Pages
 
         private async void ExportHistoryDay_Click(object sender, RoutedEventArgs e) => await RunAsync(async () =>
         {
-            var day = HistoryDayPicker.Date?.Date ?? throw new InvalidOperationException("Choisissez le jour d’envoi à exporter dans l’historique.");
+            var day = HistoryDayPicker.Date?.Date ?? throw new InvalidOperationException("Choisissez le jour du rendez-vous à exporter dans l’historique.");
             await ReloadHistoryAsync();
             var rows = VisibleHistory();
-            if (rows.Count == 0) throw new InvalidOperationException("Aucun envoi pour ce jour et ces filtres.");
+            if (rows.Count == 0) throw new InvalidOperationException("Aucun rappel pour les RDV de ce jour avec ces filtres.");
             var sheet = MessageExportReport.HistorySheet(rows, day);
             if (await SaveFileAsync($"Envois_{day:yyyy-MM-dd}", "Classeur Excel", ".xlsx", XlsxWriter.Create(new[] { sheet })))
-                StatusText.Text = $"{sheet.Rows.Count} envoi(s) du {day:dd/MM/yyyy} exportés.";
+                StatusText.Text = $"{sheet.Rows.Count} rappel(s) des RDV du {day:dd/MM/yyyy} exportés.";
         });
 
         private async void ExportDiagnostic_Click(object sender, RoutedEventArgs e) => await RunAsync(async () =>
@@ -924,6 +924,9 @@ namespace Client.Pages
             _appointments.Clear();
             _working.Clear();
             _families.Clear(); _appointmentHistory.Clear(); _familyDecisions.Clear();
+            // Jour choisi : rendez-vous chargés et messages préparés tout de suite (comme « Charger et préparer »).
+            // Pas pendant l'ouverture de la page ni pendant un envoi (RunAsync ne lance rien quand la page est occupée).
+            if (args.NewDate.HasValue && !_busy) Load_Click(sender, new RoutedEventArgs());
         }
 
         private void Options_Changed(object sender, RoutedEventArgs e) => ClearMessages();

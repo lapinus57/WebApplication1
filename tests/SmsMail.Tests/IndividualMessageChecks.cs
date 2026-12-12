@@ -65,7 +65,7 @@ static class IndividualMessageChecks
         var cancelText = MessageHistoryEntry.ReplyText("Annule", answered.ToString("O"), "2026-11-23T09:30:00", now);
         Check(cancelText.StartsWith("❌ Annulé par le patient le ") && cancelText.Contains(answered.ToLocalTime().ToString("HH:mm")), "Annulation avec date et heure locales");
         Check(MessageHistoryEntry.ReplyText("Confirme", answered.ToString("O"), "", now).StartsWith("✅ Confirmé par le patient"), "Confirmation");
-        var entries = new[] { new MessageHistoryEntry { Contact = "+33612345678", Status = "Reçu", Reply = cancelText, CreatedAt = "", CreatedAtLocal = now } };
+        var entries = new[] { new MessageHistoryEntry { Contact = "+33612345678", Status = "Reçu", Reply = cancelText, CreatedAt = "", CreatedAtLocal = now, AppointmentDay = now.Date } };
         Check(MessageExportReport.FilterHistory(entries, null, "", "annulé").Count == 1, "Recherche « annulé » dans l'historique");
         Check(MessageExportReport.HistorySheet(entries, now.Date).Rows.Single()[4] == cancelText, "Colonne « Réponse du patient » dans l'export Excel");
         return count;

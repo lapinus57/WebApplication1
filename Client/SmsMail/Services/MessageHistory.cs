@@ -21,6 +21,9 @@ namespace Client.SmsMail.Services
         /// <summary>Réponse au lien « Confirmer / Annuler » : vide si le message n'a pas de lien.</summary>
         public string Reply { get; set; } = string.Empty;
         public string ReplyChoice { get; set; } = string.Empty;
+        /// <summary>Jour du rendez-vous annoncé dans le message (null s'il est introuvable).</summary>
+        public DateTime? AppointmentDay { get; set; }
+        public string AppointmentDayText => AppointmentDay is DateTime d ? "RDV du " + d.ToString("dddd d MMMM yyyy", CultureInfo.GetCultureInfo("fr-FR")) : "Jour du RDV inconnu";
 
         /// <summary>Le lien reste valable 3 heures après le rendez-vous (comme sur le serveur et le service de réponse).</summary>
         public static string ReplyText(string choice, string answeredAtUtc, string appointment, DateTime now)
@@ -50,8 +53,37 @@ namespace Client.SmsMail.Services
                 Key = record.Key, Channel = record.Channel, Contact = record.Contact, Body = record.Body, Status = record.Status,
                 CreatedAtLocal = date.DateTime, CreatedAt = date.ToString("g"),
                 ProviderId = record.ProviderId, ProviderService = record.ProviderService,
-                ReplyChoice = record.ReplyChoice, Reply = ReplyText(record.ReplyChoice, record.ReplyAtUtc, record.ReplyAppointment, DateTime.Now)
+                ReplyChoice = record.ReplyChoice, Reply = ReplyText(record.ReplyChoice, record.ReplyAtUtc, record.ReplyAppointment, DateTime.Now),
+                AppointmentDay = AppointmentDayOf(record, date.DateTime)
             };
+        }
+
+        private static readonly string[] Months = { "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre" };
+
+        /// <summary>
+        /// Jour du RDV : celui enregistré à l'envoi, sinon celui du lien « Confirmer / Annuler », sinon la date écrite dans le
+        /// message (« le 15/12/26 », « lundi 15 décembre 2026 ») pour les envois enregistrés avant. Une date antérieure à
+        /// l'envoi n'est pas retenue (ce n'est pas celle du RDV).
+        /// </summary>
+        public static DateTime? AppointmentDayOf(HistoryRecord record, DateTime sentAt)
+        {
+            if (DateTime.TryParseExact(record.AppointmentDay, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var stored)) return stored;
+            if (DateTime.TryParseExact(record.ReplyAppointment, "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var link)) return link.Date;
+            var text = record.Channel == "Mail" ? System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(record.Body ?? "", "<[^>]+>", " ")) : record.Body ?? "";
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, @"\b(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})\b"))
+            {
+                int d = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), mo = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture), y = int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+                if (y < 100) y += 2000;
+                if (mo is >= 1 and <= 12 && d >= 1 && d <= DateTime.DaysInMonth(y, mo) && new DateTime(y, mo, d) >= sentAt.Date) return new DateTime(y, mo, d);
+            }
+            var longDate = System.Text.RegularExpressions.Regex.Match(text, @"\b(\d{1,2})\s+(" + string.Join("|", Months) + @")\s+(\d{4})\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (longDate.Success)
+            {
+                int d = int.Parse(longDate.Groups[1].Value, CultureInfo.InvariantCulture), y = int.Parse(longDate.Groups[3].Value, CultureInfo.InvariantCulture);
+                int mo = Array.FindIndex(Months, x => string.Equals(x, longDate.Groups[2].Value, StringComparison.OrdinalIgnoreCase)) + 1;
+                if (d >= 1 && d <= DateTime.DaysInMonth(y, mo) && new DateTime(y, mo, d) >= sentAt.Date) return new DateTime(y, mo, d);
+            }
+            return null;
         }
     }
 
@@ -72,7 +104,8 @@ namespace Client.SmsMail.Services
         public static HistoryReservation ToReservation(this PreparedMessage message) => new()
         {
             Key = message.Key, ReservationKeys = message.ReservationKeys.ToList(), Channel = message.Channel,
-            Contact = message.Contact, Body = message.Body, ProviderService = message.ProviderService
+            Contact = message.Contact, Body = message.Body, ProviderService = message.ProviderService,
+            AppointmentDay = message.AppointmentStart == default ? string.Empty : message.AppointmentStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
         };
 
         /// <summary>Importe une archive EyeEmail (lue sur ce poste) dans l'historique.</summary>

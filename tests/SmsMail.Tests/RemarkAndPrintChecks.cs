@@ -1,3 +1,4 @@
+using EyeChat.SmsMail;
 using Client.SmsMail.Configuration;
 using Client.SmsMail.Models;
 using Client.SmsMail.Services;
@@ -57,12 +58,12 @@ static class RemarkAndPrintChecks
         Check(prepared.Headers.Count == prepared.Rows[0].Count, "Every export row fills every column");
         var entries = new List<MessageHistoryEntry>
         {
-            new() { Channel = "Mail", Contact = "a@example.com", CreatedAtLocal = day, CreatedAt = "30/10/2026 00:00", Body = "<p>Bonjour</p><img src='https://example.com/track'><script>alert(1)</script>", Status = "Accepté" },
-            new() { Channel = "SMS", Contact = "+33612345678", CreatedAtLocal = day.AddHours(23).AddMinutes(59), CreatedAt = "30/10/2026 23:59", Body = "Rappel <test>", Status = "Livré" },
-            new() { Channel = "Mail", Contact = "previous@example.com", CreatedAtLocal = day.AddTicks(-1), Body = "HIER" },
-            new() { Channel = "SMS", Contact = "next", CreatedAtLocal = day.AddDays(1), Body = "DEMAIN" }
+            new() { Channel = "Mail", Contact = "a@example.com", CreatedAtLocal = day, AppointmentDay = day, CreatedAt = "30/10/2026 00:00", Body = "<p>Bonjour</p><img src='https://example.com/track'><script>alert(1)</script>", Status = "Accepté" },
+            new() { Channel = "SMS", Contact = "+33612345678", CreatedAtLocal = day.AddHours(-30), AppointmentDay = day, CreatedAt = "30/10/2026 23:59", Body = "Rappel <test>", Status = "Livré" },
+            new() { Channel = "Mail", Contact = "previous@example.com", CreatedAtLocal = day.AddHours(-2), AppointmentDay = day.AddDays(-1), Body = "HIER" },
+            new() { Channel = "SMS", Contact = "next", CreatedAtLocal = day.AddHours(-3), AppointmentDay = day.AddDays(1), Body = "DEMAIN" }
         };
-        Check(MessageExportReport.FilterHistory(entries, day, "", "").Count == 2, "Day filter includes local midnight to 23:59 only");
+        Check(MessageExportReport.FilterHistory(entries, day, "", "").Count == 2, "Day filter uses the appointment day, not the sending day");
         Check(MessageExportReport.FilterHistory(entries, day, "Mail", " A@EXAMPLE ").Count == 1, "History combines day, channel and search");
         Check(MessageExportReport.FilterHistory(entries, null, "", "").Count == 4, "Clearing day restores all entries");
         var report = MessageExportReport.HistorySheet(entries, day);
@@ -78,7 +79,15 @@ static class RemarkAndPrintChecks
             await history.ReserveAsync(messages[0]);
             var entry = (await history.LoadAsync()).Single();
             Check(entry.CreatedAtLocal.HasValue && Math.Abs((entry.CreatedAtLocal.Value - DateTime.Now).TotalSeconds) < 30, "Existing UTC history timestamps load as typed local dates");
-            Check(MessageExportReport.FilterHistory(new[] { entry }, entry.CreatedAtLocal!.Value.Date, "", "").Count == 1, "Persisted entry is printable without parsing localized display text");
+            Check(entry.AppointmentDay == messages[0].AppointmentStart.Date, "Appointment day stored with the sent message");
+            Check(MessageExportReport.FilterHistory(new[] { entry }, entry.AppointmentDay!.Value, "", "").Count == 1, "Persisted entry is printable without parsing localized display text");
+            var sent = new DateTime(2026, 12, 12, 10, 0, 0);
+            Check(MessageHistoryEntry.AppointmentDayOf(new HistoryRecord { Channel = "SMS", Body = "Bonjour Ana, RDV le 15/12/2026 à 08:00." }, sent) == new DateTime(2026, 12, 15)
+                && MessageHistoryEntry.AppointmentDayOf(new HistoryRecord { Channel = "SMS", Body = "RDV le 15/12/26 à 08:00." }, sent) == new DateTime(2026, 12, 15)
+                && MessageHistoryEntry.AppointmentDayOf(new HistoryRecord { Channel = "Mail", Body = "<p>le <b>mardi 15 décembre 2026</b></p>" }, sent) == new DateTime(2026, 12, 15)
+                && MessageHistoryEntry.AppointmentDayOf(new HistoryRecord { Channel = "SMS", Body = "Né le 01/02/1950, RDV le 15/12/26" }, sent) == new DateTime(2026, 12, 15)
+                && MessageHistoryEntry.AppointmentDayOf(new HistoryRecord { Channel = "SMS", Body = "Sans date" }, sent) == null,
+                "Older entries: appointment day read from the message text");
         }
         finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(path); }
         return count;
