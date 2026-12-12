@@ -1,10 +1,20 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Net.Mail;
 using System.Text;
 
 namespace Client.SmsMail.Services
 {
+    /// <summary>Un rendez-vous de l'invitation (la fiche famille en met un par rendez-vous à venir).</summary>
+    public sealed class CalendarEvent
+    {
+        public DateTime Start { get; set; }
+        public DateTime End { get; set; }
+        public string Subject { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+    }
+
     public static class CalendarInvitation
     {
         public static string Create(PreparedMessage prepared, string organizer)
@@ -18,9 +28,6 @@ namespace Client.SmsMail.Services
                 if (zone.IsInvalidTime(time)) throw new InvalidOperationException("L'heure du rendez-vous n'existe pas dans le fuseau sélectionné (changement d'heure).");
                 return TimeZoneInfo.ConvertTimeToUtc(time, zone);
             }
-            var start = ToUtc(prepared.CalendarStart);
-            var end = ToUtc(prepared.CalendarEnd);
-            if (end <= start) throw new InvalidOperationException("La fin du rendez-vous doit suivre son début.");
             string Stamp(DateTime value) => value.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
             var result = new StringBuilder();
             void Line(string value)
@@ -39,23 +46,36 @@ namespace Client.SmsMail.Services
             Line("BEGIN:VCALENDAR");
             Line("PRODID:-//EyeChat//Rappels de rendez-vous//FR");
             Line("VERSION:2.0"); Line("CALSCALE:GREGORIAN"); Line("METHOD:PUBLISH");
-            Line("BEGIN:VEVENT");
-            Line("UID:" + Escape(prepared.Key) + "@eyechaT.local");
-            Line("DTSTAMP:" + Stamp(DateTime.UtcNow));
-            Line("DTSTART:" + Stamp(start)); Line("DTEND:" + Stamp(end));
-            Line("SUMMARY:" + Escape(string.IsNullOrWhiteSpace(prepared.CalendarSubject) ? prepared.Subject : prepared.CalendarSubject));
-            Line("DESCRIPTION:" + Escape(prepared.CalendarDescription));
-            Line("LOCATION:" + Escape(prepared.CalendarLocation));
-            Line("ORGANIZER:mailto:" + from);
-            Line("ATTENDEE;ROLE=REQ-PARTICIPANT;RSVP=FALSE:mailto:" + attendee);
-            Line("SEQUENCE:0"); Line("STATUS:CONFIRMED"); Line("TRANSP:" + (prepared.CalendarIsBusy ? "OPAQUE" : "TRANSPARENT"));
-            foreach (var alarm in prepared.CalendarAlarms)
+            // Un seul rendez-vous (rappel du jour) ou plusieurs (fiche famille) : un VEVENT chacun.
+            var events = prepared.CalendarEvents.Count > 0 ? prepared.CalendarEvents
+                : new List<CalendarEvent> { new() { Start = prepared.CalendarStart, End = prepared.CalendarEnd,
+                    Subject = string.IsNullOrWhiteSpace(prepared.CalendarSubject) ? prepared.Subject : prepared.CalendarSubject,
+                    Description = prepared.CalendarDescription } };
+            for (int i = 0; i < events.Count; i++)
             {
-                if (alarm.OffsetMinutes < 0 || alarm.OffsetMinutes > 525600) throw new InvalidOperationException("Une alerte calendrier doit être comprise entre 0 et 525600 minutes avant le rendez-vous.");
-                Line("BEGIN:VALARM"); Line("TRIGGER:-PT" + alarm.OffsetMinutes.ToString(CultureInfo.InvariantCulture) + "M");
-                Line("ACTION:DISPLAY"); Line("DESCRIPTION:" + Escape(alarm.Label)); Line("END:VALARM");
+                var ev = events[i];
+                var start = ToUtc(ev.Start);
+                var end = ToUtc(ev.End);
+                if (end <= start) throw new InvalidOperationException("La fin du rendez-vous doit suivre son début.");
+                Line("BEGIN:VEVENT");
+                Line("UID:" + Escape(prepared.Key) + (events.Count > 1 ? "-" + (i + 1).ToString(CultureInfo.InvariantCulture) : "") + "@eyechaT.local");
+                Line("DTSTAMP:" + Stamp(DateTime.UtcNow));
+                Line("DTSTART:" + Stamp(start)); Line("DTEND:" + Stamp(end));
+                Line("SUMMARY:" + Escape(ev.Subject));
+                Line("DESCRIPTION:" + Escape(ev.Description));
+                Line("LOCATION:" + Escape(prepared.CalendarLocation));
+                Line("ORGANIZER:mailto:" + from);
+                Line("ATTENDEE;ROLE=REQ-PARTICIPANT;RSVP=FALSE:mailto:" + attendee);
+                Line("SEQUENCE:0"); Line("STATUS:CONFIRMED"); Line("TRANSP:" + (prepared.CalendarIsBusy ? "OPAQUE" : "TRANSPARENT"));
+                foreach (var alarm in prepared.CalendarAlarms)
+                {
+                    if (alarm.OffsetMinutes < 0 || alarm.OffsetMinutes > 525600) throw new InvalidOperationException("Une alerte calendrier doit être comprise entre 0 et 525600 minutes avant le rendez-vous.");
+                    Line("BEGIN:VALARM"); Line("TRIGGER:-PT" + alarm.OffsetMinutes.ToString(CultureInfo.InvariantCulture) + "M");
+                    Line("ACTION:DISPLAY"); Line("DESCRIPTION:" + Escape(alarm.Label)); Line("END:VALARM");
+                }
+                Line("END:VEVENT");
             }
-            Line("END:VEVENT"); Line("END:VCALENDAR");
+            Line("END:VCALENDAR");
             return result.ToString();
         }
 

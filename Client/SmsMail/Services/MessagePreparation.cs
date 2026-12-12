@@ -52,6 +52,8 @@ namespace Client.SmsMail.Services
         public string CalendarTimeZone { get; set; } = "Europe/Paris";
         public string CalendarLocation { get; set; } = string.Empty;
         public string CalendarDescription { get; set; } = string.Empty;
+        /// <summary>Plusieurs rendez-vous dans la même invitation ; vide : CalendarStart/CalendarEnd.</summary>
+        public List<CalendarEvent> CalendarEvents { get; set; } = new();
         public string Status { get; set; } = "À envoyer";
         public string Metrics => Channel == "SMS" ? MessagePreparation.SmsMetrics(Body) : "HTML";
     }

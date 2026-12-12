@@ -128,6 +128,13 @@ using (var email = new MailService(mailSettings).CreateMessage(invitation))
     string WithoutStamp(string value) => string.Join("\r\n", value.Split("\r\n").Where(line => !line.StartsWith("DTSTAMP:")));
     Check(WithoutStamp(reader.ReadToEnd()) == WithoutStamp(ics), "Calendar attachment matches invitation contents");
 }
+var familyInvite = new PreparedMessage { Key = "fiche-famille-1", Contact = "ana@example.fr", Subject = "Fiche", CalendarLocation = "Cabinet",
+    CalendarEvents = new() { new CalendarEvent { Start = new DateTime(2026, 12, 15, 8, 0, 0), End = new DateTime(2026, 12, 15, 8, 30, 0), Subject = "Rendez-vous Ana" },
+                             new CalendarEvent { Start = new DateTime(2027, 1, 5, 9, 0, 0), End = new DateTime(2027, 1, 5, 9, 30, 0), Subject = "Rendez-vous Léo" } } };
+var familyIcs = CalendarInvitation.Create(familyInvite, "cabinet@example.com");
+Check(familyIcs.Split("\r\n").Count(l => l == "BEGIN:VEVENT") == 2 && familyIcs.Contains("DTSTART:20261215T070000Z") && familyIcs.Contains("DTSTART:20270105T080000Z")
+    && familyIcs.Contains("UID:fiche-famille-1-1@") && familyIcs.Contains("UID:fiche-famille-1-2@") && familyIcs.Contains("SUMMARY:Rendez-vous Léo"),
+    "Fiche famille : un événement calendrier par rendez-vous");
 invitation.CalendarStart = new DateTime(2026, 3, 29, 2, 30, 0); invitation.CalendarEnd = invitation.CalendarStart.AddHours(1);
 try { CalendarInvitation.Create(invitation, "cabinet@example.com"); throw new Exception("Invalid DST time accepted"); }
 catch (InvalidOperationException) { checks++; }

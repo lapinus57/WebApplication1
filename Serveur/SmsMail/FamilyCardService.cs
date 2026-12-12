@@ -140,8 +140,22 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
         {
             Key = $"fiche-famille-{patientId}-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid():N}", Channel = "Mail", Contact = address.Address,
             Subject = FamilyCardDocument.MailSubject(card), Body = FamilyCardDocument.Html(card, forMail: true),
-            ProviderService = s.Email.SmtpHost, IncludeCalendar = false, PeopleDisplay = string.Join(", ", card.Members.Select(m => m.Name)),
+            ProviderService = s.Email.SmtpHost, PeopleDisplay = string.Join(", ", card.Members.Select(m => m.Name)),
         };
+        // Invitation calendrier : un événement par rendez-vous à venir (fichier .ics joint).
+        var duration = TimeSpan.FromMinutes(Math.Clamp(s.AppointmentDurationMinutes, 1, 480));
+        var cabinet = string.IsNullOrWhiteSpace(s.Cabinet) ? "le cabinet" : s.Cabinet;
+        message.CalendarEvents = card.Appointments.Where(a => a.Start > DateTime.Now).Select(a => new CalendarEvent
+        {
+            Start = a.Start, End = a.Start + duration,
+            Subject = $"Rendez-vous {a.Name} — {cabinet}".Trim(),
+            Description = $"Rendez-vous de {a.Name} chez {cabinet}.",
+        }).ToList();
+        message.IncludeCalendar = message.CalendarEvents.Count > 0;
+        message.CalendarTimeZone = string.IsNullOrWhiteSpace(s.CalendarTimeZone) ? "Europe/Paris" : s.CalendarTimeZone;
+        message.CalendarIsBusy = s.CalendarIsBusy;
+        message.CalendarLocation = string.Join(", ", new[] { s.Cabinet, s.CabinetAddress }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        message.CalendarAlarms = s.SendCalendarAlarms ? s.Alerts.Select(a => new AlertConfiguration { Label = a.Label, OffsetMinutes = a.OffsetMinutes }).ToList() : new();
         var mail = new MailService(s.Email);
         mail.Validate();
         if (!await history.ReserveAsync(new HistoryReservation { Key = message.Key, Channel = "Mail", Contact = message.Contact, Body = message.Body, ProviderService = message.ProviderService }))
