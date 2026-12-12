@@ -82,6 +82,7 @@ static class EyeEmailChecks
         Check(histFamilies.Count == 1 && histFamilies[0].RDVs.Count == 2, "confirmed historical grouping");
         var rendered = MessagePreparation.Render("[date] [datejourL] [DatejourC] [Cabinet]", new[] { h1 }, "Cabinet", true);
         Check(rendered.Contains("vendredi 23 octobre 2026") && rendered.Contains("23/10/2026") && !rendered.Contains('['), "EyeEmail aliases and case-insensitive tokens");
+        Check(MessagePreparation.Render("le [DATE] à", new[] { h1 }, "Cabinet", false) == "le 23/10/26 à", "SMS date with a 2-digit year");
         Check(JsonSerializer.Deserialize<SmsOutgoingResponse>("{\"id\":5000000000}")!.Id == 5000000000L, "64-bit outgoing IDs");
 
         var mailSettings = new EmailSettings { FromAddress = "cabinet@example.com", SenderAddress = "cabinet@example.com", SmtpHost = "smtp.example.com" };

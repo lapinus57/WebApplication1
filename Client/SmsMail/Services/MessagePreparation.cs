@@ -213,7 +213,8 @@ namespace Client.SmsMail.Services
             {
                 ["[ADRESSE_CABINET]"] = Encode(cabinetAddress), ["[PRENOMS]"] = Encode(names), ["[CABINET]"] = Encode(cabinet),
                 ["[DATE_LONGUE]"] = first.DateRDV.ToString("dddd dd MMMM yyyy", culture),
-                ["[DATE]"] = first.DateRDV.ToString(html ? "dddd dd MMMM yyyy" : "dd/MM/yyyy", culture),
+                // SMS : année sur 2 chiffres (15/12/26), 2 caractères de moins à chaque message.
+                ["[DATE]"] = first.DateRDV.ToString(html ? "dddd dd MMMM yyyy" : "dd/MM/yy", culture),
                 ["[DatejourL]"] = first.DateRDV.ToString("d/MM/yyyy", culture),
                 ["[DatejourC]"] = first.DateRDV.ToString("d/MM", culture),
                 ["[HEURE]"] = Encode(Times(people, culture)),
