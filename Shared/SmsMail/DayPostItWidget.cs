@@ -40,6 +40,21 @@ namespace EyeChat.SmsMail
             return new Content(title, shown, true);
         }
 
+        /// <summary>Post-it complet (clic sur le widget d'une ancienne consultation) : toutes les lignes et la note, en lecture.</summary>
+        public static string Full(DayPostIt? note, DateTime? pastDay = null)
+        {
+            var head = Build(note, pastDay).Title;
+            if (note == null) return head;
+            var order = note.Members.Select((m, i) => (m.PatientId, i)).ToDictionary(x => x.PatientId, x => x.i);
+            var lines = note.Lines
+                .OrderBy(l => l.PatientId == note.PatientId ? -1 : order.TryGetValue(l.PatientId, out var i) ? i : int.MaxValue)
+                .Select(l => l.Display().Trim()).Where(t => t.Length > 0);
+            var parts = new List<string> { head };
+            parts.AddRange(lines);
+            if (note.Text.Trim().Length > 0) parts.Add(note.Text.Trim());
+            return string.Join(Environment.NewLine + Environment.NewLine, parts);
+        }
+
         private static string FirstLine(string text)
         {
             var line = text.Replace("\r", "").Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "";

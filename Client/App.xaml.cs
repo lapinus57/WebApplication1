@@ -396,7 +396,8 @@ namespace Client
                 if (app._widget == null)
                 {
                     app._widget = new PostItWidgetWindow();
-                    app._widget.Clicked += () => app._dayPostIt?.BringBack();
+                    // Seulement le post-it du patient montré par le widget (pas celui, caché, d'un dossier précédent).
+                    app._widget.Clicked += patient => { if (patient > 0 && app._dayPostIt?.PatientId == patient) app._dayPostIt.BringBack(); };
                     app._widget.ResumeClicked += (patient, label) => ShowResume(patient, label);
                     DayPostItWindow.NoteShown += app.OnNoteShown;
                     Services.Telemetry.Usage("postit.widget");
@@ -469,6 +470,22 @@ namespace Client
                         if (ficheDate != null || (note.IsCompletedSuccessfully && note.Result?.UpdatedAt.HasValue == true)) break;
                         await Task.Delay(100);
                     }
+                    // Base Access : jour passé, alors que les onglets de StudioV disent aujourd'hui (numéro de consultation d'une ancienne
+                    // consultation) : les onglets l'emportent (vu au cabinet : « Post-it du 05/05/26 » sur une consultation du jour).
+                    if (dateSource == "base Access" && ficheDate is DateTime fromBase && fromBase.Date < DateTime.Today && _studioWatcher != null)
+                    {
+                        for (int attempt = 0; attempt < 10; attempt++)
+                        {
+                            if (_studioWatcher.CurrentConsultationDate() is DateTime tabs)
+                            {
+                                if (tabs.Date == DateTime.Today) { ficheDate = tabs; dateSource = "onglets (base Access ignorée)"; }
+                                break;
+                            }
+                            await Task.Delay(100);
+                        }
+                    }
+                    // Nouvelle consultation créée : c'est celle du jour, quelle que soit la date lue.
+                    if (isNew && ficheDate is DateTime read && read.Date < DateTime.Today) { ficheDate = DateTime.Today; dateSource = "nouvelle consultation"; }
                     if (_todayDossiersDay != DateTime.Today) { _todayDossiers.Clear(); _todayDossiersDay = DateTime.Today; }
                     var reopened = _todayDossiers.Contains(patient);
                     var consultationToday = ficheDate.HasValue ? ficheDate.Value.Date == DateTime.Today : isNew || reopened;

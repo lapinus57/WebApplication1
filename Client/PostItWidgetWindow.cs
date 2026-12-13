@@ -29,8 +29,8 @@ namespace Client
         private static readonly SolidColorBrush Ink = new(Windows.UI.Color.FromArgb(255, 0x1F, 0x1F, 0x1F));
         private readonly Border _grip;
 
-        /// <summary>Clic sur le widget : le post-it complet doit revenir.</summary>
-        public event Action? Clicked;
+        /// <summary>Clic sur le widget (post-it du jour) : le post-it de ce patient doit revenir (0 : aucun post-it affiché).</summary>
+        public event Action<int>? Clicked;
 
         /// <summary>Clic sur la partie « Résumé » : ouvrir le résumé (RSE) de ce patient.</summary>
         public event Action<int, string>? ResumeClicked;
@@ -52,7 +52,7 @@ namespace Client
                 Child = stack,
             };
             ToolTipService.SetToolTip(_card, "Cliquer pour ouvrir le post-it");
-            _card.Tapped += (_, _) => Clicked?.Invoke();
+            _card.Tapped += (_, _) => Card_Tapped();
 
             _rseText = new TextBlock { Text = "Résumé\nRSE", FontWeight = FontWeights.SemiBold, FontSize = 13, TextAlignment = TextAlignment.Center, Foreground = Ink,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -126,6 +126,23 @@ namespace Client
             // Autre dossier ouvert : le post-it du précédent ne reste pas affiché en attendant celui-ci.
             if (changed && patient > 0 && _last?.PatientId != patient) { Update(null, null); return; }
             ShowRseActive(patient > 0 || _last is { PatientId: > 0 });
+        }
+
+        /// <summary>
+        /// Post-it d'une ancienne consultation : affiché en entier au-dessus du widget, en lecture (la fenêtre du post-it ne sert
+        /// qu'au jour même ; avant, le clic ramenait le post-it du jour d'un autre patient). Sinon : le post-it du jour de ce patient.
+        /// </summary>
+        private void Card_Tapped()
+        {
+            if (_lastPastDay is DateTime day)
+            {
+                if (_last == null) return;
+                var text = new TextBlock { Text = DayPostItWidget.Full(_last, day), TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, MaxWidth = 420 };
+                var flyout = new Flyout { Content = new ScrollViewer { Content = text, MaxHeight = 420 }, Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Top, ShouldConstrainToRootBounds = false };
+                flyout.ShowAt(_card);
+                return;
+            }
+            Clicked?.Invoke(_last?.PatientId ?? 0);
         }
 
         /// <summary>Réglage changé (place) : même contenu, replacé.</summary>

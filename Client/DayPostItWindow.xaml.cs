@@ -328,7 +328,9 @@ namespace Client
                 var note = (prefetched != null && !hadPending ? await prefetched : null) ?? await Server().InvokeAsync<DayPostIt>("DayPostItGet", patientId);
                 if (onlyIfExists && !note.UpdatedAt.HasValue)
                 {
-                    if (_appWindow.IsVisible && _note?.PatientId != patientId) _appWindow.Hide();
+                    // Toujours cachée (IsVisible peut être faux après une restauration par Windows) et oubliée :
+                    // le post-it du dossier précédent ne revient plus au clic sur le widget.
+                    if (_note?.PatientId != patientId) { _appWindow.Hide(); _note = null; NoteShown?.Invoke(null); }
                     return;
                 }
                 if (_note?.PatientId != patientId) { _excluded.Clear(); _correcting = null; }

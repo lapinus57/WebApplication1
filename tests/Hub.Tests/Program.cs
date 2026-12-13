@@ -776,6 +776,8 @@ try
         && EyeChat.SmsMail.DayPostItWidget.Build(null, DateTime.Today.AddDays(-3)).Title.StartsWith("Post-it du ")
         && EyeChat.SmsMail.DayPostItWidget.Build(pastNote, DateTime.Today.AddDays(-2)).Title.EndsWith(DateTime.Today.AddDays(-2).ToString("dd/MM/yy")),
         "Post-it d'un jour passé relu pour une ancienne consultation (aucun ce jour-là : null)");
+    var fullPast = EyeChat.SmsMail.DayPostItWidget.Full(pastNote, DateTime.Today.AddDays(-2));
+    Check(fullPast.Contains(DateTime.Today.AddDays(-2).ToString("dd/MM/yy")) && fullPast.Contains("CS"), "Clic sur le widget d'un post-it passé : texte complet de ce jour-là");
 
     // 12 bis. Note vidée alors que le post-it a des lignes : seule la note est vidée, le post-it reste (la croix l'effaçait).
     await secretariat.InvokeAsync("DayPostItSaveLine", new EyeChat.SmsMail.DayPostItLine { PatientId = 900, Cotation = "CS" }, new List<int>());
