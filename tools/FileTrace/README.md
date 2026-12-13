@@ -71,6 +71,13 @@ Les réglages sont gardés dans `%LOCALAPPDATA%\FileTrace\settings.json`.
 
 ## Compilation
 
+Sur le PC Windows, avec le SDK .NET 8 installé : double-cliquer sur **`tools\FileTrace\publier.cmd`**.
+Il compile et place **`C:\TOOLS\trace\FileTrace.exe`**. Pour un autre dossier : `publier.cmd D:\Outils\trace`.
+
+L'exe est autonome (il contient .NET) : on peut le copier sur un autre poste sans rien installer.
+
+Pour une simple vérification de compilation :
+
 ```bash
 dotnet build tools/FileTrace/FileTrace.csproj -c Release
 ```
