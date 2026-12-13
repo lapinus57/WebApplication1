@@ -87,13 +87,47 @@ try
     var again = Snapshot.Take(options, after);
     Check(SnapshotComparer.Compare(after, again).Count == 0, "Aucune différence entre deux photos successives sans action");
     Check(ReferenceEquals(again.Files[P("svprog", "Chat.ini")].Text, after.Files[P("svprog", "Chat.ini")].Text), "Fichier inchangé repris de la photo précédente");
+
+    // 6. Temps réel : modification puis retour à l'état d'origine, fichier texte temporaire, copies des versions.
+    var photo = Snapshot.Take(options);
+    var copies = P("copies hors surveillance");
+    var rt = new LiveWatcher(new SnapshotOptions { Roots = { P("svprog") }, Exclusions = options.Exclusions }, photo, copies);
+    var ini = P("svprog", "Chat.ini");
+    var original = File.ReadAllText(ini);
+    void Pause() => Thread.Sleep(300);
+    File.WriteAllText(ini, "[Chat]\r\nPoste=2\r\nPatient=12345\r\n"); Pause();
+    File.WriteAllText(ini, original); Pause();
+    File.WriteAllText(P("svprog", "echange.xml"), "<patient id=\"7\"/>"); Pause();
+    File.Delete(P("svprog", "echange.xml")); Pause();
+    var seen = rt.Stop();
+    if (seen.Count > 0)
+    {
+        var iniEvents = seen.Where(e => Path.GetFileName(e.Path) == "Chat.ini" && e.Kind == "Modifié").ToList();
+        Check(iniEvents.Count == 2, $"Deux versions de Chat.ini gardées (modifiée puis remise), trouvé {iniEvents.Count}");
+        Check(iniEvents[0].IniChanges!.Contains("~ [Chat] Poste : 1 → 2") && iniEvents[0].IniChanges!.Contains("+ [Chat] Patient = 12345"),
+            "Première écriture comparée à la photo avant");
+        Check(iniEvents[1].IniChanges!.Contains("~ [Chat] Poste : 2 → 1") && iniEvents[1].IniChanges!.Contains("- [Chat] Patient (était 12345)"),
+            "Retour à l'état d'origine comparé à la version précédente vue");
+        var xml = seen.Where(e => Path.GetFileName(e.Path) == "echange.xml").ToList();
+        Check(xml.Any(e => e.Text == "<patient id=\"7\"/>" && e.Kind != "Supprimé"), "Contenu du fichier temporaire lu avant sa suppression");
+        Check(xml.Any(e => e.Kind == "Supprimé" && e.Text == "<patient id=\"7\"/>" && e.Note!.Contains("dernier contenu")), "Suppression : dernier contenu vu conservé");
+        Check(Directory.GetFiles(copies).Length >= 3 && Directory.GetFiles(copies).Any(f => File.ReadAllText(f).Contains("Patient=12345")),
+            "Copie gardée de chaque version, y compris celle qui n'est pas restée");
+        Check(LiveWatcher.Describe(iniEvents[0]).Contains("Clés modifiées") && LiveWatcher.Describe(iniEvents[0]).Contains("UserCurrent") == false, "Détail d'un événement");
+        var after2 = Snapshot.Take(options, photo);
+        Check(!SnapshotComparer.Compare(photo, after2).Any(c => Path.GetFileName(c.Path) == "Chat.ini" && c.Kind != ChangeKind.DateSeulement),
+            "Avant/après ne voit pas la modification qui n'est pas restée : seul le temps réel la montre");
+        var rep = Report.Build(new[] { new ActionResult { Name = "Temps réel", Events = seen } }, withDetails: true);
+        Check(rep.Contains("Patient=12345"), "Rapport : contenu vu en temps réel inclus");
+    }
+    else Console.WriteLine("(surveillance en temps réel non disponible sur ce système : tests temps réel ignorés)");
 }
 finally
 {
     Directory.Delete(root, recursive: true);
 }
 
-// 6. Différences texte et décodage.
+// 7. Différences texte et décodage.
 var diff = TextDiff.Lines("a\nb\nc\nd", "a\nB\nc\nd\ne");
 Check(diff.Count(d => d.Op == TextDiff.Op.Removed) == 1 && diff.Count(d => d.Op == TextDiff.Op.Added) == 2, "Diff : une ligne changée, une ajoutée");
 var formatted = TextDiff.Format(string.Join("\n", Enumerable.Range(1, 50)), string.Join("\n", Enumerable.Range(1, 50).Select(i => i == 25 ? "X" : i.ToString())));

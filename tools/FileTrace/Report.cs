@@ -79,9 +79,18 @@ public static class Report
             if (action.Events.Count > 0)
             {
                 sb.AppendLine();
-                sb.AppendLine($"Événements vus en direct ({action.Events.Count}) :");
+                sb.AppendLine($"Événements vus en temps réel ({action.Events.Count}) :");
                 foreach (var e in action.Events)
-                    sb.AppendLine($"  {e.Time:HH:mm:ss.fff}  {e.Kind,-9} {e.Path}{(e.OldPath != null ? "  (ancien nom : " + e.OldPath + ")" : "")}");
+                    sb.AppendLine($"  {e.Time:HH:mm:ss.fff}  {e.Kind,-9} {e.Path}{(e.OldPath != null ? "  (ancien nom : " + e.OldPath + ")" : "")}{(e.Note != null ? "  — " + e.Note : "")}");
+                if (withDetails)
+                {
+                    foreach (var e in action.Events.Where(e => e.Diff != null || e.Text != null))
+                    {
+                        sb.AppendLine();
+                        sb.AppendLine(new string('-', 78));
+                        sb.Append(LiveWatcher.Describe(e));
+                    }
+                }
             }
             foreach (var error in action.Errors) sb.AppendLine("! " + error);
         }
