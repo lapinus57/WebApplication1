@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../tools/FileTrace/Snapshot.cs" Link="FileTrace/Snapshot.cs" />
+    <Compile Include="../../tools/FileTrace/Comparer.cs" Link="FileTrace/Comparer.cs" />
+    <Compile Include="../../tools/FileTrace/TextDiff.cs" Link="FileTrace/TextDiff.cs" />
+    <Compile Include="../../tools/FileTrace/LiveWatcher.cs" Link="FileTrace/LiveWatcher.cs" />
+    <Compile Include="../../tools/FileTrace/Report.cs" Link="FileTrace/Report.cs" />
+  </ItemGroup>
+</Project>
