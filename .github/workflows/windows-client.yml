@@ -13,6 +13,7 @@ on:
       - 'tools/FamilyScan/**'
       - 'tools/FbExplore/**'
       - 'tools/DicomScan/**'
+      - 'tools/FileTrace/**'
       - 'relay/**'
       - '.github/workflows/windows-client.yml'
   pull_request:
@@ -33,6 +34,8 @@ on:
       - 'tests/Families.Server.Tests/**'
       - 'tests/FbExplore.Tests/**'
       - 'tests/DicomScan.Tests/**'
+      - 'tests/FileTrace.Tests/**'
+      - 'tools/FileTrace/**'
       - 'tools/DicomScan/**'
       - 'tools/FbExplore/**'
       - 'tools/FamilyScan/**'
@@ -91,6 +94,10 @@ jobs:
         run: dotnet run --project tests/DicomScan.Tests --configuration Release
       - name: Compile DICOM structure scanner
         run: dotnet build tools/DicomScan/DicomScan.csproj --configuration Release
+      - name: Verify file change tracer (FileTrace)
+        run: dotnet run --project tests/FileTrace.Tests --configuration Release
+      - name: Compile file change tracer (FileTrace)
+        run: dotnet build tools/FileTrace/FileTrace.csproj --configuration Release
       - name: Compile server and Razor pages
         run: dotnet build Serveur/Serveur.csproj --configuration Release
       - name: Verify Windows x86 server publication
