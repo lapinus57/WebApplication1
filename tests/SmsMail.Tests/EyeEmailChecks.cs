@@ -33,6 +33,20 @@ static class EyeEmailChecks
             Check(row.HeureRDV.TimeOfDay == new TimeSpan(11, 15, 0), "printed appointment time from remark");
             reader.Read(); Check(EyeEmailRecordMapper.MapAppointment(reader, columns, day) == null, "explicit cancellation excluded");
         }
+        // Coordonnées modifiées dans la fiche après la prise du RDV : la fiche l'emporte ; vide dans la fiche : l'agenda.
+        var updated = new DataTable();
+        foreach (var name in new[] { "CodePatient", "Nom", "Prenom", "Date", "Heure", "Tel 1", "Tel 1 Info", "Tel 2", "Adresse", "E-mail",
+                     "Fiche_Tel 1", "Fiche_Tel 1 Info", "Fiche_Tel 2", "Fiche_Adresse", "Fiche_E-mail" }) updated.Columns.Add(name, typeof(object));
+        updated.Rows.Add(43, "Durand", "Léa", day, day.AddHours(10), "0611111111", "ancien", "0322222222", "1 rue Vieille", "old@example.com",
+            "0633333333", DBNull.Value, "", "2 rue Neuve", "new@example.com");
+        using (var reader = updated.CreateDataReader())
+        {
+            var columns = EyeEmailRecordMapper.BuildOrdinalLookup(reader);
+            reader.Read(); var row = EyeEmailRecordMapper.MapAppointment(reader, columns, day)!;
+            Check(row.Tel1.Replace(" ", "") == "0633333333" && row.Tel1Info == "" && row.Adresse == "2 rue Neuve" && row.Email == "new@example.com",
+                "coordonnées à jour de la fiche patient préférées à celles de l'agenda (numéro et sa note ensemble)");
+            Check(row.Tel2.Replace(" ", "") == "0322222222", "champ vide dans la fiche : celui de l'agenda reste");
+        }
         var first = Person(1, "Alice", "Dupont"); first.Email = "alice@example.com";
         var duplicate = Person(1, "Alice", "Dupont", 10); duplicate.Email = "copie@example.com"; duplicate.SMSSendTel1 = true;
         var merged = EyeEmailRecordMapper.ConsolidateDuplicateAppointments(new() { duplicate, first });

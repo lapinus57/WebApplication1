@@ -42,10 +42,15 @@ namespace Client.SmsMail.Services
 
             var adresse = GetString(reader, ordinals, "Adresse", "Adr");
             var ville = GetString(reader, ordinals, "Ville", "Commune", "CP Ville", "CPVille");
-            var tel1Raw = GetString(reader, ordinals, "Tel 1", "Téléphone 1", "Téléphone", "Telephone", "Tel");
-            var tel1Info = GetString(reader, ordinals, "Tel 1 Info", "Tel1 Info", "Tel1Info");
-            var tel2Raw = GetString(reader, ordinals, "Tel 2", "Téléphone 2", "Portable", "Mobile", "Tel Bureau", "TelBureau", "Tel2");
-            var tel2Info = GetString(reader, ordinals, "Tel 2 Info", "Tel2 Info", "Tel2Info");
+            // Numéro et sa note viennent de la même source : fiche patient si le numéro y est, sinon agenda.
+            string[] tel1Names = { "Tel 1", "Téléphone 1", "Téléphone", "Telephone", "Tel" }, tel1InfoNames = { "Tel 1 Info", "Tel1 Info", "Tel1Info" };
+            string[] tel2Names = { "Tel 2", "Téléphone 2", "Portable", "Mobile", "Tel Bureau", "TelBureau", "Tel2" }, tel2InfoNames = { "Tel 2 Info", "Tel2 Info", "Tel2Info" };
+            var tel1Fiche = GetFiche(reader, ordinals, tel1Names);
+            var tel1Raw = tel1Fiche.Length > 0 ? tel1Fiche : GetString(reader, ordinals, tel1Names);
+            var tel1Info = tel1Fiche.Length > 0 ? GetFiche(reader, ordinals, tel1InfoNames) : GetAgenda(reader, ordinals, tel1InfoNames);
+            var tel2Fiche = GetFiche(reader, ordinals, tel2Names);
+            var tel2Raw = tel2Fiche.Length > 0 ? tel2Fiche : GetString(reader, ordinals, tel2Names);
+            var tel2Info = tel2Fiche.Length > 0 ? GetFiche(reader, ordinals, tel2InfoNames) : GetAgenda(reader, ordinals, tel2InfoNames);
 
             var rdv = new RdvInfo
             {
@@ -611,7 +616,20 @@ namespace Client.SmsMail.Services
             return defaultValue;
         }
 
+        /// <summary>
+        /// Valeur d'un champ : d'abord la fiche patient (coordonnées à jour, colonnes « Fiche_… » de la requête de l'agenda),
+        /// sinon la ligne de l'agenda (coordonnées du jour où le RDV a été fixé).
+        /// </summary>
         public static string GetString(IDataRecord reader, IReadOnlyDictionary<string, int> ordinals, params string[] names)
+        {
+            var fiche = GetFiche(reader, ordinals, names);
+            return fiche.Length > 0 ? fiche : GetAgenda(reader, ordinals, names);
+        }
+
+        private static string GetFiche(IDataRecord reader, IReadOnlyDictionary<string, int> ordinals, string[] names)
+            => GetAgenda(reader, ordinals, names.Select(n => AppointmentQuery.FichePrefix + n).ToArray());
+
+        private static string GetAgenda(IDataRecord reader, IReadOnlyDictionary<string, int> ordinals, string[] names)
         {
             foreach (var name in names)
             {

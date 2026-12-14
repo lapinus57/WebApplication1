@@ -12,6 +12,18 @@ namespace Client.SmsMail.Services
     public static class AppointmentQuery
     {
         public static readonly string[] PatientKeyNames = { "Code Patient", "CodePatient" };
+        public const string FichePrefix = "Fiche_";
+
+        /// <summary>Coordonnées et identité reprises de la fiche patient (à jour) plutôt que de la ligne de l'agenda.</summary>
+        public static readonly string[] FicheFields =
+        {
+            "Titre", "Civilité", "Civilite", "Nom", "Prénom", "Prenom", "Nom jeune fille", "NomJeuneFille",
+            "Adresse", "Adr", "Ville", "Commune", "CP Ville", "CPVille", "Code postal", "CP",
+            "Tel 1", "Téléphone 1", "Téléphone", "Telephone", "Tel", "Tel 1 Info", "Tel1 Info", "Tel1Info",
+            "Tel 2", "Téléphone 2", "Portable", "Mobile", "Tel Bureau", "TelBureau", "Tel2", "Tel 2 Info", "Tel2 Info", "Tel2Info",
+            "E-mail", "Email", "Email Info", "EmailInfo",
+        };
+
         public static readonly string[] EmailNames = { "E-mail", "Email", "E mail", "Mail", "Adresse mail", "AdresseMail", "Courriel" };
 
         /// <param name="tables">Table names of the Access file.</param>
@@ -36,8 +48,12 @@ namespace Client.SmsMail.Services
             var email = Pick(patientColumns, EmailNames);
             // Without a usable Patients table, contacts still come from the appointment row itself.
             var join = patients != null && patientKey != null;
+            // L'agenda garde les coordonnées du jour où le RDV a été fixé ; la fiche patient a les coordonnées à jour.
+            // Elles sont lues aussi (« Fiche_… ») et préférées à celles de l'agenda quand elles sont remplies.
+            var fiche = join ? patientColumns.Where(c => FicheFields.Any(f => string.Equals(f, c, StringComparison.OrdinalIgnoreCase)))
+                .Distinct(StringComparer.OrdinalIgnoreCase).Select(c => $", p.{Q(c)} AS {Q(FichePrefix + c)}") : Enumerable.Empty<string>();
             var select = $"SELECT r.*, r.{Q(rdvKey)} AS Code, r.{Q(date)} AS EyeChatDate, r.{Q(time)} AS EyeChatTime"
-                + (join && email != null ? $", p.{Q(email)} AS PatientEmail" : "");
+                + (join && email != null ? $", p.{Q(email)} AS PatientEmail" : "") + string.Concat(fiche);
             var from = join ? $" FROM {Q(table)} r INNER JOIN {Q(patients!)} p ON r.{Q(rdvKey)} = p.{Q(patientKey!)}" : $" FROM {Q(table)} r";
             var only = onlyPatients is { Count: > 0 }
                 ? $" AND r.{Q(rdvKey)} IN ({string.Join(",", onlyPatients.Distinct().Select(p => quotedPatients ? $"'{p.ToString(System.Globalization.CultureInfo.InvariantCulture)}'" : p.ToString(System.Globalization.CultureInfo.InvariantCulture)))})"

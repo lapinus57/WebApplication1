@@ -22,6 +22,11 @@ static class AppointmentQueryChecks
         Check(System.Text.RegularExpressions.Regex.IsMatch(AppointmentQuery.BuildDay("Ag_rdv", "Date", "Heure", tables, t => Columns(t, "E-mail"), new[] { 601 }, quotedPatients: true),
             @" IN \('601'\) ORDER BY"), "Text patient key: quoted numbers");
 
+        var withContacts = AppointmentQuery.BuildDay("Ag_rdv", "Date", "Heure", tables,
+            t => t == "Ag_rdv" ? new[] { "Code Patient", "Date", "Heure", "Tel 1" } : new[] { "Code Patient", "Tel 1", "Tel 1 Info", "E-mail", "Adresse", "Note" });
+        Check(withContacts.Contains("p.[Tel 1] AS [Fiche_Tel 1]") && withContacts.Contains("p.[Tel 1 Info] AS [Fiche_Tel 1 Info]")
+            && withContacts.Contains("p.[Adresse] AS [Fiche_Adresse]") && withContacts.Contains("p.[E-mail] AS [Fiche_E-mail]") && !withContacts.Contains("Fiche_Note"),
+            "Coordonnées lues aussi dans la fiche patient (à jour), pas les autres champs");
         var noEmail = AppointmentQuery.BuildDay("Ag_rdv", "Date", "Heure", tables, t => Columns(t, "Téléphone"));
         Check(!noEmail.Contains("PatientEmail") && noEmail.Contains("INNER JOIN"), "Missing email field is left out instead of failing");
         Check(!AppointmentQuery.BuildDay("Ag_rdv", "Date", "Heure", new[] { "Ag_rdv" }, t => Columns(t, "")).Contains("JOIN"), "Without Patients, the appointment row alone is read");
