@@ -72,10 +72,13 @@ namespace EyeChat.SmsMail
         /// <summary>Cotations d'un examen fait par l'orthoptiste : le patient doit être dans la liste des patients d'EyeChat.</summary>
         public static readonly string[] ExamCotations = { "OR", "V3F" };
 
-        /// <summary>La cotation contient-elle un examen (« OR », « CS V3F », « OR+CV ») ?</summary>
+        /// <summary>Examens de la cotation (« OR », « CS V3F », « OR DE20 », « OR V3F DE20 » → « OR + V3F ») ; null : aucun.</summary>
         public static string? ExamIn(string? cotation)
-            => (cotation ?? string.Empty).ToUpperInvariant().Split(new[] { ' ', '+', ',', ';', '/', '-' }, StringSplitOptions.RemoveEmptyEntries)
-                .FirstOrDefault(code => ExamCotations.Contains(code));
+        {
+            var found = (cotation ?? string.Empty).ToUpperInvariant().Split(new[] { ' ', '+', ',', ';', '/', '-' }, StringSplitOptions.RemoveEmptyEntries)
+                .Where(code => ExamCotations.Contains(code)).Distinct().ToList();
+            return found.Count == 0 ? null : string.Join(" + ", found);
+        }
 
         /// <summary>
         /// Le patient du post-it (« Jean HUMBERT ») est-il dans la liste des patients d'EyeChat (nom et prénom saisis à la main) ?

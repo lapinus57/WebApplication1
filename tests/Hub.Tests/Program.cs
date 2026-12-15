@@ -503,7 +503,10 @@ try
         "Personne d'une autre famille ajoutée : la fiche garde ses personnes");
     // Cotation OR / V3F : le patient doit être dans la liste des patients d'EyeChat.
     Check(EyeChat.SmsMail.DayPostItLine.ExamIn("CS OR") == "OR" && EyeChat.SmsMail.DayPostItLine.ExamIn("v3f+cv") == "V3F"
-        && EyeChat.SmsMail.DayPostItLine.ExamIn("CS CV") == null && EyeChat.SmsMail.DayPostItLine.ExamIn("ORTHO") == null, "Cotations d'examen reconnues");
+        && EyeChat.SmsMail.DayPostItLine.ExamIn("CS CV") == null && EyeChat.SmsMail.DayPostItLine.ExamIn("ORTHO") == null
+        && EyeChat.SmsMail.DayPostItLine.ExamIn("OCT") == null && EyeChat.SmsMail.DayPostItLine.ExamIn("OR DE20") == "OR"
+        && EyeChat.SmsMail.DayPostItLine.ExamIn("or v3f") == "OR + V3F" && EyeChat.SmsMail.DayPostItLine.ExamIn("OR V3F DE20") == "OR + V3F",
+        "Cotations d'examen reconnues (OR, V3F ; pas OCT)");
     var listed = new[] { ("Humbert", "Jean"), ("DÉSIRÉ", "") };
     Check(EyeChat.SmsMail.DayPostItLine.InExamList("Jean HUMBERT", listed) && EyeChat.SmsMail.DayPostItLine.InExamList("Anne DESIRE", listed)
         && !EyeChat.SmsMail.DayPostItLine.InExamList("Liliane HUMBERT", listed) && !EyeChat.SmsMail.DayPostItLine.InExamList("Robert DILINGER", listed),
