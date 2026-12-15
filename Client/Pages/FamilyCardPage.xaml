@@ -13,6 +13,12 @@
             <StackPanel Spacing="12" Padding="0,0,12,0">
                 <TextBlock Text="Fiche famille" Style="{StaticResource TitleTextBlockStyle}" />
                 <TextBlock TextWrapping="Wrap" Text="Fiche des rendez-vous à venir de toute la famille, à imprimer ou à envoyer par mail. Tapez un nom, un prénom ou une date de naissance, puis choisissez la personne." />
+                <StackPanel x:Name="InviteUpdatesPanel" Visibility="Collapsed" Spacing="4" Padding="10" CornerRadius="6" Background="#FFF4CE">
+                    <TextBlock Text="Invitations calendrier à mettre à jour" FontWeight="SemiBold" Foreground="#1F1F1F" />
+                    <TextBlock TextWrapping="Wrap" Foreground="#3A3A3A" FontSize="12"
+                               Text="Un rendez-vous a changé depuis l'envoi. Cliquez pour ouvrir la fiche, vérifiez, puis « Envoyer la fiche par mail » : l'agenda du patient sera corrigé. Clic droit : ne plus proposer." />
+                    <StackPanel x:Name="InviteUpdatesItems" Spacing="2" />
+                </StackPanel>
                 <AutoSuggestBox x:Name="FamilyCardSearchBox" Header="Patient" PlaceholderText="Nom, prénom ou date de naissance (05/03/1980)" QueryIcon="Find"
                                 TextChanged="FamilyCardSearch_TextChanged" QuerySubmitted="FamilyCardSearch_QuerySubmitted" />
                 <ListView x:Name="FamilyCardResults" Header="Personnes trouvées" SelectionMode="Single" SelectionChanged="FamilyCardResults_SelectionChanged" MaxHeight="320">

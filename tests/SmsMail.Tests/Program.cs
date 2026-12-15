@@ -135,6 +135,12 @@ var familyIcs = CalendarInvitation.Create(familyInvite, "cabinet@example.com");
 Check(familyIcs.Split("\r\n").Count(l => l == "BEGIN:VEVENT") == 2 && familyIcs.Contains("DTSTART:20261215T070000Z") && familyIcs.Contains("DTSTART:20270105T080000Z")
     && familyIcs.Contains("UID:fiche-famille-1-1@") && familyIcs.Contains("UID:fiche-famille-1-2@") && familyIcs.Contains("SUMMARY:Rendez-vous Léo"),
     "Fiche famille : un événement calendrier par rendez-vous");
+familyInvite.CalendarAlarms = new() { new AlertConfiguration { Label = "Rappel", OffsetMinutes = 60 } };
+familyInvite.CalendarEvents[1].Cancelled = true;
+var cancelIcs = CalendarInvitation.Create(familyInvite, "cabinet@example.com").Split("\r\nBEGIN:VEVENT");
+Check(cancelIcs[1].Contains("STATUS:CONFIRMED") && cancelIcs[1].Contains("BEGIN:VALARM") && cancelIcs[2].Contains("STATUS:CANCELLED") && !cancelIcs[2].Contains("VALARM"),
+    "Jour annulé : STATUS:CANCELLED, sans alerte");
+familyInvite.CalendarEvents[1].Cancelled = false; familyInvite.CalendarAlarms = new();
 familyInvite.CalendarEvents[0].Uid = "fiche-famille-601-20261215"; familyInvite.CalendarEvents[0].Sequence = 42;
 familyIcs = CalendarInvitation.Create(familyInvite, "cabinet@example.com");
 Check(familyIcs.Contains("UID:fiche-famille-601-20261215@eyechat.local") && familyIcs.Contains("SEQUENCE:42"),

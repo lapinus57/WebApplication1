@@ -143,6 +143,7 @@ builder.Services.AddSingleton(sp => new ChatServeur.SmsMail.SmsMailServerSetting
 builder.Services.AddSingleton<ChatServeur.SmsMail.SmsMailDelivery>();
 builder.Services.AddSingleton<ChatServeur.SmsMail.SmsCredits>();
 builder.Services.AddScoped<ChatServeur.SmsMail.ISmsMailAgenda, ChatServeur.SmsMail.SmsMailAccessAgenda>();
+builder.Services.AddSingleton(new ChatServeur.SmsMail.CalendarInviteStore(Path.Combine(dbFolder, "invitations-calendrier.db")));
 builder.Services.AddScoped<ChatServeur.SmsMail.FamilyCardService>();
 builder.Services.AddScoped<ChatServeur.Deployment.DeploymentConfigurationStore>();
 // Diagnostic : télémétrie anonyme des postes et du serveur (data\telemetry.db, 30 jours) et vérifications (page Diagnostic).

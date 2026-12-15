@@ -13,7 +13,7 @@ namespace ChatServeur.SmsMail;
 /// sinon les patients qui ont un RDV à venir), sa famille (page Familles) et les RDV à venir de chacun (agenda).
 /// </summary>
 public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore families, ISmsMailAgenda agenda,
-    SmsMailServerSettings settings, SmsMailHistoryStore history, AgendaSnapshot? snapshot = null)
+    SmsMailServerSettings settings, SmsMailHistoryStore history, AgendaSnapshot? snapshot = null, CalendarInviteStore? invites = null)
 {
     /// <summary>Jusqu'où chercher les rendez-vous à venir.</summary>
     /// <summary>Rendez-vous à venir cherchés sur 3 ans : un délai « 2 » (ans) ou un RDV pris très à l'avance tombe au-delà d'un an.</summary>
@@ -151,17 +151,30 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
         // Identifiant stable (famille + jour) et version croissante : rouvrir le .ics d'une fiche plus récente met à jour l'agenda.
         var familyKey = card.Members.Min(m => m.PatientId).ToString(CultureInfo.InvariantCulture);
         var sequence = (int)Math.Clamp((DateTime.UtcNow - new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMinutes, 0, int.MaxValue);
-        message.CalendarEvents = card.Appointments.Where(a => a.Start > DateTime.Now).GroupBy(a => a.Start.Date).OrderBy(g => g.Key).Select(g =>
+        var days = card.Appointments.Where(a => a.Start > DateTime.Now).GroupBy(a => a.Start.Date).OrderBy(g => g.Key).ToList();
+        var sent = days.Select(g =>
         {
             var names = FamilyCardDocument.JoinNames(g.OrderBy(a => a.Start).Select(a => a.Name).Distinct().ToList());
-            return new CalendarEvent
+            var ev = new CalendarEvent
             {
                 Start = g.Min(a => a.Start), End = g.Max(a => a.Start) + duration,
                 // Le titre (seul visible dans la vue agenda) dit pour qui est le rendez-vous.
                 Subject = $"RDV {names} — {cabinet}", Description = $"Rendez-vous chez {cabinet} pour {names}.",
                 Uid = $"fiche-famille-{familyKey}-{g.Key:yyyyMMdd}", Sequence = sequence,
             };
+            return (Event: ev, Record: new SentInvite(ev.Uid, familyKey, patientId, address.Address, ev.Start, ev.End,
+                card.Members.Select(m => m.PatientId).ToList(), names, ev.Subject, sequence, DateTime.UtcNow));
         }).ToList();
+        message.CalendarEvents = sent.Select(x => x.Event).ToList();
+        // Jours envoyés avant à cette adresse et qui n'ont plus de rendez-vous (déplacé, annulé) : annulés dans l'agenda du patient.
+        var cancelled = (invites?.Active(today, familyKey, address.Address) ?? new())
+            .Where(old => message.CalendarEvents.All(e => e.Uid != old.Uid)).ToList();
+        foreach (var old in cancelled)
+            message.CalendarEvents.Add(new CalendarEvent
+            {
+                Start = old.Start, End = old.End, Uid = old.Uid, Sequence = Math.Max(sequence, old.Sequence + 1), Cancelled = true,
+                Subject = "ANNULÉ — " + old.Subject, Description = "Ce rendez-vous a été déplacé ou annulé : voir la fiche des rendez-vous.",
+            });
         message.IncludeCalendar = message.CalendarEvents.Count > 0;
         message.CalendarTimeZone = string.IsNullOrWhiteSpace(s.CalendarTimeZone) ? "Europe/Paris" : s.CalendarTimeZone;
         message.CalendarIsBusy = s.CalendarIsBusy;
@@ -172,9 +185,37 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
         if (!await history.ReserveAsync(new HistoryReservation { Key = message.Key, Channel = "Mail", Contact = message.Contact, Body = message.Body, ProviderService = message.ProviderService }))
             throw new InvalidOperationException("Envoi déjà en cours.");
         string status;
-        try { await mail.SendAsync(message); status = "Fiche famille — acceptée par SMTP"; }
+        try
+        {
+            await mail.SendAsync(message);
+            status = "Fiche famille — acceptée par SMTP";
+            if (message.CalendarEvents.Count > 0)
+                status += $" · invitation : {sent.Count} jour(s)" + (cancelled.Count > 0 ? $", {cancelled.Count} annulé(s)" : "");
+            // Invitations gardées seulement si le mail est parti : base des mises à jour et des annulations suivantes.
+            if (invites != null) await invites.SaveSentAsync(sent.Select(x => x.Record), cancelled.Select(c => c.Uid), address.Address);
+        }
         catch (Exception ex) { status = "Fiche famille — non confirmée : " + ex.Message; }
         await history.UpdateAsync(message.Key, status);
         return status;
     }
+
+    /// <summary>
+    /// Invitations envoyées qui ne correspondent plus à l'agenda (pré-lecture, sinon Access) : rien n'est envoyé, le poste
+    /// propose de renvoyer la fiche (« Invitations à mettre à jour »).
+    /// </summary>
+    public async Task<List<CalendarInviteUpdate>> PendingInviteUpdatesAsync(DateTime today)
+    {
+        if (invites == null) return new();
+        var active = invites.Active(today);
+        if (active.Count == 0) return new();
+        var people = active.SelectMany(i => i.People).Distinct().ToList();
+        var from = today.Date.AddDays(1);
+        var to = today.Date.AddDays(HorizonDays);
+        var rdvs = snapshot?.ForPatients(from, to, people, today) ?? await agenda.RangeForPatientsAsync(from, to, people);
+        return CalendarInviteStore.Compare(active, rdvs, today);
+    }
+
+    /// <summary>« Ne plus proposer » : invitations de cette famille pour cette adresse plus suivies.</summary>
+    public Task<int> IgnoreInviteUpdatesAsync(string familyKey, string contact, DateTime today)
+        => invites?.IgnoreAsync(familyKey ?? "", contact ?? "", today) ?? Task.FromResult(0);
 }

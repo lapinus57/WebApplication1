@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Net.Mail;
 using System.Text;
+using Client.SmsMail.Models;
 
 namespace Client.SmsMail.Services
 {
@@ -17,6 +18,8 @@ namespace Client.SmsMail.Services
         public string Uid { get; set; } = string.Empty;
         /// <summary>Numéro de version : un envoi plus récent remplace le précédent dans l'agenda.</summary>
         public int Sequence { get; set; }
+        /// <summary>Jour annulé (RDV déplacé ou supprimé depuis l'envoi précédent) : retiré de l'agenda du patient.</summary>
+        public bool Cancelled { get; set; }
     }
 
     public static class CalendarInvitation
@@ -71,8 +74,8 @@ namespace Client.SmsMail.Services
                 Line("LOCATION:" + Escape(prepared.CalendarLocation));
                 Line("ORGANIZER:mailto:" + from);
                 Line("ATTENDEE;ROLE=REQ-PARTICIPANT;RSVP=FALSE:mailto:" + attendee);
-                Line("SEQUENCE:" + ev.Sequence.ToString(CultureInfo.InvariantCulture)); Line("STATUS:CONFIRMED"); Line("TRANSP:" + (prepared.CalendarIsBusy ? "OPAQUE" : "TRANSPARENT"));
-                foreach (var alarm in prepared.CalendarAlarms)
+                Line("SEQUENCE:" + ev.Sequence.ToString(CultureInfo.InvariantCulture)); Line("STATUS:" + (ev.Cancelled ? "CANCELLED" : "CONFIRMED")); Line("TRANSP:" + (prepared.CalendarIsBusy ? "OPAQUE" : "TRANSPARENT"));
+                foreach (var alarm in ev.Cancelled ? new List<AlertConfiguration>() : prepared.CalendarAlarms)
                 {
                     if (alarm.OffsetMinutes < 0 || alarm.OffsetMinutes > 525600) throw new InvalidOperationException("Une alerte calendrier doit être comprise entre 0 et 525600 minutes avant le rendez-vous.");
                     Line("BEGIN:VALARM"); Line("TRIGGER:-PT" + alarm.OffsetMinutes.ToString(CultureInfo.InvariantCulture) + "M");

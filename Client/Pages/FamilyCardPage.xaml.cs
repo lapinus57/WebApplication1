@@ -19,6 +19,49 @@ namespace Client.Pages
         public FamilyCardPage()
         {
             InitializeComponent();
+            Loaded += async (_, _) => await LoadInviteUpdatesAsync();
+        }
+
+        /// <summary>Invitations envoyées dont un RDV a changé (déplacé, annulé, ajouté) : le serveur les repère, on valide le renvoi.</summary>
+        private async Task LoadInviteUpdatesAsync()
+        {
+            try
+            {
+                var updates = await Server().InvokeAsync<List<CalendarInviteUpdate>>("CalendarInviteUpdates");
+                InviteUpdatesItems.Children.Clear();
+                foreach (var update in updates.Take(30))
+                {
+                    var link = new HyperlinkButton { Content = new TextBlock { Text = update.Display, TextWrapping = TextWrapping.Wrap }, Tag = update, Padding = new Thickness(2) };
+                    link.Click += InviteUpdate_Click;
+                    var ignore = new MenuFlyoutItem { Text = "Ne plus proposer", Tag = update };
+                    ignore.Click += InviteIgnore_Click;
+                    var menu = new MenuFlyout();
+                    menu.Items.Add(ignore);
+                    link.ContextFlyout = menu;
+                    InviteUpdatesItems.Children.Add(link);
+                }
+                InviteUpdatesPanel.Visibility = updates.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            catch (Exception) { InviteUpdatesPanel.Visibility = Visibility.Collapsed; } // serveur ancien : pas de suivi
+        }
+
+        private async void InviteUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { Tag: CalendarInviteUpdate update }) return;
+            Services.Telemetry.Usage("fiche.invitation-maj");
+            await LoadFamilyCardAsync(update.PatientId);
+            if (_familyCard == null) return;
+            FamilyCardEmailBox.Text = update.Contact;
+            FamilyCardStatus.Text = "Invitation à mettre à jour : " + update.Reason + ". Vérifiez la fiche puis « Envoyer la fiche par mail » "
+                + "(les jours sans rendez-vous seront annulés dans l'agenda du patient).";
+        }
+
+        private async void InviteIgnore_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { Tag: CalendarInviteUpdate update }) return;
+            try { await Server().InvokeAsync<int>("CalendarInviteIgnore", update.FamilyKey, update.Contact); }
+            catch (Exception ex) { FamilyCardStatus.Text = "Impossible : " + ex.Message; }
+            await LoadInviteUpdatesAsync();
         }
 
         private static HubConnection Server() => App.ChatService.GetSmsMailHistoryConnection();
@@ -318,6 +361,7 @@ namespace Client.Pages
                 ? await Server().InvokeAsync<string>("FamilyCardSendMail", _familyCard.PatientId, email, _familyCardExcluded.ToList())
                 : await Server().InvokeAsync<string>("FamilyCardSendMailWith", _familyCard.PatientId, email, _familyCardExcluded.ToList(), _familyCardAdded.ToList());
             FamilyCardStatus.Text = result + " (visible dans l'historique SMS et mail).";
+            await LoadInviteUpdatesAsync();
             return true;
         }
 

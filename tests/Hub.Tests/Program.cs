@@ -39,6 +39,8 @@ try
     var versions = new ChatServeur.ClientUpdate.ClientVersionRegistry(folder);
     builder.Services.AddSingleton(versions);
     builder.Services.AddDbContext<ChatServeur.EyeMail.EyeMailDbContext>(o => o.UseSqlite($"Data Source={Path.Combine(folder, "eyemail.db")}"));
+    var inviteStore = new ChatServeur.SmsMail.CalendarInviteStore(Path.Combine(folder, "invitations-calendrier.db"));
+    builder.Services.AddSingleton(inviteStore);
     builder.Services.AddScoped<ChatServeur.SmsMail.FamilyCardService>();
     builder.Services.AddSingleton(new ChatServeur.Families.DayPostItStore(Path.Combine(folder, "day-postits.db")));
     var resumeStore = new ChatServeur.Resumes.ResumeStore(Path.Combine(folder, "resumes.db"));
@@ -903,6 +905,23 @@ try
         "Fiche famille : personne retirée de la famille (plus sur la fiche des autres, ni eux sur la sienne)");
     await secretariat.InvokeAsync<int>("SmsMailFamilyAnswer", new List<int> { 601, 602 }, true, "test");
     Check((await secretariat.InvokeAsync<Client.SmsMail.Services.FamilyCard>("FamilyCardGet", 601)).Members.Count == 2, "Regroupés à nouveau : la fiche les réunit");
+
+    // Invitations calendrier gardées : RDV déplacé, heure changée ou nouveau RDV → proposées à la mise à jour (rien n'est envoyé).
+    ChatServeur.SmsMail.SentInvite Invite(string contact, DateTime start) => new($"fiche-famille-601-{start:yyyyMMdd}", "601", 602, contact, start, start.AddMinutes(30),
+        new List<int> { 601, 602 }, "Ana BRUN", "RDV Ana BRUN — Cabinet", 1, DateTime.UtcNow);
+    var d3 = DateTime.Today.AddDays(3).AddHours(10); var d10 = DateTime.Today.AddDays(10).AddHours(14.5);
+    await inviteStore.SaveSentAsync(new[] { Invite("ana@example.fr", d3), Invite("ana@example.fr", d10.AddMinutes(30)), Invite("ana@example.fr", DateTime.Today.AddDays(20).AddHours(9)) },
+        Array.Empty<string>(), "ana@example.fr");
+    await inviteStore.SaveSentAsync(new[] { Invite("eli@example.fr", d3), Invite("eli@example.fr", d10) }, Array.Empty<string>(), "eli@example.fr");
+    var toUpdate = await secretariat.InvokeAsync<List<Client.SmsMail.Services.CalendarInviteUpdate>>("CalendarInviteUpdates");
+    Check(toUpdate.Count == 1 && toUpdate[0].Contact == "ana@example.fr" && toUpdate[0].PatientId == 602
+        && toUpdate[0].Reason.Contains("déplacé ou annulé") && toUpdate[0].Reason.Contains("heure changée") && toUpdate[0].Reason.Contains("15:00 → 14:30"),
+        "Invitations à mettre à jour : jour sans RDV et heure changée ; invitation toujours juste : rien");
+    var nextSend = inviteStore.Active(DateTime.Today, "601", "ANA@example.fr");
+    Check(nextSend.Count == 3, "Invitations envoyées retrouvées par famille et adresse (sans tenir compte des majuscules)");
+    Check(await secretariat.InvokeAsync<int>("CalendarInviteIgnore", "601", "ana@example.fr") == 3
+        && (await secretariat.InvokeAsync<List<Client.SmsMail.Services.CalendarInviteUpdate>>("CalendarInviteUpdates")).Count == 0,
+        "« Ne plus proposer » : plus dans la liste");
 
     // 16. Télémétrie anonyme : événements des postes nettoyés, erreurs du hub notées.
     await secretariat.InvokeAsync("ReportTelemetry", "0.1.42.0", new List<EyeChat.Telemetry.TelemetryEvent>

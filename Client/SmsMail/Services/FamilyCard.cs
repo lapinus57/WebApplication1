@@ -33,6 +33,18 @@ namespace Client.SmsMail.Services
         public DateTime? BirthDate { get; set; }
     }
 
+    /// <summary>Invitation calendrier envoyée qui ne correspond plus à l'agenda (RDV déplacé, annulé ou ajouté) : à renvoyer.</summary>
+    public sealed class CalendarInviteUpdate
+    {
+        public int PatientId { get; set; }
+        public string FamilyKey { get; set; } = "";
+        public string Contact { get; set; } = "";
+        public string Names { get; set; } = "";
+        public string Reason { get; set; } = "";
+        public DateTime SentAt { get; set; }
+        public string Display => $"{Names} — {Reason} (envoyée le {SentAt:dd/MM} à {Contact})";
+    }
+
     public sealed class FamilyCardAppointment
     {
         public int PatientId { get; set; }

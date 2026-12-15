@@ -333,6 +333,17 @@ namespace ChatServeur
             return SmsMailGuardAsync(() => FamilyCards().SendMailAsync(patientId, email, DateTime.Today, excluded));
         }
 
+        /// <summary>Invitations calendrier envoyées qui ne correspondent plus à l'agenda (RDV déplacé, annulé ou ajouté).</summary>
+        public Task<List<Client.SmsMail.Services.CalendarInviteUpdate>> CalendarInviteUpdates()
+            => SmsMailGuardAsync(() => FamilyCards().PendingInviteUpdatesAsync(DateTime.Today));
+
+        /// <summary>« Ne plus proposer » la mise à jour des invitations de cette famille pour cette adresse.</summary>
+        public Task<int> CalendarInviteIgnore(string familyKey, string contact)
+        {
+            if (!TryGetCaller(out _)) throw new HubException("Poste non identifié : reconnectez-vous.");
+            return SmsMailGuardAsync(() => FamilyCards().IgnoreInviteUpdatesAsync(familyKey, contact, DateTime.Today));
+        }
+
         /// <summary>Clic droit « Retirer de la famille » sur la fiche : la personne n'est plus regroupée avec sa famille (fiche et rappels).</summary>
         public Task<int> FamilyCardRemoveFromFamily(int patientId)
         {
