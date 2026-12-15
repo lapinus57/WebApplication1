@@ -163,7 +163,8 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
                 Uid = $"fiche-famille-{familyKey}-{g.Key:yyyyMMdd}", Sequence = sequence,
             };
             return (Event: ev, Record: new SentInvite(ev.Uid, familyKey, patientId, address.Address, ev.Start, ev.End,
-                card.Members.Select(m => m.PatientId).ToList(), names, ev.Subject, sequence, DateTime.UtcNow));
+                card.Members.Select(m => m.PatientId).ToList(), names, ev.Subject, sequence, DateTime.UtcNow,
+                g.Select(a => a.PatientId).Distinct().ToList()));
         }).ToList();
         message.CalendarEvents = sent.Select(x => x.Event).ToList();
         // Jours envoyés avant à cette adresse et qui n'ont plus de rendez-vous (déplacé, annulé) : annulés dans l'agenda du patient.

@@ -920,6 +920,12 @@ try
     Check(toUpdate.Count == 1 && toUpdate[0].Contact == "ana@example.fr" && toUpdate[0].PatientId == 602
         && toUpdate[0].Reason.Contains("déplacé ou annulé") && toUpdate[0].Reason.Contains("heure changée") && toUpdate[0].Reason.Contains("15:00 → 14:30"),
         "Invitations à mettre à jour : jour sans RDV et heure changée ; invitation toujours juste : rien");
+    // Même jour pour deux personnes, une seule annule : le jour reste, l'invitation est proposée à la correction.
+    await inviteStore.SaveSentAsync(new[] { Invite("duo@example.fr", d3) with { DayPeople = new List<int> { 601, 602 } } }, Array.Empty<string>(), "duo@example.fr");
+    var duo = (await secretariat.InvokeAsync<List<Client.SmsMail.Services.CalendarInviteUpdate>>("CalendarInviteUpdates")).SingleOrDefault(u => u.Contact == "duo@example.fr");
+    Check(duo != null && duo.Reason.Contains("plus de RDV pour 1 personne") && !duo.Reason.Contains("déplacé ou annulé"),
+        "Une personne sur deux annule le même jour : correction proposée, le jour n'est pas annulé");
+    await inviteStore.IgnoreAsync("601", "duo@example.fr", DateTime.Today);
     var nextSend = inviteStore.Active(DateTime.Today, "601", "ANA@example.fr");
     Check(nextSend.Count == 3, "Invitations envoyées retrouvées par famille et adresse (sans tenir compte des majuscules)");
     Check(await secretariat.InvokeAsync<int>("CalendarInviteIgnore", "601", "ana@example.fr") == 3

@@ -6,8 +6,10 @@ using Microsoft.Data.Sqlite;
 namespace ChatServeur.SmsMail;
 
 /// <summary>Une invitation calendrier envoyée : un jour de rendez-vous d'une famille, pour une adresse mail.</summary>
+/// <param name="People">Personnes de la fiche (un nouveau RDV de l'une d'elles est repéré).</param>
+/// <param name="DayPeople">Personnes qui avaient un RDV ce jour-là (une seule qui annule : le jour reste, avec l'invitation à corriger).</param>
 public sealed record SentInvite(string Uid, string FamilyKey, int CardPatientId, string Contact, DateTime Start, DateTime End,
-    IReadOnlyList<int> People, string Names, string Subject, int Sequence, DateTime SentUtc);
+    IReadOnlyList<int> People, string Names, string Subject, int Sequence, DateTime SentUtc, IReadOnlyList<int>? DayPeople = null);
 
 /// <summary>
 /// Invitations calendrier envoyées avec la fiche famille (base du serveur « invitations-calendrier.db »). Elles servent à :
@@ -32,7 +34,18 @@ public sealed class CalendarInviteStore
             CREATE INDEX IF NOT EXISTS invite_family ON invite(family_key, contact);
             """;
         cmd.ExecuteNonQuery();
+        using var columns = c.CreateCommand();
+        columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('invite') WHERE name = 'day_people'";
+        if (Convert.ToInt32(columns.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+        {
+            using var alter = c.CreateCommand();
+            alter.CommandText = "ALTER TABLE invite ADD COLUMN day_people TEXT NOT NULL DEFAULT ''";
+            alter.ExecuteNonQuery();
+        }
     }
+
+    private static List<int> Ids(string text) => text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => int.Parse(x, CultureInfo.InvariantCulture)).ToList();
+    private static string Ids(IEnumerable<int> ids) => string.Join(",", ids.Distinct().Select(x => x.ToString(CultureInfo.InvariantCulture)));
 
     private SqliteConnection Open() { var c = new SqliteConnection(_connectionString); c.Open(); return c; }
 
@@ -43,7 +56,7 @@ public sealed class CalendarInviteStore
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT uid, family_key, card_patient, contact, start, end, people, names, subject, sequence, sent_utc FROM invite "
+        cmd.CommandText = "SELECT uid, family_key, card_patient, contact, start, end, people, names, subject, sequence, sent_utc, day_people FROM invite "
             + "WHERE closed = 0 AND start >= $from" + (familyKey != null ? " AND family_key = $f" : "") + (contact != null ? " AND contact = $c COLLATE NOCASE" : "")
             + " ORDER BY start";
         cmd.Parameters.AddWithValue("$from", Iso(today.Date.AddDays(1)));
@@ -54,8 +67,8 @@ public sealed class CalendarInviteStore
         while (r.Read())
             result.Add(new SentInvite(r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetString(3),
                 DateTime.Parse(r.GetString(4), CultureInfo.InvariantCulture), DateTime.Parse(r.GetString(5), CultureInfo.InvariantCulture),
-                r.GetString(6).Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => int.Parse(x, CultureInfo.InvariantCulture)).ToList(),
-                r.GetString(7), r.GetString(8), r.GetInt32(9), DateTime.Parse(r.GetString(10), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)));
+                Ids(r.GetString(6)), r.GetString(7), r.GetString(8), r.GetInt32(9),
+                DateTime.Parse(r.GetString(10), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind), Ids(r.GetString(11))));
         return result;
     }
 
@@ -72,11 +85,11 @@ public sealed class CalendarInviteStore
                 using var cmd = c.CreateCommand();
                 cmd.Transaction = t;
                 cmd.CommandText = """
-                    INSERT INTO invite(uid, contact, family_key, card_patient, start, end, people, names, subject, sequence, sent_utc, closed)
-                    VALUES($u, $c, $f, $p, $s, $e, $people, $n, $subject, $seq, $sent, 0)
+                    INSERT INTO invite(uid, contact, family_key, card_patient, start, end, people, names, subject, sequence, sent_utc, closed, day_people)
+                    VALUES($u, $c, $f, $p, $s, $e, $people, $n, $subject, $seq, $sent, 0, $day)
                     ON CONFLICT(uid, contact) DO UPDATE SET family_key=excluded.family_key, card_patient=excluded.card_patient, start=excluded.start,
                         end=excluded.end, people=excluded.people, names=excluded.names, subject=excluded.subject, sequence=excluded.sequence,
-                        sent_utc=excluded.sent_utc, closed=0
+                        sent_utc=excluded.sent_utc, closed=0, day_people=excluded.day_people
                     """;
                 cmd.Parameters.AddWithValue("$u", i.Uid);
                 cmd.Parameters.AddWithValue("$c", i.Contact.ToLowerInvariant());
@@ -84,7 +97,8 @@ public sealed class CalendarInviteStore
                 cmd.Parameters.AddWithValue("$p", i.CardPatientId);
                 cmd.Parameters.AddWithValue("$s", Iso(i.Start));
                 cmd.Parameters.AddWithValue("$e", Iso(i.End));
-                cmd.Parameters.AddWithValue("$people", string.Join(",", i.People.Distinct().Select(x => x.ToString(CultureInfo.InvariantCulture))));
+                cmd.Parameters.AddWithValue("$people", Ids(i.People));
+                cmd.Parameters.AddWithValue("$day", Ids(i.DayPeople ?? Array.Empty<int>()));
                 cmd.Parameters.AddWithValue("$n", i.Names);
                 cmd.Parameters.AddWithValue("$subject", i.Subject);
                 cmd.Parameters.AddWithValue("$seq", i.Sequence);
@@ -135,13 +149,26 @@ public sealed class CalendarInviteStore
         {
             var people = group.SelectMany(i => i.People).ToHashSet();
             // Jours de rendez-vous actuels de ces personnes : première heure du jour (la famille vient ensemble).
-            var now = agenda.Where(r => people.Contains(r.Id) && r.HeureRDV.Date > today.Date)
-                .GroupBy(r => r.HeureRDV.Date).ToDictionary(g => g.Key, g => g.Min(r => r.HeureRDV));
+            var rows = agenda.Where(r => people.Contains(r.Id) && r.HeureRDV.Date > today.Date).ToList();
+            var now = rows.GroupBy(r => r.HeureRDV.Date).ToDictionary(g => g.Key, g => g.Min(r => r.HeureRDV));
+            var names = rows.GroupBy(r => r.Id).ToDictionary(g => g.Key, g => $"{g.First().Prenom} {g.First().Nom}".Trim());
             var reasons = new List<string>();
             foreach (var sent in group)
             {
                 if (!now.TryGetValue(sent.Start.Date, out var start)) reasons.Add($"RDV du {sent.Start.ToString("ddd dd/MM", fr)} déplacé ou annulé");
-                else if (start.TimeOfDay != sent.Start.TimeOfDay) reasons.Add($"heure changée le {sent.Start:dd/MM} ({sent.Start:HH:mm} → {start:HH:mm})");
+                else
+                {
+                    if (start.TimeOfDay != sent.Start.TimeOfDay) reasons.Add($"heure changée le {sent.Start:dd/MM} ({sent.Start:HH:mm} → {start:HH:mm})");
+                    // Plusieurs personnes ce jour-là : une qui n'y est plus (déplacée, annulée), une qui s'ajoute.
+                    var there = rows.Where(r => r.HeureRDV.Date == sent.Start.Date).Select(r => r.Id).ToHashSet();
+                    if (sent.DayPeople is { Count: > 0 } before)
+                    {
+                        var gone = before.Where(id => !there.Contains(id)).ToList();
+                        var come = there.Where(id => !before.Contains(id)).ToList();
+                        if (gone.Count > 0) reasons.Add($"le {sent.Start:dd/MM}, plus de RDV pour {gone.Count} personne(s) de l'invitation");
+                        if (come.Count > 0) reasons.Add($"le {sent.Start:dd/MM}, RDV ajouté pour {string.Join(", ", come.Select(id => names.TryGetValue(id, out var n) ? n : "une personne"))}");
+                    }
+                }
             }
             var sentDays = group.Select(i => i.Start.Date).ToHashSet();
             foreach (var day in now.Keys.Where(d => !sentDays.Contains(d)).OrderBy(d => d))
