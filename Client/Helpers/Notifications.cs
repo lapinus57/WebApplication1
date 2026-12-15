@@ -14,6 +14,9 @@ namespace Client.Helpers
         private static bool _registered;
         private static readonly object Gate = new();
 
+        /// <summary>Argument du bouton « Acquitter » : ferme la notification sans ouvrir EyeChat.</summary>
+        public const string ActionKey = "action", Acknowledge = "acquitter";
+
         /// <summary>Clic sur une notification : appelé hors du fil de l'interface.</summary>
         public static event Action? Clicked;
 
@@ -25,7 +28,12 @@ namespace Client.Helpers
                 try
                 {
                     // Le gestionnaire doit être branché avant Register.
-                    AppNotificationManager.Default.NotificationInvoked += (_, _) => Clicked?.Invoke();
+                    // « Acquitter » : la notification se ferme, EyeChat ne passe pas au premier plan.
+                    AppNotificationManager.Default.NotificationInvoked += (_, args) =>
+                    {
+                        if (args.Arguments.TryGetValue(ActionKey, out var action) && action == Acknowledge) return;
+                        Clicked?.Invoke();
+                    };
                     AppNotificationManager.Default.Register();
                     _registered = true;
                     Logger.Log("[Notifications] Notifications Windows prêtes.");

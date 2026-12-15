@@ -396,11 +396,32 @@ namespace Client
         /// </summary>
         private (int, string, DateTime)? _lastExamCheck;
 
+        /// <summary>Patients dont la ligne a été saisie sur ce poste aujourd'hui : seule la personne qui a coté reçoit l'alerte.</summary>
+        private readonly HashSet<int> _editedHere = new();
+        private DateTime _editedHereDay;
+
+        private void MarkEditedHere(int patientId)
+        {
+            if (_editedHereDay != DateTime.Today) { _editedHere.Clear(); _editedHereDay = DateTime.Today; }
+            if (patientId > 0) _editedHere.Add(patientId);
+        }
+
+        /// <summary>Ligne écrite ici (saisie sur ce poste aujourd'hui, ou dernier auteur = utilisateur connecté).</summary>
+        private bool EditedHere(DayPostItLine line)
+        {
+            if (_editedHereDay == DateTime.Today && _editedHere.Contains(line.PatientId)) return true;
+            var saved = _note?.Lines.FirstOrDefault(l => l.PatientId == line.PatientId);
+            return saved?.UpdatedAt?.Date == DateTime.Today && !string.IsNullOrWhiteSpace(saved.UpdatedBy)
+                && string.Equals(saved.UpdatedBy.Trim(), App.UserName.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
         private async Task CheckExamListAsync(DayPostItLine line)
         {
             if (Helpers.AppSettings.Get(Helpers.PatientNotification.CheckExamListKey, "False") != "True") return; // vérification désactivée (réglage du poste, par défaut)
             var exam = DayPostItLine.ExamIn(line.Cotation);
             if (exam == null || string.IsNullOrWhiteSpace(line.Name)) return;
+            // Seulement chez la personne qui a coté (pas l'encaissement ni un autre poste qui ouvre le dossier ensuite).
+            if (!EditedHere(line)) { Services.Telemetry.Decision("postit.verif-liste", "coté sur un autre poste → pas d'alerte ici"); return; }
             // Dossier fermé puis autre dossier ouvert : une seule vérification pour la même ligne.
             var key = (line.PatientId, exam, DateTime.Today);
             if (_lastExamCheck == key) return;
@@ -416,9 +437,13 @@ namespace Client
                     return;
                 }
                 Services.Telemetry.Decision("postit.verif-liste", "absent → alerte");
+                // Rappel : reste à l'écran jusqu'au clic sur « Acquitter » (une notification ordinaire disparaissait en quelques secondes).
                 var notification = new Microsoft.Windows.AppNotifications.Builder.AppNotificationBuilder()
                     .AddText("Patient absent de la liste EyeChat")
                     .AddText($"{line.Name} est coté {exam} mais n'est pas dans la liste des patients d'EyeChat. Pensez à l'ajouter.")
+                    .SetScenario(Microsoft.Windows.AppNotifications.Builder.AppNotificationScenario.Reminder)
+                    .AddButton(new Microsoft.Windows.AppNotifications.Builder.AppNotificationButton("Acquitter")
+                        .AddArgument(Helpers.Notifications.ActionKey, Helpers.Notifications.Acknowledge))
                     .BuildNotification();
                 Helpers.Notifications.Show(notification, "Vérification de la liste des patients");
             }
@@ -565,6 +590,7 @@ namespace Client
             FixedBox.IsEnabled = canFix;
             if (!canFix && FixedBox.IsChecked == true) { _loading = true; FixedBox.IsChecked = false; _loading = false; }
             _lineDirty = true;
+            MarkEditedHere(EditedPatientId);
             NotifyWidget();
             StatusText.Text = "Modification… " + CurrentLine().Display().Replace("\n", " / ").Trim();
             _linePause?.Cancel();
