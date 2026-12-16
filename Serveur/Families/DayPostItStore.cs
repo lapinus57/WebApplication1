@@ -55,6 +55,21 @@ public sealed class DayPostItStore
     private SqliteConnection Open() { var c = new SqliteConnection(_connectionString); c.Open(); return c; }
     private static string D(DateTime d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
+    /// <summary>Jours où ce patient était sur un post-it, du plus récent au plus ancien (avant <paramref name="before"/>).</summary>
+    public List<DateTime> DaysFor(int patientId, DateTime before, int limit = 200)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT DISTINCT day FROM day_postit_member WHERE patient_id = $p AND day < $b ORDER BY day DESC LIMIT $n";
+        cmd.Parameters.AddWithValue("$p", patientId);
+        cmd.Parameters.AddWithValue("$b", D(before));
+        cmd.Parameters.AddWithValue("$n", limit);
+        using var r = cmd.ExecuteReader();
+        var days = new List<DateTime>();
+        while (r.Read()) days.Add(DateTime.ParseExact(r.GetString(0), "yyyy-MM-dd", CultureInfo.InvariantCulture));
+        return days;
+    }
+
     /// <summary>Le post-it du jour qui contient ce patient, ou null.</summary>
     public DayPostIt? Find(int patientId, DateTime day)
     {

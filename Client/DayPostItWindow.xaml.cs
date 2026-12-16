@@ -805,6 +805,14 @@ namespace Client
             catch (Exception ex) { StatusText.Text = "Suppression impossible : " + ex.Message; }
         }
 
+        private void PastPostIts_Click(object sender, RoutedEventArgs e)
+        {
+            if (_note == null) return;
+            var patient = EditedPatientId;
+            var name = _note.Members.FirstOrDefault(m => m.PatientId == patient)?.Name ?? "";
+            if (patient > 0) App.ShowPastPostIts(patient, name);
+        }
+
         private async void FamilyCard_Click(object sender, RoutedEventArgs e)
         {
             if (_note == null || App.MainWindow is not MainWindow main) return;

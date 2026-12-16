@@ -165,6 +165,9 @@ public sealed class DayPostItService(DayPostItStore store, FamilyStore families,
         note.Members = note.Members.OrderBy(m => m.AppointmentTime ?? DateTime.MaxValue).ThenBy(m => m.Name).ToList();
     }
 
+    /// <summary>Jours passés où ce patient avait un post-it (fenêtre « Anciens post-it »).</summary>
+    public List<DateTime> PastDays(int patientId, DateTime today) => store.DaysFor(patientId, today.Date);
+
     /// <summary>Post-it d'un jour passé (consultation ancienne ouverte), en lecture : null s'il n'y en a pas eu.</summary>
     public DayPostIt? PastDay(int patientId, DateTime day)
     {

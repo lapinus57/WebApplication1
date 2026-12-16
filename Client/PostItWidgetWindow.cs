@@ -32,6 +32,9 @@ namespace Client
         /// <summary>Clic sur le widget (post-it du jour) : le post-it de ce patient doit revenir (0 : aucun post-it affiché).</summary>
         public event Action<int>? Clicked;
 
+        /// <summary>Clic sur le post-it d'une ancienne consultation : fenêtre « Anciens post-it » (patient, nom, jour).</summary>
+        public event Action<int, string, DateTime>? PastClicked;
+
         /// <summary>Clic sur la partie « Résumé » : ouvrir le résumé (RSE) de ce patient.</summary>
         public event Action<int, string>? ResumeClicked;
 
@@ -136,10 +139,9 @@ namespace Client
         {
             if (_lastPastDay is DateTime day)
             {
-                if (_last == null) return;
-                var text = new TextBlock { Text = DayPostItWidget.Full(_last, day), TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, MaxWidth = 420 };
-                var flyout = new Flyout { Content = new ScrollViewer { Content = text, MaxHeight = 420 }, Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Top, ShouldConstrainToRootBounds = false };
-                flyout.ShowAt(_card);
+                // Ancienne consultation : les anciens post-it du patient, ouverts sur ce jour-là (même s'il n'y en a pas eu).
+                var patient = _last?.PatientId is > 0 ? _last.PatientId : _patient;
+                if (patient > 0) PastClicked?.Invoke(patient, _last != null ? _title.Text.Replace("📝 ", "").Split(" · ")[0] : "", day);
                 return;
             }
             Clicked?.Invoke(_last?.PatientId ?? 0);

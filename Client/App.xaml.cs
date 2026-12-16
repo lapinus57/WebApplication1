@@ -307,6 +307,7 @@ namespace Client
                 _studioWatcher?.Dispose();
                 if (_widget is { } widget) { _widget = null; widget.CloseForExit(); }
                 if (_resume is { } resume) { _resume = null; resume.CloseForExit(); }
+                if (_pastPostIts is { } past) { _pastPostIts = null; try { past.Close(); } catch (Exception) { } }
                 if (_dayPostIt is { } postIt) { _dayPostIt = null; await postIt.CloseForExitAsync(); }
             }
             catch (Exception ex) { Logger.Log("[App] Fermeture du post-it : " + ex.GetType().Name); }
@@ -368,6 +369,26 @@ namespace Client
         private PostItWidgetWindow? _widget;
         private ResumeWindow? _resume;
 
+        private PastPostItWindow? _pastPostIts;
+
+        /// <summary>Anciens post-it (cotations) d'un patient, en lecture ; sur <paramref name="day"/> s'il est donné.</summary>
+        public static void ShowPastPostIts(int patientId, string label, DateTime? day = null)
+        {
+            if (Current is not App app || _exiting || patientId <= 0) return;
+            try
+            {
+                if (app._pastPostIts == null)
+                {
+                    var window = new PastPostItWindow();
+                    window.Closed += (_, _) => { if (ReferenceEquals(app._pastPostIts, window)) app._pastPostIts = null; };
+                    app._pastPostIts = window;
+                }
+                Services.Telemetry.Usage("postit.anciens");
+                _ = app._pastPostIts.LoadAsync(patientId, label, day);
+            }
+            catch (Exception ex) { Logger.LogException("[App] Anciens post-it", ex); }
+        }
+
         /// <summary>Résumé EyeChat d'un patient (fenêtre unique, qui suit ensuite le dossier ouvert tant qu'elle est affichée).</summary>
         public static void ShowResume(int patientId, string label)
         {
@@ -399,6 +420,7 @@ namespace Client
                     // Seulement le post-it du patient montré par le widget (pas celui, caché, d'un dossier précédent).
                     app._widget.Clicked += patient => { if (patient > 0 && app._dayPostIt?.PatientId == patient) app._dayPostIt.BringBack(); };
                     app._widget.ResumeClicked += (patient, label) => ShowResume(patient, label);
+                    app._widget.PastClicked += (patient, label, day) => ShowPastPostIts(patient, label, day);
                     DayPostItWindow.NoteShown += app.OnNoteShown;
                     Services.Telemetry.Usage("postit.widget");
                 }

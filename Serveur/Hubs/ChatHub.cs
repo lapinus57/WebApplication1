@@ -483,6 +483,13 @@ namespace ChatServeur
             return SmsMailGuardAsync(() => Task.FromResult(DayPostIts().PastDay(patientId, day.Date)));
         }
 
+        /// <summary>Jours passés où ce patient avait un post-it (plus récent d'abord) : fenêtre « Anciens post-it » du poste.</summary>
+        public Task<List<DateTime>> DayPostItPastDays(int patientId)
+        {
+            if (patientId <= 0) throw new HubException("Patient inconnu.");
+            return SmsMailGuardAsync(() => Task.FromResult(DayPostIts().PastDays(patientId, DateTime.Today)));
+        }
+
         /// <summary>Enregistre le post-it du jour (texte vide : supprimé) et prévient les autres postes.</summary>
         /// <param name="baseRevision">Version sur laquelle ce poste a écrit : si un autre poste a enregistré depuis, rien n'est écrasé
         /// et son texte est renvoyé pour être fusionné.</param>

@@ -84,6 +84,14 @@
             <Button x:Name="RemovePatientButton" Content="Supprimer le post-it" Click="RemovePatient_Click" Foreground="#B42318"
                     ToolTipService.ToolTip="Supprime le post-it du jour de ce patient seulement (sa ligne) ; la famille garde le sien" />
         </StackPanel>
-        <TextBlock x:Name="StatusText" Grid.Row="4" Foreground="#5A5A5A" FontSize="11" TextWrapping="Wrap" />
+        <Grid Grid.Row="4" ColumnSpacing="6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="StatusText" Foreground="#5A5A5A" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <HyperlinkButton x:Name="PastPostItsButton" Grid.Column="1" Content="Anciens post-it" FontSize="11" Padding="4,0" Click="PastPostIts_Click"
+                             ToolTipService.ToolTip="Post-it (cotations) des jours précédents de ce patient, en lecture" />
+        </Grid>
     </Grid>
 </Window>

@@ -781,6 +781,8 @@ try
         && EyeChat.SmsMail.DayPostItWidget.Build(null, DateTime.Today.AddDays(-3)).Title.StartsWith("Post-it du ")
         && EyeChat.SmsMail.DayPostItWidget.Build(pastNote, DateTime.Today.AddDays(-2)).Title.EndsWith(DateTime.Today.AddDays(-2).ToString("dd/MM/yy")),
         "Post-it d'un jour passé relu pour une ancienne consultation (aucun ce jour-là : null)");
+    var pastDays = await secretariat.InvokeAsync<List<DateTime>>("DayPostItPastDays", 36990);
+    Check(pastDays.Contains(DateTime.Today.AddDays(-2)) && pastDays.All(d => d < DateTime.Today), "Anciens post-it : jours passés du patient (sans aujourd'hui)");
     var fullPast = EyeChat.SmsMail.DayPostItWidget.Full(pastNote, DateTime.Today.AddDays(-2));
     Check(fullPast.Contains(DateTime.Today.AddDays(-2).ToString("dd/MM/yy")) && fullPast.Contains("CS"), "Clic sur le widget d'un post-it passé : texte complet de ce jour-là");
 
