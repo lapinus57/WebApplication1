@@ -333,6 +333,13 @@ namespace ChatServeur
             return SmsMailGuardAsync(() => FamilyCards().SendMailAsync(patientId, email, DateTime.Today, excluded));
         }
 
+        /// <summary>Nom du dossier ouvert dans StudioV (« Madame NOM Prénom ») pour la déclaration d'un patient ; vide s'il est inconnu.</summary>
+        public Task<string> PatientIdentity(int patientId)
+        {
+            if (patientId <= 0) return Task.FromResult("");
+            return SmsMailGuardAsync(() => FamilyCards().IdentityAsync(patientId, DateTime.Today));
+        }
+
         /// <summary>Invitations calendrier envoyées qui ne correspondent plus à l'agenda (RDV déplacé, annulé ou ajouté).</summary>
         public Task<List<Client.SmsMail.Services.CalendarInviteUpdate>> CalendarInviteUpdates()
             => SmsMailGuardAsync(() => FamilyCards().PendingInviteUpdatesAsync(DateTime.Today));
@@ -342,6 +349,15 @@ namespace ChatServeur
         {
             if (!TryGetCaller(out _)) throw new HubException("Poste non identifié : reconnectez-vous.");
             return SmsMailGuardAsync(() => FamilyCards().IgnoreInviteUpdatesAsync(familyKey, contact, DateTime.Today));
+        }
+
+        /// <summary>Clic droit « Décédé(e) » sur la fiche famille : plus dans la famille (fiche, post-it, rappels). StudioV n'est pas modifié.</summary>
+        public async Task<bool> FamilyCardSetDeceased(int patientId, bool deceased)
+        {
+            if (!TryGetCaller(out var caller)) throw new HubException("Poste non identifié : reconnectez-vous.");
+            if (patientId <= 0) throw new HubException("Patient invalide.");
+            _logger.LogInformation("Décès {State} depuis la fiche par {User}.", deceased ? "déclaré" : "annulé", caller.Username);
+            return await _families.SetDeceasedAsync(patientId, deceased, "poste " + caller.Username);
         }
 
         /// <summary>Clic droit « Retirer de la famille » sur la fiche : la personne n'est plus regroupée avec sa famille (fiche et rappels).</summary>

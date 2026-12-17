@@ -99,10 +99,13 @@ namespace Client.Pages
                 {
                     var remove = new MenuFlyoutItem { Text = "Retirer de la famille", Tag = member };
                     remove.Click += FamilyCardRemoveFromFamily_Click;
+                    var deceased = new MenuFlyoutItem { Text = "Décédé(e)", Tag = member };
+                    deceased.Click += FamilyCardDeceased_Click;
                     var menu = new MenuFlyout();
                     menu.Items.Add(remove);
+                    menu.Items.Add(deceased);
                     box.ContextFlyout = menu;
-                    ToolTipService.SetToolTip(box, "Clic droit : retirer de la famille");
+                    ToolTipService.SetToolTip(box, "Clic droit : retirer de la famille, décédé(e)");
                 }
                 FamilyCardMembersPanel.Children.Add(box);
             }
@@ -133,6 +136,34 @@ namespace Client.Pages
                 FamilyCardStatus.Text = separated > 0 ? $"{name} a été retiré(e) de la famille." : $"{name} était déjà séparé(e) de la famille.";
             }
             catch (Exception ex) { Services.Telemetry.Action("fiche.retirer-famille", false); FamilyCardStatus.Text = "Retrait impossible : " + ex.Message; }
+        }
+
+        /// <summary>
+        /// Clic droit « Décédé(e) » : la personne n'est plus dans sa famille (fiche, post-it, rappels), noté sur le serveur
+        /// seulement (StudioV n'est pas modifié). Annulable sur la page Familles du serveur.
+        /// </summary>
+        private async void FamilyCardDeceased_Click(object sender, RoutedEventArgs e)
+        {
+            if (_familyCard == null || sender is not MenuFlyoutItem { Tag: FamilyCardMember member }) return;
+            var name = FamilyCardDocument.Addressee(member);
+            var dialog = new ContentDialog
+            {
+                Title = "Déclarer décédé(e) ?", XamlRoot = XamlRoot, PrimaryButtonText = "Décédé(e)", CloseButtonText = "Annuler", DefaultButton = ContentDialogButton.Close,
+                Content = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = $"{name} ne sera plus sur la fiche famille, le post-it ni les rappels de sa famille. "
+                    + "StudioV n'est pas modifié. (En cas d'erreur : page Familles du serveur.)" },
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            try
+            {
+                await Server().InvokeAsync<bool>("FamilyCardSetDeceased", member.PatientId, true);
+                Services.Telemetry.Action("fiche.decede", true);
+                _familyCardExcluded.Remove(member.PatientId);
+                var owner = _familyCard.PatientId == member.PatientId
+                    ? _familyCard.Members.Select(m => m.PatientId).FirstOrDefault(id => id != member.PatientId) : _familyCard.PatientId;
+                if (owner > 0) await LoadFamilyCardAsync(owner, _familyCardAdded.Where(id => id != member.PatientId).ToList());
+                FamilyCardStatus.Text = $"{name} est noté(e) décédé(e).";
+            }
+            catch (Exception ex) { Services.Telemetry.Action("fiche.decede", false); FamilyCardStatus.Text = "Impossible : " + ex.Message; }
         }
 
         private void FamilyCardMember_Toggled(object sender, RoutedEventArgs e)

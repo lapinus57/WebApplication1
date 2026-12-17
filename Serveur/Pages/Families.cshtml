@@ -104,6 +104,28 @@
         <p class="registry-help">Les corrections sont conservées et appliquées à chaque calcul. Elles prennent effet au prochain calcul (cette nuit, ou « Recalculer maintenant »).</p>
     </section>
 
+    @if (Model.DeceasedPatients.Count > 0)
+    {
+        <section class="registry-card">
+            <h2>Patients déclarés décédés (@Model.DeceasedPatients.Count)</h2>
+            <p class="registry-help">Déclarés par clic droit sur la fiche famille d'un poste : ils ne sont plus dans les familles (fiche RDV, post-it, rappels). StudioV n'est pas modifié.</p>
+            <table class="registry-table">
+                <thead><tr><th>Patient</th><th>Déclaré le</th><th>Par</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var d in Model.DeceasedPatients)
+                {
+                    <tr>
+                        <td>@d.PatientId @(d.Name.Length > 0 ? "· " + d.Name : "")</td>
+                        <td>@d.When.ToString("dd/MM/yyyy HH:mm")</td>
+                        <td>@d.Author</td>
+                        <td><form method="post" asp-page-handler="Alive"><input type="hidden" name="patient" value="@d.PatientId" /><button type="submit">Erreur : annuler</button></form></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </section>
+    }
+
     <h2>@(Model.Patient is > 0 ? $"Famille du patient {Model.Patient}" : $"Familles à vérifier ({Model.ToReviewCount.ToString("N0", fr)}) · page {Model.PageNumber} sur {Model.Pages}")</h2>
     @if (Model.Patient is not > 0)
     {

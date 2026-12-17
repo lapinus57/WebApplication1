@@ -38,6 +38,7 @@ public sealed class FamiliesModel(FamilyStore store, FamilyRebuild rebuild, ICon
     public (int Pending, int Answered) QuestionCounts { get; private set; }
     public string AgendaColumns { get; private set; } = "";
     public Dictionary<int, List<StoredKinship>> Kin { get; } = new();
+    public IReadOnlyList<(int PatientId, string Name, DateTime When, string Author)> DeceasedPatients { get; private set; } = Array.Empty<(int, string, DateTime, string)>();
     public int Pages => Math.Max(1, (ToReviewCount + PageSize - 1) / PageSize);
     public string NightlyHour => configuration["Families:NightlyHour"] is { Length: > 0 } h ? h : "3";
 
@@ -127,6 +128,17 @@ public sealed class FamiliesModel(FamilyStore store, FamilyRebuild rebuild, ICon
         return Page();
     }
 
+    public async Task<IActionResult> OnPostAliveAsync(int patient)
+    {
+        await GuardAsync(async () =>
+        {
+            if (patient <= 0) throw new InvalidDataException("Patient invalide.");
+            await store.SetDeceasedAsync(patient, false, Author);
+            Notice = $"Le patient {patient} n'est plus noté décédé : il revient dans sa famille.";
+        });
+        return Page();
+    }
+
     public async Task<IActionResult> OnPostJoinAsync(int first, int second)
     {
         await GuardAsync(async () =>
@@ -174,6 +186,7 @@ public sealed class FamiliesModel(FamilyStore store, FamilyRebuild rebuild, ICon
         FamilyCount = store.FamilyCount();
         ToReviewCount = store.FamilyCount(toReviewOnly: true);
         DecisionCount = store.DecisionCount();
+        DeceasedPatients = store.DeceasedList();
         VitaleCount = store.VitaleCount();
         VitaleFile = store.Meta("vitale_file") ?? "";
         VitaleImported = Local(store.Meta("vitale_imported_utc"));

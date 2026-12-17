@@ -911,6 +911,14 @@ try
     await secretariat.InvokeAsync<int>("SmsMailFamilyAnswer", new List<int> { 601, 602 }, true, "test");
     Check((await secretariat.InvokeAsync<Client.SmsMail.Services.FamilyCard>("FamilyCardGet", 601)).Members.Count == 2, "Regroupés à nouveau : la fiche les réunit");
 
+    // Clic droit « Décédé(e) » : plus dans la famille des autres ; annulable.
+    Check(await secretariat.InvokeAsync<bool>("FamilyCardSetDeceased", 602, true)
+        && (await secretariat.InvokeAsync<Client.SmsMail.Services.FamilyCard>("FamilyCardGet", 601)).Members.Select(m => m.PatientId).SequenceEqual(new[] { 601 })
+        && familyStore.DeceasedList().Single().PatientId == 602, "Décédé : plus sur la fiche de sa famille, listé pour la page Familles");
+    Check(await familyStore.SetDeceasedAsync(602, false, "test")
+        && (await secretariat.InvokeAsync<Client.SmsMail.Services.FamilyCard>("FamilyCardGet", 601)).Members.Count == 2, "Décès annulé : revient dans sa famille");
+    Check(await secretariat.InvokeAsync<string>("PatientIdentity", 601) is { Length: > 0 } ident && ident.Contains("BRUN"), "Nom du dossier ouvert pour la déclaration d'un patient");
+
     // Invitations calendrier gardées : RDV déplacé, heure changée ou nouveau RDV → proposées à la mise à jour (rien n'est envoyé).
     ChatServeur.SmsMail.SentInvite Invite(string contact, DateTime start) => new($"fiche-famille-601-{start:yyyyMMdd}", "601", 602, contact, start, start.AddMinutes(30),
         new List<int> { 601, 602 }, "Ana BRUN", "RDV Ana BRUN — Cabinet", 1, DateTime.UtcNow);

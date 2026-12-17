@@ -39,6 +39,8 @@ public sealed class DiagnosticModel(DiagnosticChecks checks, TelemetryStore tele
         ["hub.FamilyCardGetWith"] = "Fiche RDV : création avec personnes ajoutées",
         ["hub.FamilyCardSendMailWith"] = "Fiche RDV : envoi par mail avec personnes ajoutées",
         ["hub.FamilyCardRemoveFromFamily"] = "Fiche RDV : personne retirée de sa famille",
+        ["hub.FamilyCardSetDeceased"] = "Fiche RDV : patient déclaré décédé",
+        ["hub.PatientIdentity"] = "Nom du dossier ouvert (déclaration d'un patient)",
         ["hub.DayPostItPastDays"] = "Post-it : jours passés d'un patient",
         ["hub.CalendarInviteUpdates"] = "Fiche RDV : invitations à mettre à jour",
         ["hub.CalendarInviteIgnore"] = "Fiche RDV : invitation plus suivie",

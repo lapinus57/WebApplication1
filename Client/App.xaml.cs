@@ -36,6 +36,8 @@ namespace Client
         public static SignalRService ChatService { get; } = new SignalRService();
         public static Window? MainWindow { get; private set; }
         public static string UserName { get; set; } = string.Empty;
+        /// <summary>Dossier ouvert dans StudioV (0 : aucun) : sert à proposer son nom à la déclaration d'un patient.</summary>
+        public static int OpenDossier { get; private set; }
         public static UserInfo? LastUserChanged { get; set; }
         public static HotKeyService HotKeys { get; } = new HotKeyService();
         private readonly UnhandledUiErrorReporter _uiErrorReporter = new();
@@ -101,6 +103,14 @@ namespace Client
                 return;
             }
 
+            // Un seul EyeChat par session Windows : relancé, il ramène le premier devant et s'arrête.
+            if (!ClaimSingleInstance())
+            {
+                Logger.Log("[App] EyeChat est déjà ouvert : fenêtre existante ramenée, ce lancement s'arrête.");
+                Environment.Exit(0);
+                return;
+            }
+
             Logger.Log($"[App] Démarrage d'EyeChat ({RuntimeInformation.ProcessArchitecture}, Windows {Environment.OSVersion.Version}).");
 
             try
@@ -108,6 +118,7 @@ namespace Client
                 m_window = new MainWindow();
                 MainWindow = m_window;
                 RegisterForceCloseRequest();
+                RegisterShowRequest();
 
                 var theme = AppSettings.Get("AppTheme", "Dark");
                 if (Enum.TryParse<ApplicationTheme>(theme, out var appTheme))
@@ -254,6 +265,49 @@ namespace Client
                     argument.Trim().Trim('"'),
                     ForceCloseArgument,
                     StringComparison.OrdinalIgnoreCase));
+        }
+
+        private const string InstanceMutexName = @"Local\EyeChat.Instance";
+        private const string ShowEventName = @"Local\EyeChat.Show";
+        private static Mutex? _instanceMutex;
+        private EventWaitHandle? _showEvent;
+        private RegisteredWaitHandle? _showWait;
+
+        /// <summary>
+        /// Premier EyeChat de la session : true. Sinon le premier est prié de revenir devant ; s'il se ferme dans les
+        /// secondes qui suivent (mise à jour, redémarrage), ce lancement prend la suite au lieu de laisser le poste sans EyeChat.
+        /// </summary>
+        private static bool ClaimSingleInstance()
+        {
+            try
+            {
+                _instanceMutex = new Mutex(true, InstanceMutexName, out var created);
+                if (created) return true;
+                try { using var show = EventWaitHandle.OpenExisting(ShowEventName); show.Set(); }
+                catch (WaitHandleCannotBeOpenedException) { } // premier EyeChat encore au démarrage ou en train de s'arrêter
+                try { if (_instanceMutex.WaitOne(TimeSpan.FromSeconds(4))) return true; }
+                catch (AbandonedMutexException) { return true; } // l'ancien s'est arrêté sans libérer : on prend la suite
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogException("[App] Vérification d'un EyeChat déjà ouvert impossible", ex);
+                return true; // dans le doute, EyeChat démarre
+            }
+        }
+
+        /// <summary>Un deuxième lancement demande la fenêtre : elle revient devant.</summary>
+        private void RegisterShowRequest()
+        {
+            try
+            {
+                _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
+                _showWait = ThreadPool.RegisterWaitForSingleObject(_showEvent, (_, timedOut) =>
+                {
+                    if (!timedOut) MainWindow?.DispatcherQueue.TryEnqueue(() => (MainWindow as MainWindow)?.BringToForeground());
+                }, null, Timeout.Infinite, false);
+            }
+            catch (Exception ex) { Logger.LogException("[App] Rappel de la fenêtre par un deuxième lancement", ex); }
         }
 
         private void RegisterForceCloseRequest()
@@ -464,6 +518,7 @@ namespace Client
                     var (isNew, max) = Client.SmsMail.Services.StudioIni.NewConsultation(consultation, maxSeen);
                     if (max != maxSeen) AppSettings.Set("StudioMaxConsult", max.ToString(System.Globalization.CultureInfo.InvariantCulture));
                     _dayPostIt ??= new DayPostItWindow();
+                    OpenDossier = patient;
                     _widget?.SetPatient(patient); // partie « Résumé » du widget : ce dossier
                     // Résumé affiché : il passe au dossier qui vient d'être ouvert.
                     if (_resume is { IsShown: true } shownResume && shownResume.PatientId != patient) _ = shownResume.LoadAsync(patient, "", activate: false);
@@ -545,6 +600,7 @@ namespace Client
                 }
                 _studioWatcher.DossierClosed += () => m_window?.DispatcherQueue.TryEnqueue(async () =>
                 {
+                    OpenDossier = 0;
                     _widget?.SetPatient(0);
                     if (_dayPostIt != null && !_exiting) await _dayPostIt.HideForClosedDossierAsync(checkExamList: true);
                 });

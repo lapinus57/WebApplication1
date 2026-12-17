@@ -84,6 +84,7 @@ public sealed class FamilyStore
             CREATE TABLE IF NOT EXISTS family_link (number INTEGER NOT NULL, a INTEGER NOT NULL, b INTEGER NOT NULL, strength TEXT NOT NULL, reasons TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS family_link_number ON family_link(number);
             CREATE TABLE IF NOT EXISTS family_kin (patient_id INTEGER NOT NULL, other_id INTEGER NOT NULL, reasons TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS deceased (patient_id INTEGER PRIMARY KEY, created_utc TEXT NOT NULL, author TEXT NOT NULL DEFAULT '');
             """);
     }
 
@@ -355,6 +356,53 @@ public sealed class FamilyStore
         await LogAsync("poste", AnonymousEntry(family, $"Fiche famille au poste : retirer {Code(patientId)} de la famille", null, "Retiré de la famille"));
         foreach (var other in others) await AddDecisionAsync(new FamilyDecision(FamilyDecisionKind.Separate, patientId, other), author);
         return others.Count;
+    }
+
+    // ---------- Patients décédés (déclarés sur la fiche famille d'un poste ; jamais écrits dans StudioV) ----------
+
+    /// <summary>Patients déclarés décédés : plus dans les familles (fiche RDV, post-it, rappels). Gardé d'un calcul à l'autre.</summary>
+    public HashSet<int> Deceased()
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT patient_id FROM deceased";
+        using var r = cmd.ExecuteReader();
+        var ids = new HashSet<int>();
+        while (r.Read()) ids.Add(r.GetInt32(0));
+        return ids;
+    }
+
+    /// <summary>Décès déclarés, du plus récent au plus ancien (page Familles : pour annuler une erreur).</summary>
+    public List<(int PatientId, string Name, DateTime When, string Author)> DeceasedList()
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT d.patient_id, COALESCE(m.name, ''), d.created_utc, d.author FROM deceased d LEFT JOIN family_member m ON m.patient_id = d.patient_id ORDER BY d.created_utc DESC";
+        using var r = cmd.ExecuteReader();
+        var list = new List<(int, string, DateTime, string)>();
+        while (r.Read())
+            list.Add((r.GetInt32(0), r.GetString(1), DateTime.Parse(r.GetString(2), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind).ToLocalTime(), r.GetString(3)));
+        return list;
+    }
+
+    /// <summary>Déclare (ou annule) le décès d'un patient. Renvoie true si quelque chose a changé.</summary>
+    public async Task<bool> SetDeceasedAsync(int patientId, bool deceased, string author)
+    {
+        if (patientId <= 0) return false;
+        await WriteGate.WaitAsync();
+        try
+        {
+            using var c = Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = deceased
+                ? "INSERT OR IGNORE INTO deceased(patient_id, created_utc, author) VALUES($p, $u, $w)"
+                : "DELETE FROM deceased WHERE patient_id = $p";
+            cmd.Parameters.AddWithValue("$p", patientId);
+            cmd.Parameters.AddWithValue("$u", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+            cmd.Parameters.AddWithValue("$w", author ?? "");
+            return cmd.ExecuteNonQuery() > 0;
+        }
+        finally { WriteGate.Release(); }
     }
 
     // ---------- Questions simples (page « Familles ») et journal anonymisé ----------
@@ -646,6 +694,8 @@ public sealed class FamilyStore
         var answers = LoadDecisions().Where(d => d.Kind is FamilyDecisionKind.Join or FamilyDecisionKind.Separate)
             .ToDictionary(d => (d.A, d.B), d => d.Kind == FamilyDecisionKind.Join);
         bool? Answer(int a, int b) => answers.TryGetValue((Math.Min(a, b), Math.Max(a, b)), out var together) ? together : null;
+        // Décédés : plus dans les familles des autres (fiche RDV, post-it, rappels), sans attendre le prochain calcul.
+        var deceased = Deceased();
         var result = new List<FamilyMembershipDto>();
         foreach (var family in numbers.Values.Distinct().Chunk(200).SelectMany(chunk => FamiliesByNumbers(c, chunk)))
         {
@@ -678,7 +728,7 @@ public sealed class FamilyStore
                     {
                         PatientId = id, FamilyNumber = family.Number, SubGroup = g, ToReview = toReview, Why = groupWhy,
                         ReviewReason = reviewReason,
-                        Members = family.Members.Select(m => m.PatientId).ToList(),
+                        Members = family.Members.Select(m => m.PatientId).Where(m => m == id || !deceased.Contains(m)).ToList(),
                         Links = family.Links.Select(l => new FamilyLinkDto { A = l.A, B = l.B, Strength = l.Strength, Reasons = l.Reasons }).ToList(),
                     });
             }

@@ -61,6 +61,21 @@ public sealed class FamilyCardService(EyeMailDbContext patients, FamilyStore fam
             .Select(p => p.Number!.Trim() + (string.IsNullOrWhiteSpace(p.Info) ? "" : " · " + p.Info!.Trim()))
             .Distinct().ToList();
 
+    /// <summary>
+    /// « Madame NOM Prénom » du dossier ouvert dans StudioV, pour déclarer le patient dans EyeChat sans être sur REF, LEN
+    /// ou PATHO : base patients EyeChat · EyeMail, sinon les RDV de l'agenda ; vide s'il est inconnu.
+    /// </summary>
+    public async Task<string> IdentityAsync(int patientId, DateTime today)
+    {
+        var code = patientId.ToString(CultureInfo.InvariantCulture);
+        var p = await patients.Patients.AsNoTracking().FirstOrDefaultAsync(x => x.AccessPatientId == code);
+        if (p != null && (p.LastName + p.FirstName).Trim().Length > 0)
+            return string.Join(" ", new[] { p.Civility, p.LastName.ToUpperInvariant(), p.FirstName }.Where(x => !string.IsNullOrWhiteSpace(x))).Trim();
+        var rdv = snapshot?.ForPatients(today.Date.AddDays(1), today.Date.AddDays(HorizonDays), new[] { patientId }, today)?.FirstOrDefault()
+            ?? (await agenda.RangeForPatientsAsync(today.Date, today.Date, new[] { patientId })).FirstOrDefault();
+        return rdv == null ? "" : string.Join(" ", new[] { rdv.Titre, rdv.Nom.ToUpperInvariant(), rdv.Prenom }.Where(x => !string.IsNullOrWhiteSpace(x))).Trim();
+    }
+
     /// <summary>Date de naissance saisie : 05/03/1980, 5/3/80, 05031980 ou 1980-03-05.</summary>
     public static DateTime? ParseDate(string text)
     {

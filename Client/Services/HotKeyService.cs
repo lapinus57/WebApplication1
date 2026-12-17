@@ -1,4 +1,5 @@
 using System;
+using Microsoft.AspNetCore.SignalR.Client;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Linq;
@@ -323,6 +324,18 @@ namespace Client.Services
 
                 if (!string.IsNullOrWhiteSpace(patientTitle) || !string.IsNullOrWhiteSpace(lastName) || !string.IsNullOrWhiteSpace(firstName))
                     nameBox.Text = $"{patientTitle} {lastName} {firstName}".Trim();
+                else if (App.OpenDossier > 0)
+                {
+                    // Pas d'onglet REF, LEN ni PATHO ouvert : le dossier ouvert (le même que pour le post-it) donne le nom.
+                    var dossier = App.OpenDossier;
+                    try
+                    {
+                        var identity = await App.ChatService.GetSmsMailHistoryConnection().InvokeAsync<string>("PatientIdentity", dossier);
+                        if (string.IsNullOrWhiteSpace(nameBox.Text) && !string.IsNullOrWhiteSpace(identity)) nameBox.Text = identity;
+                        Telemetry.Decision("patient.nom", string.IsNullOrWhiteSpace(identity) ? "dossier ouvert : nom inconnu" : "dossier ouvert");
+                    }
+                    catch (Exception ex) { Logger.LogException("[HotKeyService] Nom du dossier ouvert", ex); }
+                }
             }
             else
             {
