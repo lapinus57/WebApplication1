@@ -16,6 +16,7 @@ namespace Client.ViewModel
         private bool _isOldSchoolMode;
         private bool _notifyNewPatients = true;
         private bool _checkExamList;
+        private bool _alertMissingCotation;
         private double _messageFontSize = 14;
         private string _appTheme = "Dark";
         private string _colorUserName = "Black";
@@ -176,6 +177,21 @@ namespace Client.ViewModel
                     _checkExamList = value;
                     OnPropertyChanged(nameof(CheckExamList));
                     AppSettings.Set(PatientNotification.CheckExamListKey, value ? "True" : "False");
+                }
+            }
+        }
+
+        /// <summary>Alerte à la fermeture du dossier du jour quand la cotation du post-it est vide (désactivée par défaut).</summary>
+        public bool AlertMissingCotation
+        {
+            get => _alertMissingCotation;
+            set
+            {
+                if (_alertMissingCotation != value)
+                {
+                    _alertMissingCotation = value;
+                    OnPropertyChanged(nameof(AlertMissingCotation));
+                    AppSettings.Set(PatientNotification.MissingCotationKey, value ? "True" : "False");
                 }
             }
         }
@@ -444,6 +460,7 @@ namespace Client.ViewModel
             _useSenderColorForBubbles = AppSettings.Get("UseSenderColorForBubbles", "False") == "True";
             _notifyNewPatients = AppSettings.Get(PatientNotification.SettingKey, "True") != "False";
             _checkExamList = AppSettings.Get(PatientNotification.CheckExamListKey, "False") == "True";
+            _alertMissingCotation = AppSettings.Get(PatientNotification.MissingCotationKey, "False") == "True";
 
             _shortcutF5Refraction = Get("ShortcutF5Refraction");
             _shortcutF5Lentilles = Get("ShortcutF5Lentilles");

@@ -334,6 +334,7 @@ namespace Client
                     return;
                 }
                 if (_note?.PatientId != patientId) { _excluded.Clear(); _correcting = null; }
+                if (!onlyIfExists) MarkTodayConsultation(patientId); // consultation du jour ouverte ici : la cotation est attendue
                 Show(note);
                 ShowWithoutFocus();
                 Services.Telemetry.Action("postit.affichage", true, watch.Elapsed);
@@ -366,7 +367,7 @@ namespace Client
             await SaveAllAsync();
             if (_appWindow.IsVisible) _appWindow.Hide();
             NoteShown?.Invoke(null); // dossier fermé : le widget l'indique
-            if (checkExamList && line != null) await CheckExamListAsync(line);
+            if (checkExamList && line != null) { await CheckExamListAsync(line); CheckMissingCotation(line); }
         }
 
         /// <summary>
@@ -387,7 +388,39 @@ namespace Client
         public async Task CheckLeavingPatientAsync(int nextPatient)
         {
             if (_note == null || EditedPatientId == nextPatient || EditedPatientId <= 0) return;
-            if (LineToCheck() is { } line) await CheckExamListAsync(line);
+            if (LineToCheck() is { } line) { await CheckExamListAsync(line); CheckMissingCotation(line); }
+        }
+
+        /// <summary>Consultations du jour ouvertes sur ce poste (post-it en saisie) : seules elles attendent une cotation.</summary>
+        private readonly HashSet<int> _todayConsultations = new();
+        private readonly HashSet<int> _missingNotified = new();
+        private DateTime _todayConsultationsDay;
+
+        private void MarkTodayConsultation(int patientId)
+        {
+            if (_todayConsultationsDay != DateTime.Today) { _todayConsultations.Clear(); _missingNotified.Clear(); _todayConsultationsDay = DateTime.Today; }
+            if (patientId > 0 && LineEditing) _todayConsultations.Add(patientId);
+        }
+
+        /// <summary>
+        /// Dossier d'une consultation du jour fermé sans cotation dans le post-it : notification qui reste jusqu'à « Acquitter »
+        /// (une fois par patient et par jour). Réglage du poste, désactivé par défaut (à activer sur les postes qui cotent).
+        /// </summary>
+        private void CheckMissingCotation(DayPostItLine line)
+        {
+            if (Helpers.AppSettings.Get(Helpers.PatientNotification.MissingCotationKey, "False") != "True" || !LineEditing) return;
+            if (_todayConsultationsDay != DateTime.Today || !_todayConsultations.Contains(line.PatientId)) return;
+            if (!string.IsNullOrWhiteSpace(line.Cotation) || !_missingNotified.Add(line.PatientId)) return;
+            Services.Telemetry.Decision("postit.cotation-manquante", "alerte");
+            var name = string.IsNullOrWhiteSpace(line.Name) ? "Ce patient" : line.Name.Trim();
+            var notification = new Microsoft.Windows.AppNotifications.Builder.AppNotificationBuilder()
+                .AddText("Cotation manquante")
+                .AddText($"{name} : le dossier est fermé sans cotation dans le post-it du jour.")
+                .SetScenario(Microsoft.Windows.AppNotifications.Builder.AppNotificationScenario.Reminder)
+                .AddButton(new Microsoft.Windows.AppNotifications.Builder.AppNotificationButton("Acquitter")
+                    .AddArgument(Helpers.Notifications.ActionKey, Helpers.Notifications.Acknowledge))
+                .BuildNotification();
+            Helpers.Notifications.Show(notification, "Cotation manquante");
         }
 
         /// <summary>

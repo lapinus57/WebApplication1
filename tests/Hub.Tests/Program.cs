@@ -766,6 +766,9 @@ try
     Check((await secretariat.InvokeAsync<EyeChat.SmsMail.ResumeSheet>("ResumeGet", 777)).PatientName == "Ana NOIR",
         "Résumé : patient absent du registre nommé d'après la base EyeChat · EyeMail");
 
+    Check(!EyeChat.SmsMail.DayPostItLine.CanBeFixed("a les rdv") && !EyeChat.SmsMail.DayPostItLine.CanBeFixed("A les RDV ok")
+        && EyeChat.SmsMail.DayPostItLine.DelayRows.Any(r => r.Values.Any(v => v.Text == "a les rdv"))
+        && new EyeChat.SmsMail.DayPostItLine { Delay = "a les rdv", Fixed = true }.Display() == "a les rdv", "« a les RDV » : bouton du délai, jamais « ok »");
     Check(!EyeChat.SmsMail.DayPostItLine.CanBeFixed("2") && !EyeChat.SmsMail.DayPostItLine.CanBeFixed("2 ans") && !EyeChat.SmsMail.DayPostItLine.CanBeFixed("2 an")
         && EyeChat.SmsMail.DayPostItLine.CanBeFixed("2 sem") && EyeChat.SmsMail.DayPostItLine.CanBeFixed("2 mois") && EyeChat.SmsMail.DayPostItLine.CanBeFixed("1,5 an")
         && EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("3+3 mois") == 2 && EyeChat.SmsMail.DayPostItLine.ExpectedAppointments("4/6 mois") == 1,

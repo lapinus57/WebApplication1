@@ -32,6 +32,9 @@
                     <ToggleSwitch x:Name="CheckExamListToggle" Header="Vérifier qu'un patient coté OR ou V3F est déclaré dans la liste EyeChat"
                                    IsOn="{x:Bind ViewModelSettings.CheckExamList, Mode=TwoWay}"
                                    ToolTipService.ToolTip="Notification si le patient coté dans le post-it n'est pas dans la liste des patients. Désactivé par défaut." />
+                    <ToggleSwitch x:Name="MissingCotationToggle" Header="Alerte si la cotation manque à la fermeture du dossier du jour"
+                                   IsOn="{x:Bind ViewModelSettings.AlertMissingCotation, Mode=TwoWay}"
+                                   ToolTipService.ToolTip="Notification (avec « Acquitter ») quand on ferme le dossier d'une consultation du jour sans cotation dans le post-it. À activer sur les postes qui cotent. Désactivé par défaut." />
                     <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                         <Button Content="Tester la notification" Click="TestNotification_Click" />
                         <TextBlock x:Name="NotificationTestText" TextWrapping="Wrap" MaxWidth="520" VerticalAlignment="Center" />

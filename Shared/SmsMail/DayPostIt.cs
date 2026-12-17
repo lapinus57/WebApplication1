@@ -66,7 +66,11 @@ namespace EyeChat.SmsMail
             ("Semaines", new[] { ("1", "1sem"), ("1,5", "1,5sem"), ("2", "2sem"), ("3", "3sem"), ("4", "4sem") }),
             ("Mois", new[] { ("1", "1mois"), ("1,5", "1,5mois"), ("2", "2mois"), ("3", "3mois"), ("4/6", "4/6mois"), ("3+3", "3+3mois"), ("6-1", "6-1"), ("4-8-12", "4-8-12") }),
             ("Ans", new[] { ("1", "1an"), ("1,5", "1,5an"), ("2", "2an") }),
+            // Le patient a déjà ses rendez-vous : rien à fixer (pas de « ok », ignoré par « RDV fixés ? »).
+            ("Déjà", new[] { ("a les RDV", AlreadyHasAppointments) }),
         };
+
+        public const string AlreadyHasAppointments = "a les rdv";
         public static readonly string[] Ordonnances = { "LUN", "LEN", "GOU" };
 
         /// <summary>Cotations d'un examen fait par l'orthoptiste : le patient doit être dans la liste des patients d'EyeChat.</summary>
@@ -119,7 +123,8 @@ namespace EyeChat.SmsMail
         {
             var d = (delay ?? string.Empty).Trim();
             if (d.EndsWith("ok", StringComparison.OrdinalIgnoreCase)) d = d[..^2].Trim();
-            return d.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(d, @"^2\s*(a|an|ans)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            return d.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(d, @"^2\s*(a|an|ans)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                && !System.Text.RegularExpressions.Regex.IsMatch(d, @"^a\s+(les|ses)\s+rdv", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         }
 
         /// <summary>Nombre de rendez-vous qu'il faut avoir pris : « 6-1 » → 2, « 4-8-12 » → 3, « 3+3 mois » → 2, « 1,5 » ou « 4/6 mois » → 1.</summary>
